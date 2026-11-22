@@ -50,9 +50,10 @@ reads `src/`, so the README's genericity is not checked.
   estimate drifts from what is painted.
 - **No pixel offsets.** Ask the theme through `ThemeMetric` and
   `Theme::content_area()`.
-- **`unsafe` lives in three places** — the installed-host globals, the
-  single-threaded cells in `AppShell`, and the `testing` module — and stays
-  there. Every block carries a `// Safety:` line naming the invariant.
+- **`unsafe` lives in three places** — the installed-host globals (with the
+  linked host's `extern` block, `src/host/linked.rs`), the single-threaded
+  cells in `AppShell`, and the `testing` module — and stays there. Every
+  block carries a `// Safety:` line naming the invariant.
 - **Saturating arithmetic at layout boundaries.** A view may report an
   unbounded height.
 - **Every `pub` item is documented.** `#![deny(missing_docs)]` is on, and the

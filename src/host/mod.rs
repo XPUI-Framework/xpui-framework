@@ -18,12 +18,16 @@
 //! }
 //! ```
 //!
-//! A backend crate supplies the first and knows nothing about the second.
+//! A backend crate supplies the first and knows nothing about the second. A
+//! firmware with one backend may link it instead (`--cfg xpui_static_host`,
+//! see `linked.rs`), so only the host methods it calls are kept.
 
 mod canvas;
 pub(crate) mod chrome;
 mod clock;
 mod input;
+#[cfg(xpui_static_host)]
+mod linked;
 mod metrics;
 mod navigator;
 mod value_mode;
@@ -53,6 +57,7 @@ impl<T> Host for T where T: Canvas + TextMetrics + Chrome + InputSource + Clock 
 /// than a lock: the readers may be separate tasks, none of them writes, and
 /// taking a lock on every text measurement would cost more than the whole
 /// layout pass.
+#[cfg(not(xpui_static_host))]
 static mut HOST: Option<&'static dyn Host> = None;
 
 /// Installs the host, before any view is measured or drawn.
@@ -69,6 +74,7 @@ static mut HOST: Option<&'static dyn Host> = None;
 /// `interactions` running on any task. The write is unsynchronised, so
 /// overlapping it with a read is a data race: undefined behaviour, not a
 /// stale pointer you could notice.
+#[cfg(not(xpui_static_host))]
 pub unsafe fn install(host: &'static dyn Host) {
     // Safety: the caller's, as documented above.
     unsafe {
@@ -81,6 +87,7 @@ pub unsafe fn install(host: &'static dyn Host) {
 /// # Panics
 /// If nothing was installed. That is a wiring mistake, not a runtime condition:
 /// a screen cannot be measured before its host exists.
+#[cfg(not(xpui_static_host))]
 pub(crate) fn current() -> &'static dyn Host {
     // Safety: written once by `install` before any reader exists.
     if let Some(host) = unsafe { HOST } {
@@ -103,11 +110,30 @@ pub(crate) fn current() -> &'static dyn Host {
     panic!("xpui::host::install was never called")
 }
 
+/// The linked host, in a `--cfg xpui_static_host` build: the backend's
+/// `link_host!` functions, reached by name.
+#[cfg(xpui_static_host)]
+#[inline(always)]
+pub(crate) fn current() -> linked::Linked {
+    linked::Linked
+}
+
 /// Whether a host has been installed, so tests can assert wiring.
+///
+/// Always, in a `--cfg xpui_static_host` build: the host is linked.
 pub fn is_installed() -> bool {
+    #[cfg(xpui_static_host)]
+    return true;
     // Safety: a read of a static that is written once, before any reader.
+    #[cfg(not(xpui_static_host))]
     unsafe { HOST }.is_some()
 }
+
+#[cfg(all(xpui_static_host, any(test, feature = "testing")))]
+compile_error!(
+    "the testing doubles install a host, and a `--cfg xpui_static_host` build has none to \
+     install: test without the cfg"
+);
 
 /// The installed navigator. Separate from [`HOST`] because the two have
 /// different owners: a backend crate supplies the host, the application

@@ -296,6 +296,15 @@ fn bare_metal(notes: &mut Vec<String>) -> Result<(), String> {
                 arguments.extend_from_slice(&["--target", triple, "--", "-D", "warnings"]);
                 cargo::cargo(&arguments)?;
                 notes.push(triple.to_string());
+                // The linked host is compiled only under its cfg, which a
+                // firmware sets and nothing here does: lint it the same way,
+                // in its own target directory so the two builds do not keep
+                // invalidating each other.
+                let mut linked = vec!["clippy", "--release", "--target-dir", "target/static-host"];
+                linked.extend_from_slice(&LINT_CRATES);
+                linked.extend_from_slice(&["--target", triple, "--", "-D", "warnings"]);
+                cargo::cargo_with_rustflags("--cfg xpui_static_host", &linked)?;
+                notes.push(format!("{triple} with xpui_static_host"));
             }
         }
         Ok(())

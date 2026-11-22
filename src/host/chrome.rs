@@ -286,7 +286,7 @@ impl Theme {
         let top = Self::metric(ThemeMetric::ContentTop);
         let bottom = Self::metric(ThemeMetric::ContentBottom);
         let side = Self::metric(ThemeMetric::ContentSidePadding);
-        let width = super::current().screen_size().width;
+        let width = super::Renderer::screen_size().width;
 
         Rect::new(side, top, width - side * 2, bottom - top)
     }
