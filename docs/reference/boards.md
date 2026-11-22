@@ -1,0 +1,79 @@
+# Boards
+
+Many targets drawn alike in one rectangle: a puzzle, a game board, a calendar.
+A board is one view however many cells it has, and declares one interaction for
+all of them, so a 9 × 9 grid costs one closure and one entry in the table
+instead of 81 of each.
+
+[Triggers](triggers.md#triggerlocated) is the trigger a board declares, and
+[Interactions](interactions.md) what an entry in the table costs.
+
+## Topics
+
+| | |
+|---|---|
+| [`CellGrid`](#cellgrid) | A board of `columns` × `rows` square cells, as large as the space it is given allows and centred across it, each painted by a closure given its index and rectangle. |
+
+## `CellGrid`
+
+A board of `columns` × `rows` square cells, as large as the space it is given allows and centred across it, each painted by a closure given its index and rectangle.
+
+```text
+pub struct CellGrid<M>
+```
+
+Cells are counted along rows from the top left. Each cell is the largest
+square that lets the whole board fit the width and height it is offered; the
+board reports the full width it was given and the height of its rows.
+
+A tap resolves to the cell under it, worked out from where it landed. The
+board is touch only: there is no single focus for the keys to move over, so a
+screen keeps its own cursor, moves it in `on_key`, and draws it in `paint`.
+
+| Builder | Sets | When not called |
+|---|---|---|
+| [`on_cell_tap`](#cellgridon_cell_tap) | the message a tap on a cell sends | taps on the board send nothing |
+
+**Example — a board of lights**
+
+```rust
+use xpui::{CellGrid, Renderer};
+
+#[derive(Clone, Copy)]
+enum Msg {
+    Press(usize),
+}
+
+xpui::testing::install();
+let lit = [false; 25];
+let _board = CellGrid::new(5, 5, move |index, cell| Renderer::fill_rect(cell, lit[index]))
+    .on_cell_tap(Msg::Press);
+```
+
+### Creating a board
+
+#### `CellGrid::new`
+
+A board whose cells `paint` draws, given each one's index and rectangle. A count of zero is taken as one.
+
+```text
+pub fn new(columns: usize, rows: usize, paint: impl Fn(usize, Rect) + 'static) -> Self
+```
+
+| Parameter | Meaning |
+|---|---|
+| `columns` | Cells across. Zero is taken as one. |
+| `rows` | Cells down. Zero is taken as one. |
+| `paint` | Draws one cell, given its index and its rectangle on screen. |
+
+### Responding to input
+
+#### `CellGrid::on_cell_tap`
+
+Sends `make(index)` for a tap on a cell.
+
+```text
+pub fn on_cell_tap(self, make: fn(usize) -> M) -> Self
+```
+
+**See also:** [`Trigger::Located`](triggers.md#triggerlocated)

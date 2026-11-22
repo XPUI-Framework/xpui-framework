@@ -37,6 +37,7 @@ message per pixel.
 | `Trigger::Message` | A message the widget built when the tree was built. |
 | `Trigger::Value` | An absolute value, converted from where the touch landed. |
 | `Trigger::Step` | A relative nudge: `-1` or `+1` from Left/Right, or from a `-`/`+` glyph. |
+| `Trigger::Located` | A message built from where the touch landed, measured from the control's top-left corner. |
 | `Trigger::MappedValue` | A value control seen through `ViewExt::map`. |
 | `Trigger::MappedStep` | A step control seen through `ViewExt::map`; see `Trigger::MappedValue`. |
 
@@ -63,6 +64,15 @@ opened.
 **`max` bounds the value while the framework holds it.** Outside an edit a
 screen clamps; inside one the framework owns the copy, and an unbounded copy
 would commit a number the screen never showed.
+
+### Many targets in one rectangle
+
+`Located` is for a control that is many targets in one rectangle, such as a
+board of cells or a keyboard, where an interaction per target would cost far
+more than the arithmetic that tells them apart. It is boxed, since it captures
+the layout it divides; [`CellGrid`](boards.md#cellgrid) is the one in xpui.
+Confirm would reach it at its centre, so declare it without `InputMask::FOCUS`
+and let the screen's keys move a cursor instead.
 
 `Step` is distinct from `Value` because the screen adds the delta to whatever it
 currently holds, rather than being handed an absolute. The mapped variants
@@ -120,6 +130,19 @@ pub fn resolve(&self, rect: Rect, x: i32) -> M
 `Step` resolves to `make(0)`, which Confirm never asks for, because it declines
 anything carrying `InputMask::ADJUST`. Public so a test can assert what a
 control would send without driving the whole runtime.
+
+#### `Trigger::resolve_at`
+
+Resolves to a message for a touch at `point`, in screen coordinates.
+
+```text
+pub fn resolve_at(&self, rect: Rect, point: Point) -> M
+```
+
+[`resolve`](#triggerresolve) for a control that also reads how far down the
+touch landed, which only `Located` does: it is handed `point` measured from
+the corner of `rect`. The runtime resolves every tap and long press this way;
+`resolve(rect, x)` is `resolve_at` at the middle of the rectangle's height.
 
 #### `Trigger::resolve_step`
 

@@ -23,7 +23,7 @@ pub(crate) fn resolve<M: Clone>(
         .iter()
         .rev()
         .find(|item| item.mask.contains(kind) && item.rect.contains(point))
-        .map(|item| item.trigger.resolve(item.rect, point.x))
+        .map(|item| item.trigger.resolve_at(item.rect, point))
 }
 
 /// The message from the innermost `LONG_PRESS` region under `origin`, where the
@@ -43,7 +43,7 @@ pub(crate) fn long_press<M: Clone>(
         .find(|item| item.mask.contains(InputMask::LONG_PRESS) && item.rect.contains(origin))?;
     item.rect
         .contains(now)
-        .then(|| item.trigger.resolve(item.rect, origin.x))
+        .then(|| item.trigger.resolve_at(item.rect, origin))
 }
 
 /// The focused interaction, if any.

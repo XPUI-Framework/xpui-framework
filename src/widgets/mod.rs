@@ -3,6 +3,7 @@
 //! A boolean setting is [`Toggle`] — a list row whose value reads as one of
 //! two words. The theme draws no switch graphic.
 
+mod cell_grid;
 mod divider;
 mod icon_toggle;
 mod image;
@@ -16,6 +17,7 @@ mod stepper;
 mod text;
 mod toggle;
 
+pub use cell_grid::CellGrid;
 pub use divider::Divider;
 pub use icon_toggle::IconToggle;
 pub use image::{Icon, Image};

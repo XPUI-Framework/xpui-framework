@@ -8,9 +8,9 @@
 use xpui::screen::{Driver, Runtime};
 use xpui::testing::{self, MIN_TOUCH_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH};
 use xpui::{
-    Alignment, Button, HStack, Hint, Input, InputMask, Interactions, List, ListRow, Modal,
-    Modifiers, NavigationScreen, Point, Rect, ScrollView, Section, Size, Slider, Spacer, Stepper,
-    SwipeDir, Text, Toggle, Trigger, VStack, View, ViewExt, hstack, value_at, vstack,
+    Alignment, Button, CellGrid, HStack, Hint, Input, InputMask, Interactions, List, ListRow,
+    Modal, Modifiers, NavigationScreen, Point, Rect, ScrollView, Section, Size, Slider, Spacer,
+    Stepper, SwipeDir, Text, Toggle, Trigger, VStack, View, ViewExt, hstack, value_at, vstack,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +21,7 @@ enum Msg {
     Value(i32),
     Step(i32),
     Toggled(bool),
+    Cell(usize),
 }
 
 fn screen() -> Size {
@@ -44,7 +45,7 @@ fn touch(interactions: &Interactions<Msg>, point: Point, kind: InputMask) -> Opt
         .iter()
         .rev()
         .find(|item| item.mask.contains(kind) && item.rect.contains(point))
-        .map(|item| item.trigger.resolve(item.rect, point.x))
+        .map(|item| item.trigger.resolve_at(item.rect, point))
 }
 
 /// A touch must resolve through nested containers to the control actually under
@@ -2683,4 +2684,47 @@ fn a_section_heading_occupies_its_own_line_not_a_row() {
         "a heading band should be its own line, not {} px of list row",
         testing::LIST_ROW_HEIGHT
     );
+}
+
+/// A board of cells is one interaction, and a tap resolves to the cell under
+/// it, across rows as well as along them.
+#[test]
+fn a_cell_grid_is_one_interaction_resolving_the_cell_under_a_tap() {
+    let mut board = CellGrid::new(3, 2, |_, _| {}).on_cell_tap(Msg::Cell);
+    let interactions = collect(&mut board, 0);
+    assert_eq!(
+        interactions.items().len(),
+        1,
+        "one declaration for six cells"
+    );
+
+    // Square cells as large as fit, centred across the width.
+    let board = interactions.items()[0].rect;
+    let cell = (SCREEN_WIDTH / 3).min(SCREEN_HEIGHT / 2);
+    assert_eq!(board.size, Size::new(3 * cell, 2 * cell));
+    let at = |column: i32, row: i32| {
+        Point::new(
+            board.x() + column * cell + cell / 2,
+            board.y() + row * cell + cell / 2,
+        )
+    };
+    assert_eq!(
+        touch(&interactions, at(0, 0), InputMask::TAP),
+        Some(Msg::Cell(0))
+    );
+    assert_eq!(
+        touch(&interactions, at(2, 0), InputMask::TAP),
+        Some(Msg::Cell(2))
+    );
+    assert_eq!(
+        touch(&interactions, at(1, 1), InputMask::TAP),
+        Some(Msg::Cell(4))
+    );
+    assert_eq!(
+        touch(&interactions, at(2, 1), InputMask::TAP),
+        Some(Msg::Cell(5))
+    );
+
+    // Touch only: the keys never land on it.
+    assert!(!interactions.items()[0].mask.contains(InputMask::FOCUS));
 }

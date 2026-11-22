@@ -92,6 +92,8 @@ mod guides {
     pub mod reference_dialogs {}
     #[doc = include_str!("../docs/reference/indicators.md")]
     pub mod reference_indicators {}
+    #[doc = include_str!("../docs/reference/boards.md")]
+    pub mod reference_boards {}
     #[doc = include_str!("../docs/reference/input.md")]
     pub mod reference_input {}
     #[doc = include_str!("../docs/reference/key-rows.md")]
@@ -154,6 +156,6 @@ pub use layout::{
 pub use screen::{NavigationScreen, OverlayPanel, Screen};
 pub use view::{InputMask, Interaction, Interactions, Scrim, Trigger, View, ViewExt, value_at};
 pub use widgets::{
-    Divider, Icon, IconToggle, Image, List, ListRow, Modal, ProgressBar, Section, Slider, Stepper,
-    Text, Toggle,
+    CellGrid, Divider, Icon, IconToggle, Image, List, ListRow, Modal, ProgressBar, Section, Slider,
+    Stepper, Text, Toggle,
 };

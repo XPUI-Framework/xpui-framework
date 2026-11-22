@@ -43,6 +43,7 @@ impl<M> Interactions<M> {
         for item in inner.items {
             let trigger = match item.trigger {
                 Trigger::Message(message) => Trigger::Message(convert(message)),
+                Trigger::Located(make) => Trigger::Located(Box::new(move |at| convert(make(at)))),
                 Trigger::Value { make, max, value } => Trigger::MappedValue {
                     make: Box::new(move |v| convert(make(v))),
                     max,

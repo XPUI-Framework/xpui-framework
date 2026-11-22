@@ -29,6 +29,7 @@ page says an item is, rustdoc says too.
 | | [lists](reference/lists.md) | `List`, `ListRow`, `list!`, `Section`, `Divider` |
 | | [dialogs](reference/dialogs.md) | `Modal`, `Scrim` |
 | | [indicators](reference/indicators.md) | `ProgressBar` |
+| | [boards](reference/boards.md) | `CellGrid` |
 | Input | [input](reference/input.md) | `Button`, `SwipeDir`, `Input`: how input reaches a screen |
 | | [key rows](reference/key-rows.md) | `KeyRow`, `RowKey`: what the keys along the bottom edge mean |
 | | [interactions](reference/interactions.md) | `InputMask`, `Interaction`, `Interactions`: how a view declares where it can be touched |
@@ -67,8 +68,8 @@ In [stacks](reference/stacks.md), [layout](reference/layout.md),
 In [text and fonts](reference/text.md), [images](reference/images.md),
 [controls](reference/controls.md), [steppers](reference/steppers.md),
 [toggles](reference/toggles.md),
-[lists](reference/lists.md), [dialogs](reference/dialogs.md) and
-[indicators](reference/indicators.md).
+[lists](reference/lists.md), [dialogs](reference/dialogs.md),
+[indicators](reference/indicators.md) and [boards](reference/boards.md).
 
 ## Interaction
 

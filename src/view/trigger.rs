@@ -8,7 +8,7 @@
 
 use alloc::boxed::Box;
 
-use crate::geometry::Rect;
+use crate::geometry::{Point, Rect};
 use crate::host::{Theme, ThemeMetric};
 
 /// What an interaction produces when it fires.
@@ -69,6 +69,15 @@ pub enum Trigger<M> {
         /// What the control reads right now.
         value: i32,
     },
+    /// A message built from where the touch landed, measured from the
+    /// control's top-left corner.
+    ///
+    /// For a control that is many targets in one rectangle — a board of cells,
+    /// a keyboard — where an interaction per target would cost far more than
+    /// the arithmetic that tells them apart. Confirm would reach it at its
+    /// centre, so declare it without [`InputMask::FOCUS`](crate::InputMask::FOCUS)
+    /// and let the screen's keys move a cursor instead.
+    Located(Box<dyn Fn(Point) -> M>),
     /// A step control seen through [`ViewExt::map`](crate::view::ViewExt::map); see [`Trigger::MappedValue`].
     MappedStep {
         /// Builds the message from the delta.
@@ -90,8 +99,18 @@ impl<M: Clone> Trigger<M> {
     /// Public so a test can assert what a control *would* send without driving
     /// the whole runtime.
     pub fn resolve(&self, rect: Rect, x: i32) -> M {
+        self.resolve_at(rect, Point::new(x, rect.y() + rect.height() / 2))
+    }
+
+    /// Resolves to a message for a touch at `point`, in screen coordinates.
+    ///
+    /// [`resolve`](Self::resolve) for a control that also reads how far down
+    /// the touch landed, which only [`Trigger::Located`] does.
+    pub fn resolve_at(&self, rect: Rect, point: Point) -> M {
+        let x = point.x;
         match self {
             Trigger::Message(message) => message.clone(),
+            Trigger::Located(make) => make(Point::new(point.x - rect.x(), point.y - rect.y())),
             Trigger::Value { make, max, .. } => make(value_at(rect, x, *max)),
             Trigger::MappedValue { make, max, .. } => make(value_at(rect, x, *max)),
             // A nudge has no position to resolve, so a `Confirm` that reached
@@ -124,7 +143,7 @@ impl<M: Clone> Trigger<M> {
             Trigger::MappedValue { make, max, value } => {
                 Some(make(value.saturating_add(delta).clamp(0, (*max).max(0))))
             }
-            Trigger::Message(_) => None,
+            Trigger::Message(_) | Trigger::Located(_) => None,
         }
     }
 
@@ -141,7 +160,7 @@ impl<M: Clone> Trigger<M> {
             | Trigger::Step { value, .. }
             | Trigger::MappedValue { value, .. }
             | Trigger::MappedStep { value, .. } => Some(*value),
-            Trigger::Message(_) => None,
+            Trigger::Message(_) | Trigger::Located(_) => None,
         }
     }
 
@@ -156,7 +175,7 @@ impl<M: Clone> Trigger<M> {
             Trigger::MappedValue { make, .. } => Some(make(value)),
             Trigger::Step { set, .. } => set.map(|set| set(value)),
             Trigger::MappedStep { set, .. } => set.as_ref().map(|set| set(value)),
-            Trigger::Message(_) => None,
+            Trigger::Message(_) | Trigger::Located(_) => None,
         }
     }
 
@@ -172,7 +191,7 @@ impl<M: Clone> Trigger<M> {
             Trigger::Value { .. } | Trigger::MappedValue { .. } => true,
             Trigger::Step { set, .. } => set.is_some(),
             Trigger::MappedStep { set, .. } => set.is_some(),
-            Trigger::Message(_) => false,
+            Trigger::Message(_) | Trigger::Located(_) => false,
         }
     }
 
@@ -194,7 +213,7 @@ impl<M: Clone> Trigger<M> {
             | Trigger::MappedValue { max, .. }
             | Trigger::Step { max, .. }
             | Trigger::MappedStep { max, .. } => *max,
-            Trigger::Message(_) => return None,
+            Trigger::Message(_) | Trigger::Located(_) => return None,
         };
         Some(from.saturating_add(delta).clamp(0, max.max(0)))
     }

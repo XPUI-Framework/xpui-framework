@@ -19,6 +19,7 @@ repository, and what each is for:
 | [reference/steppers.md](reference/steppers.md) | steppers |
 | [reference/dialogs.md](reference/dialogs.md) | modal dialogs and scrims |
 | [reference/indicators.md](reference/indicators.md) | progress bars |
+| [reference/boards.md](reference/boards.md) | boards of cells: one view and one interaction for many targets |
 | [reference/input.md](reference/input.md) | buttons, swipes, touch, and how input reaches a screen |
 | [reference/key-rows.md](reference/key-rows.md) | the keys along the bottom edge |
 | [reference/interactions.md](reference/interactions.md) | how a view declares where it can be touched and focused |
