@@ -575,3 +575,30 @@ fn a_screen_is_told_about_quiet_frames() {
          hear that time passed"
     );
 }
+
+// -- how often a screen is built -------------------------------------------
+
+static BUILDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Counts its own `body()` calls.
+struct Counted;
+
+impl Screen for Counted {
+    type Message = ();
+
+    fn body(&self) -> impl View<Self::Message> {
+        BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        NavigationScreen::new(vstack![0; Text::new("Counted")])
+    }
+
+    fn update(&mut self, _message: Self::Message) {}
+}
+
+#[test]
+fn a_settled_frame_is_built_once_to_route_and_paint() {
+    let _guard = serial();
+    let mut app = App::new(Counted);
+    BUILDS.store(0, std::sync::atomic::Ordering::Relaxed);
+    app.render();
+    assert_eq!(BUILDS.load(std::sync::atomic::Ordering::Relaxed), 1);
+}

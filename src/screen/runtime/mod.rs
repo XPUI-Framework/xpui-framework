@@ -154,12 +154,20 @@ impl<S: Screen> Runtime<S> {
     /// Minimum rather than centring: on a panel that repaints whole and takes a
     /// second or more, the less that shifts under the eye the better.
     fn settle_scroll(&mut self, interactions: &Interactions<S::Message>) -> bool {
-        let Some((viewport, content_height)) = interactions.viewport() else {
-            return false;
-        };
-        let Some(focused) = interactions.focused_rect(self.focus) else {
-            return false;
-        };
+        match self.settled_scroll(interactions) {
+            Some(next) => {
+                self.scroll = next;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The offset [`settle_scroll`](Self::settle_scroll) would move to, or
+    /// `None` when it would stay.
+    fn settled_scroll(&self, interactions: &Interactions<S::Message>) -> Option<i32> {
+        let (viewport, content_height) = interactions.viewport()?;
+        let focused = interactions.focused_rect(self.focus)?;
 
         let last = interactions.focusable_count().saturating_sub(1);
         let mut next = self.scroll;
@@ -183,11 +191,19 @@ impl<S: Screen> Runtime<S> {
         }
 
         let next = next.clamp(0, (content_height - viewport.size.height).max(0));
-        if next == self.scroll {
-            return false;
-        }
-        self.scroll = next;
-        true
+        (next != self.scroll).then_some(next)
+    }
+
+    /// Whether [`collect_settled`](Self::collect_settled) would build again:
+    /// focus moving into or out of a dialog, or the scroll following focus.
+    fn unsettled(&self, interactions: &Interactions<S::Message>) -> bool {
+        let capture_moves = match interactions.captured_focus() {
+            Some(_) => self.focus_before_capture.is_none(),
+            None => self.focus_before_capture.is_some(),
+        };
+        capture_moves
+            || interactions.captured_focus().is_none()
+                && self.settled_scroll(interactions).is_some()
     }
 
     /// Collects, then settles focus against whatever captured input this frame,
@@ -214,14 +230,28 @@ impl<S: Screen> Runtime<S> {
     /// dialog left reachable. Painting is the case that needs more — see
     /// [`render`](super::Driver::render).
     fn collect(&self) -> Interactions<S::Message> {
+        self.build(false).1
+    }
+
+    /// Builds and measures the tree and collects its interactions, keeping
+    /// the tree for painting.
+    ///
+    /// `capturing` is for painting behind a dialog: a widget is told it holds
+    /// focus *as it declares*, so a list behind would record a focused row and
+    /// keep painting the highlight. Clearing the table afterwards is too late;
+    /// a capturing pass ignores those declarations outright.
+    fn build(&self, capturing: bool) -> (impl View<S::Message> + '_, Interactions<S::Message>) {
         let mut view = self.screen.body();
         view.measure(Renderer::screen_size());
-
-        let mut out = Interactions::new(self.focus)
-            .scrolled(self.scroll)
-            .editing(self.editing.as_ref().map(|editing| editing.value));
+        let mut out = if capturing {
+            Interactions::capturing(self.focus)
+        } else {
+            Interactions::new(self.focus)
+        }
+        .scrolled(self.scroll)
+        .editing(self.editing.as_ref().map(|editing| editing.value));
         view.interactions(Point::ORIGIN, &mut out);
-        out
+        (view, out)
     }
 
     /// What the focused control is doing, for the hint bar.
@@ -299,26 +329,18 @@ impl<S: Screen> Runtime<S> {
             Renderer::clear();
         }
 
-        // Settle focus before painting: a dialog appearing moves focus into it,
-        // and the frame it opens on must highlight the right option.
-        let capturing = self.collect_settled().captured_focus().is_some();
-
-        let mut view = self.screen.body();
-        view.measure(Renderer::screen_size());
-        // Interactions run before painting so each widget learns whether it
-        // holds focus and can draw itself selected. Behind a dialog it must
-        // learn the opposite: a widget is told it holds focus *as it declares*,
-        // so a list behind would record a focused row and keep painting the
-        // highlight. Clearing the table afterwards is too late — this pass
-        // ignores those declarations outright.
-        let mut out = if capturing {
-            Interactions::capturing(self.focus)
+        // The tree routing would build is the one to paint, unless focus has
+        // to settle first (a dialog appearing moves focus into it, and the
+        // frame it opens on must highlight the right option) or a dialog holds
+        // input. Only then is it built again.
+        let (view, out) = self.build(false);
+        let (view, out) = if self.unsettled(&out) || out.captured_focus().is_some() {
+            drop((view, out));
+            let capturing = self.collect_settled().captured_focus().is_some();
+            self.build(capturing)
         } else {
-            Interactions::new(self.focus)
-        }
-        .scrolled(self.scroll)
-        .editing(self.editing.as_ref().map(|editing| editing.value));
-        view.interactions(Point::ORIGIN, &mut out);
+            (view, out)
+        };
 
         // Said before the tree paints, because the hint bar is inside it. The
         // screen supplied those hints and does not know a value is open; this
@@ -326,7 +348,7 @@ impl<S: Screen> Runtime<S> {
         crate::host::set_value_mode(self.value_mode(&out));
 
         view.render(Point::ORIGIN);
-
+        drop(view);
         self.painted = true;
     }
 }
