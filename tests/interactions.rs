@@ -45,7 +45,7 @@ fn touch(interactions: &Interactions<Msg>, point: Point, kind: InputMask) -> Opt
         .iter()
         .rev()
         .find(|item| item.mask.contains(kind) && item.rect.contains(point))
-        .map(|item| item.trigger.resolve_at(item.rect, point))
+        .map(|item| item.trigger.resolve_at(item.rect, point).unwrap())
 }
 
 /// A touch must resolve through nested containers to the control actually under
@@ -128,7 +128,7 @@ fn only_a_drag_control_accepts_held_frames() {
     let button = interactions
         .items()
         .iter()
-        .find(|item| matches!(item.trigger.resolve(item.rect, 0), Msg::First))
+        .find(|item| matches!(item.trigger.resolve(item.rect, 0).unwrap(), Msg::First))
         .expect("the button should declare an interaction");
     assert!(
         !button.mask.contains(InputMask::DRAG),
@@ -153,9 +153,9 @@ fn a_slider_touch_converts_to_the_expected_value() {
     let item = &interactions.items()[0];
     let rect = item.rect;
 
-    assert_eq!(item.trigger.resolve(rect, rect.x()), Msg::Value(0));
+    assert_eq!(item.trigger.resolve(rect, rect.x()).unwrap(), Msg::Value(0));
     assert_eq!(
-        item.trigger.resolve(rect, rect.x() + rect.width()),
+        item.trigger.resolve(rect, rect.x() + rect.width()).unwrap(),
         Msg::Value(100)
     );
 
@@ -238,7 +238,7 @@ fn focus_follows_tree_order() {
         // The focused entry is the one Confirm would fire.
         let expected = [Msg::First, Msg::Second, Msg::Third][focus];
         let item = &interactions.items()[focus];
-        assert_eq!(item.trigger.resolve(item.rect, 0), expected);
+        assert_eq!(item.trigger.resolve(item.rect, 0).unwrap(), expected);
     }
 }
 
@@ -250,7 +250,7 @@ fn a_tap_and_confirm_agree() {
     let interactions = collect(&mut list, 0);
 
     let item = &interactions.items()[0];
-    let by_confirm = item.trigger.resolve(item.rect, 0);
+    let by_confirm = item.trigger.resolve(item.rect, 0).unwrap();
     let centre = Point::new(
         item.rect.x() + item.rect.width() / 2,
         item.rect.y() + item.rect.height() / 2,
@@ -268,7 +268,10 @@ fn a_toggle_reports_the_next_state() {
         let interactions = collect(&mut toggle, 0);
 
         let item = &interactions.items()[0];
-        assert_eq!(item.trigger.resolve(item.rect, 0), Msg::Toggled(!current));
+        assert_eq!(
+            item.trigger.resolve(item.rect, 0).unwrap(),
+            Msg::Toggled(!current)
+        );
     }
 }
 
@@ -281,7 +284,7 @@ fn a_stepper_declares_steps_and_a_track() {
     let messages: Vec<Msg> = interactions
         .items()
         .iter()
-        .map(|item| item.trigger.resolve(item.rect, item.rect.x()))
+        .map(|item| item.trigger.resolve(item.rect, item.rect.x()).unwrap())
         .collect();
 
     assert!(messages.contains(&Msg::Step(-1)), "expected a minus step");
@@ -2588,7 +2591,7 @@ impl xpui::Screen for TallWithDialog {
         for _ in 0..20 {
             rows = rows.push(ListRow::new("row").on_tap(TallDlgMsg::Open));
         }
-        NavigationScreen::new(ScrollView::new(rows)).overlay_if(
+        NavigationScreen::new(ScrollView::new(rows)).cover_if(
             self.open,
             Modal::picker("Units", ["B", "KB"])
                 .selected(0)

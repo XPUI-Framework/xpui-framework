@@ -55,7 +55,16 @@ fn every_draw_lands_inside_the_content_band() {
 
     assert!(!draws.is_empty(), "the screen drew nothing at all");
 
-    for (x, y, text, font_id, _style) in draws {
+    // The bar's title is the one draw above the content, and it is the bar's.
+    let title = xpui::host::ScreenChrome::screen_title();
+    let (bar, content): (Vec<_>, Vec<_>) = draws.into_iter().partition(|draw| draw.2 == title);
+    assert_eq!(bar.len(), 1, "the bar draws the title once");
+    assert!(
+        bar[0].1 < CONTENT_TOP,
+        "the title is in the bar, above the content"
+    );
+
+    for (x, y, text, font_id, _style) in content {
         let width = testing::text_width(&text, font_id);
         let bottom = y + testing::line_height(font_id);
 
@@ -291,26 +300,26 @@ fn a_dimmed_overlay_scrims_exactly_the_area_below_it() {
 /// title", which painted an empty header band on the real device.
 #[test]
 fn a_root_without_an_explicit_title_draws_the_screens_own() {
-    for (label, mut root) in [
-        (
-            "OverlayPanel",
-            Box::new(OverlayPanel::new(Text::new("x"))) as Box<dyn View<()>>,
-        ),
-        (
-            "NavigationScreen",
-            Box::new(NavigationScreen::new(Text::new("x"))) as Box<dyn View<()>>,
-        ),
-    ] {
-        testing::reset();
-        root.measure(screen_size());
-        root.render(Point::ORIGIN);
+    let mut root: Box<dyn View<()>> = Box::new(OverlayPanel::new(Text::new("x")));
+    testing::reset();
+    root.measure(screen_size());
+    root.render(Point::ORIGIN);
 
-        assert_eq!(
-            testing::drawn_headers(),
-            vec![Some(xpui::host::ScreenChrome::screen_title().to_string())],
-            "{label} should draw the screen's own title, not an empty header"
-        );
-    }
+    assert_eq!(
+        testing::drawn_headers(),
+        vec![Some(xpui::host::ScreenChrome::screen_title().to_string())],
+        "OverlayPanel should draw the screen's own title, not an empty header"
+    );
+
+    testing::reset();
+    let mut screen: NavigationScreen<()> = NavigationScreen::new(Text::new("x"));
+    screen.measure(screen_size());
+    screen.render(Point::ORIGIN);
+    let title = xpui::host::ScreenChrome::screen_title();
+    assert!(
+        testing::drawn_text().iter().any(|draw| draw.2 == title),
+        "NavigationScreen should draw the screen's own title in its bar"
+    );
 }
 
 /// Dimming is opt-in: without it an overlay leaves the screen below untouched.

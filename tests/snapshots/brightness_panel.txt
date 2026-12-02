@@ -1,10 +1,11 @@
 clear
-header      title="Light" subtitle=-
-text        (16,60) "Brightness" font=1003 regular
-text        (446,60) "60%" font=1003 regular
-text        (33,100) "-" font=1003 regular
-slider      (68,89 344x40) 60/100 focused
-text        (441,100) "+" font=1003 regular
-slider      (16,141 448x40) 60/100
-progress    (16,193 448x6) 60/100
+rect        (0,57 480x1) filled
+text        (16,19) "Light" font=1003 bold
+text        (16,67) "Brightness" font=1003 regular
+text        (446,67) "60%" font=1003 regular
+text        (33,107) "-" font=1003 regular
+slider      (68,96 344x40) 60/100 focused
+text        (441,107) "+" font=1003 regular
+slider      (16,148 448x40) 60/100
+progress    (16,200 448x6) 60/100
 hints       back=- confirm="<edit>" previous="" next=""

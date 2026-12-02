@@ -123,7 +123,7 @@ impl Screen for Picking {
             dialog
         };
         NavigationScreen::new(List::new().push(ListRow::new("Typeface").on_tap(Pick::Chose(9))))
-            .overlay(dialog)
+            .cover(dialog)
     }
 
     fn update(&mut self, message: Pick) {
@@ -360,7 +360,7 @@ fn a_stepper_with_only_on_change_has_glyphs() {
         .items()
         .iter()
         .filter(|item| item.mask == InputMask::TAP)
-        .map(|item| item.trigger.resolve(item.rect, item.rect.x()))
+        .map(|item| item.trigger.resolve(item.rect, item.rect.x()).unwrap())
         .collect();
     assert_eq!(
         touched,

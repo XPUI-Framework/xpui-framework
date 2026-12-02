@@ -19,8 +19,8 @@ use xpui::host::{
 use xpui::screen::Screen;
 use xpui::testing::{self, Drive, SCREEN_HEIGHT, TestHost, Ui};
 use xpui::{
-    App, Button, InputMask, List, ListRow, Modal, Modifiers, NavigationScreen, Point, Rect, Size,
-    SwipeDir, Tappable, Text, Theme, View, finish_screen, vstack,
+    App, BackButton, Button, InputMask, List, ListRow, Modal, Modifiers, NavigationScreen, Point,
+    Rect, Size, SwipeDir, Tappable, Text, Theme, View, finish_screen, vstack,
 };
 
 // -- the host ------------------------------------------------------------------
@@ -477,7 +477,7 @@ impl Screen for Picking {
             dialog
         };
         NavigationScreen::new(List::new().push(ListRow::new("Typeface").on_tap(Pick::Chose(9))))
-            .overlay(dialog)
+            .cover(dialog)
     }
 
     fn update(&mut self, message: Pick) {
@@ -705,4 +705,40 @@ fn a_host_calling_home_gesture_before_tick_is_not_acted_on_twice() {
 
     assert_eq!(claims.get(), 1, "the drop-down was offered it once");
     assert_eq!(app.depth(), 2);
+}
+
+// -- the back button -----------------------------------------------------------
+
+/// A back button alone, counting the messages that reach it.
+struct Pushed {
+    log: Log<u8>,
+}
+
+impl Screen for Pushed {
+    type Message = u8;
+
+    fn body(&self) -> impl View<u8> {
+        vstack![0; BackButton::new("Shelf")]
+    }
+
+    fn update(&mut self, message: u8) {
+        self.log.borrow_mut().push(message);
+    }
+}
+
+/// A tap on the back button finishes the screen, as the key would, and
+/// sends the screen nothing.
+#[test]
+fn a_tap_on_the_back_button_finishes_the_screen() {
+    let _guard = finger();
+    let (root, _) = page(false);
+    let log = Log::default();
+    let mut app = App::new(root);
+    app.push(Pushed { log: log.clone() });
+    app.render();
+
+    frame(&mut app, 100, lifted(Point::new(10, 10)));
+
+    assert_eq!(app.depth(), 1, "the pushed screen is gone");
+    assert!(log.borrow().is_empty());
 }

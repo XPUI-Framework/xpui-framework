@@ -417,11 +417,11 @@ fn an_overlay_repaints_the_screen_beneath_it() {
     testing::reset();
     app.render();
 
-    let headers = testing::drawn_headers();
+    // Each screen's bar is its own, but each asks the host for hints once.
+    let screens = testing::drawn_hints().len();
     assert_eq!(
-        headers.len(),
-        2,
-        "both the screen underneath and the overlay painted: {headers:?}"
+        screens, 2,
+        "both the screen underneath and the overlay painted"
     );
 
     let clears = testing::ops_log()
@@ -443,7 +443,7 @@ fn an_opaque_screen_paints_alone() {
     app.render();
 
     assert_eq!(
-        testing::drawn_headers().len(),
+        testing::drawn_hints().len(),
         1,
         "only the top screen painted"
     );
@@ -601,4 +601,103 @@ fn a_settled_frame_is_built_once_to_route_and_paint() {
     BUILDS.store(0, std::sync::atomic::Ordering::Relaxed);
     app.render();
     assert_eq!(BUILDS.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+/// Under an overlay, a root screen paints as a root: its own title, and no
+/// way back, though the stack is two deep.
+#[test]
+fn the_screen_under_an_overlay_paints_its_own_bar() {
+    let _guard = serial();
+    let mut app = App::new(Leaf { name: "Under" });
+    app.push(Sheet);
+
+    testing::reset();
+    app.render();
+
+    let titles: Vec<String> = testing::drawn_text()
+        .into_iter()
+        .filter(|draw| draw.1 < testing::CONTENT_TOP)
+        .map(|draw| draw.2)
+        .collect();
+    assert_eq!(titles[0], "Under", "its own title, not the overlay's");
+    let rules = testing::ops_log()
+        .iter()
+        .filter(|op| op.to_line().ends_with("480x1) filled"))
+        .count();
+    assert_eq!(rules, 2, "both bars are ruled");
+    let arrow_strokes = testing::ops_log()
+        .iter()
+        .filter(|op| op.to_line().starts_with("line"))
+        .count();
+    assert_eq!(
+        arrow_strokes, 3,
+        "only the overlay, which can go back, has the arrow"
+    );
+}
+
+#[test]
+fn a_splash_paints_its_message_then_gives_way_to_the_screen_on_the_first_tick() {
+    struct Slow;
+    impl xpui::Screen for Slow {
+        type Message = ();
+        fn body(&self) -> impl xpui::View<()> {
+            xpui::Text::new("Ready")
+        }
+        fn update(&mut self, _: ()) {}
+    }
+    let _guard = serial();
+    xpui::testing::install();
+    xpui::testing::reset();
+    let mut app = xpui::App::splash(xpui::LoadingView::new("Making a puzzle"), || Slow);
+    app.render();
+    let painted = |needle: &str| {
+        xpui::testing::ops_log()
+            .iter()
+            .any(|op| op.to_line().contains(needle))
+    };
+    assert!(painted("\"Making a puzzle\""));
+    xpui::testing::reset();
+    app.tick();
+    app.render();
+    assert!(
+        painted("\"Ready\""),
+        "the screen, without the host calling load"
+    );
+    assert_eq!(app.depth(), 1, "the splash is gone, not underneath");
+    assert!(!app.load(), "built once");
+}
+
+#[test]
+fn a_press_aimed_at_the_splash_does_not_reach_the_screen_built_in_its_frame() {
+    let _guard = serial();
+    xpui::testing::install();
+    xpui::testing::reset();
+    let mut app = xpui::App::splash(xpui::LoadingView::new("Wait"), || Opener);
+    app.render();
+    // The host never calls load: the first tick builds the screen, and the
+    // Confirm pressed at the splash must not open anything on it.
+    testing::press(Button::Confirm);
+    app.tick();
+    assert_eq!(app.depth(), 1, "the Confirm was the splash's");
+    testing::press(Button::Confirm);
+    app.tick();
+    assert_eq!(app.depth(), 2, "the next Confirm is the screen's");
+}
+
+/// A home gesture the host reports at the splash is spent with the frame
+/// that builds the screen: the next gesture is read, not taken for that one.
+#[test]
+fn a_home_gesture_at_the_splash_does_not_swallow_the_next() {
+    let _guard = serial();
+    xpui::testing::install();
+    xpui::testing::reset();
+    let mut app = xpui::App::splash(xpui::LoadingView::new("Wait"), || Leaf { name: "Root" });
+    app.render();
+    app.home_gesture();
+    app.push(Leaf { name: "Second" });
+    app.tick();
+    testing::set_home_gesture(true);
+    app.tick();
+    testing::set_home_gesture(false);
+    assert_eq!(app.depth(), 1, "the gesture after the splash unwinds");
 }

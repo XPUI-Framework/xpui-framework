@@ -141,7 +141,7 @@ impl Screen for Picker {
                 .push(ListRow::new("Size").value("16").on_tap(1)),
         )
         .title("Reading")
-        .overlay_if(
+        .cover_if(
             self.open,
             Modal::picker("Font", ["Serif", "Sans", "Mono"])
                 .selected(1)
