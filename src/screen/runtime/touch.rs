@@ -4,7 +4,7 @@ use super::Runtime;
 use crate::geometry::Point;
 use crate::host::{Input, millis};
 use crate::screen::Screen;
-use crate::screen::routing::{long_press, resolve};
+use crate::screen::routing::{back_at, long_press, resolve};
 use crate::view::InputMask;
 
 /// How long a finger rests before a hold becomes a long press.
@@ -90,6 +90,10 @@ impl<S: Screen> Runtime<S> {
             return false;
         };
         let interactions = self.collect_settled();
+        if back_at(&interactions, point) {
+            self.back();
+            return true;
+        }
         if let Some(message) = resolve(&interactions, point, InputMask::TAP) {
             self.dispatch(message);
             return true;

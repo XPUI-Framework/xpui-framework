@@ -5,6 +5,7 @@ mod navigation;
 mod overlay;
 
 pub use navigation::NavigationScreen;
+pub(crate) use navigation::link_back_arrow;
 pub use overlay::OverlayPanel;
 
 use crate::geometry::Point;

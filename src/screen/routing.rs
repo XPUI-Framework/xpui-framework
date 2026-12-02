@@ -6,7 +6,7 @@
 //! lifecycle around it.
 
 use crate::Point;
-use crate::view::{InputMask, Interaction, Interactions};
+use crate::view::{InputMask, Interaction, Interactions, Trigger};
 
 /// The message from the first interaction under `point` that accepts `kind`.
 ///
@@ -23,7 +23,32 @@ pub(crate) fn resolve<M: Clone>(
         .iter()
         .rev()
         .find(|item| item.mask.contains(kind) && item.rect.contains(point))
-        .map(|item| item.trigger.resolve_at(item.rect, point))
+        .and_then(|item| item.trigger.resolve_at(item.rect, point))
+}
+
+/// The first region that claims a swipe of `kind` ([`InputMask::SWIPE_UP`]
+/// or [`InputMask::SWIPE_DOWN`]), wherever it is, and the message it sends:
+/// `Some(None)` for a claim with no message, which holds the swipe and does
+/// nothing, as a paged view does at its last page.
+pub(crate) fn swiped<M: Clone>(
+    interactions: &Interactions<M>,
+    kind: InputMask,
+) -> Option<Option<M>> {
+    interactions
+        .items()
+        .iter()
+        .find(|item| item.mask.contains(kind))
+        .map(|item| item.trigger.resolve_at(item.rect, item.rect.origin))
+}
+
+/// Whether the innermost tap region under `point` is a [`Trigger::Back`].
+pub(crate) fn back_at<M>(interactions: &Interactions<M>, point: Point) -> bool {
+    interactions
+        .items()
+        .iter()
+        .rev()
+        .find(|item| item.mask.contains(InputMask::TAP) && item.rect.contains(point))
+        .is_some_and(|item| matches!(item.trigger, Trigger::Back))
 }
 
 /// The message from the innermost `LONG_PRESS` region under `origin`, where the
@@ -44,6 +69,7 @@ pub(crate) fn long_press<M: Clone>(
     item.rect
         .contains(now)
         .then(|| item.trigger.resolve_at(item.rect, origin))
+        .flatten()
 }
 
 /// The focused interaction, if any.
@@ -94,5 +120,5 @@ pub(crate) fn focused_message<M: Clone>(interactions: &Interactions<M>, focus: u
     }
 
     let x = item.rect.x() + item.rect.width() / 2;
-    Some(item.trigger.resolve(item.rect, x))
+    item.trigger.resolve(item.rect, x)
 }

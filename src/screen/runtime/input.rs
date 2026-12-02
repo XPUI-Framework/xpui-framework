@@ -5,7 +5,8 @@
 use super::{Editing, Repeat, Runtime};
 use crate::host::{Button, Input, SwipeDir, finish_screen, millis, request_update};
 use crate::screen::Screen;
-use crate::screen::routing::{adjustable, focused, focused_message, focused_step};
+use crate::screen::routing::{adjustable, focused, focused_message, focused_step, swiped};
+use crate::view::InputMask;
 
 /// How long a press is held before it starts repeating.
 const REPEAT_DELAY_MS: u32 = 500;
@@ -198,6 +199,18 @@ impl<S: Screen> Runtime<S> {
                     self.dispatch(message);
                     return;
                 }
+                // Then a view that pages, such as a `PagedView`.
+                let claim = match direction {
+                    SwipeDir::Up => Some(InputMask::SWIPE_UP),
+                    SwipeDir::Down => Some(InputMask::SWIPE_DOWN),
+                    _ => None,
+                };
+                if let Some(held) = claim.and_then(|kind| swiped(&self.collect_settled(), kind)) {
+                    if let Some(message) = held {
+                        self.dispatch(message);
+                    }
+                    return;
+                }
 
                 // Left/Right are left alone: the back and home gestures own
                 // that axis, and claiming it here would break navigation.
@@ -309,7 +322,7 @@ impl<S: Screen> Runtime<S> {
     /// **Never finishes the screen from under a dialog.** The dialog is what
     /// the reader is looking at, so Back is about the dialog: it sends the
     /// dialog's dismiss message, or, when it has none, does nothing at all.
-    fn back(&mut self) {
+    pub(super) fn back(&mut self) {
         let interactions = self.collect_settled();
         if interactions.captured_focus().is_none() {
             finish_screen();
