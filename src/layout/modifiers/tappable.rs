@@ -63,18 +63,7 @@ impl<V: View<M>, M: Clone> View<M> for Tappable<V, M> {
         // innermost control when both cover the point.
         self.child.interactions(origin, out);
 
-        // Grow to the theme's minimum touch target, centred on what was drawn.
-        let bounds = self.child.bounds(origin);
-        let minimum = Theme::metric(ThemeMetric::MinTouchSize);
-        let grow_x = (minimum - bounds.width()).max(0) / 2;
-        let grow_y = (minimum - bounds.height()).max(0) / 2;
-        let area = Rect::new(
-            bounds.x() - grow_x,
-            bounds.y() - grow_y,
-            bounds.width() + grow_x * 2,
-            bounds.height() + grow_y * 2,
-        );
-
+        let area = touch_area(self.child.bounds(origin));
         out.declare(area, self.mask, Trigger::Message(self.message.clone()));
     }
 
@@ -85,4 +74,18 @@ impl<V: View<M>, M: Clone> View<M> for Tappable<V, M> {
     fn contributes_cross_size(&self) -> bool {
         self.child.contributes_cross_size()
     }
+}
+
+/// `bounds` grown to the theme's minimum touch target, centred on what was
+/// drawn.
+pub(crate) fn touch_area(bounds: Rect) -> Rect {
+    let minimum = Theme::metric(ThemeMetric::MinTouchSize);
+    let grow_x = (minimum - bounds.width()).max(0) / 2;
+    let grow_y = (minimum - bounds.height()).max(0) / 2;
+    Rect::new(
+        bounds.x() - grow_x,
+        bounds.y() - grow_y,
+        bounds.width() + grow_x * 2,
+        bounds.height() + grow_y * 2,
+    )
 }

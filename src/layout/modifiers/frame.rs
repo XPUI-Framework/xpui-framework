@@ -1,6 +1,7 @@
 //! Gives a view a fixed size, centring it in the space that makes.
 
 use crate::geometry::{Point, Size};
+use crate::layout::Alignment2D;
 use crate::view::{Interactions, View};
 
 /// Gives a view a fixed size, centring it in the space that makes.
@@ -30,6 +31,7 @@ pub struct Frame<V> {
     child: V,
     width: Option<i32>,
     height: Option<i32>,
+    alignment: Alignment2D,
     measured: Size,
 }
 
@@ -40,6 +42,7 @@ impl<V> Frame<V> {
             child,
             width: None,
             height: None,
+            alignment: Alignment2D::CENTER,
             measured: Size::ZERO,
         }
     }
@@ -56,13 +59,18 @@ impl<V> Frame<V> {
         self
     }
 
-    /// Where the child sits once centred. Shared by `render` and
+    /// Places the child in the frame by `alignment`, centred unless this is
+    /// called.
+    pub fn align(mut self, alignment: Alignment2D) -> Self {
+        self.alignment = alignment;
+        self
+    }
+
+    /// Where the child sits in the frame. Shared by `render` and
     /// `interactions`, so the two cannot drift.
     fn child_origin(&self, origin: Point, child: Size) -> Point {
-        origin.offset(
-            (self.measured.width - child.width).max(0) / 2,
-            (self.measured.height - child.height).max(0) / 2,
-        )
+        let at = self.alignment.offset(self.measured, child);
+        origin.offset(at.x, at.y)
     }
 }
 
