@@ -35,7 +35,7 @@ use super::state::{UPDATES, push};
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{
     Button, Canvas, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint, HintWord, Host,
-    IconRef, InputSource, RowField, SwipeDir, TextMetrics, ThemeMetric,
+    IconRef, Ink, InputSource, RowField, Shape, SwipeDir, TextMetrics, ThemeMetric,
 };
 
 /// Wraps a host, recording every draw call before passing it on.
@@ -80,6 +80,7 @@ impl<H: Host + 'static> Canvas for Recorder<H> {
                 text: text.to_string(),
                 font: font.0,
                 style,
+                ink: Ink::Black,
             });
         }
         self.inner.draw_text(origin, text, font, style);
@@ -148,6 +149,57 @@ impl<H: Host + 'static> Canvas for Recorder<H> {
 
     fn icon_size(&self, icon: IconRef) -> i32 {
         self.inner.icon_size(icon)
+    }
+
+    fn fill_shape(&self, rect: Rect, shape: Shape, ink: Ink) {
+        push(DrawOp::Shape {
+            rect,
+            shape,
+            stroke: None,
+            ink,
+        });
+        self.inner.fill_shape(rect, shape, ink);
+    }
+
+    fn stroke_shape(&self, rect: Rect, shape: Shape, width: i32, ink: Ink) {
+        push(DrawOp::Shape {
+            rect,
+            shape,
+            stroke: Some(width),
+            ink,
+        });
+        self.inner.stroke_shape(rect, shape, width, ink);
+    }
+
+    fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink) {
+        push(DrawOp::ThickLine {
+            from,
+            to,
+            width,
+            ink,
+        });
+        self.inner.draw_thick_line(from, to, width, ink);
+    }
+
+    fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink) {
+        push(DrawOp::Triangle {
+            corners: [a, b, c],
+            ink,
+        });
+        self.inner.fill_triangle(a, b, c, ink);
+    }
+
+    fn draw_text_ink(&self, origin: Point, text: &str, font: FontId, style: FontStyle, ink: Ink) {
+        if font.0 != 0 {
+            push(DrawOp::Text {
+                origin,
+                text: text.to_string(),
+                font: font.0,
+                style,
+                ink,
+            });
+        }
+        self.inner.draw_text_ink(origin, text, font, style, ink);
     }
 }
 

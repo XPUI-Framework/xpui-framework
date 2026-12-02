@@ -29,6 +29,7 @@ mod accessors;
 pub(crate) mod allocations;
 mod chrome;
 mod host;
+mod lines;
 mod metrics;
 mod ops;
 mod recorder;
@@ -45,6 +46,7 @@ pub use accessors::{
     drawn_text,
 };
 pub use host::{TestHost, install, install_forced};
+pub use lines::render;
 pub use metrics::{
     BUTTON_HINTS_HEIGHT, CONTENT_BOTTOM, CONTENT_TOP, HEADER_HEIGHT, LIST_ROW_GAP, LIST_ROW_HEIGHT,
     LIST_ROW_HEIGHT_WITH_SUBTITLE, MIN_TOUCH_SIZE, PROGRESS_BAR_HEIGHT, SCREEN_HEIGHT,
@@ -52,14 +54,15 @@ pub use metrics::{
     SPACING_SMALL, SUB_HEADER_HEIGHT, TOP_PADDING, VERTICAL_SPACING, line_height, screen,
     text_width,
 };
-pub use ops::{DrawOp, RectKind, RowCells, render};
+pub use ops::{DrawOp, RectKind, RowCells};
 pub use recorder::Recorder;
 pub use snapshot::assert_snapshot;
 #[cfg(test)]
 pub(crate) use state::unavailable_text_draws;
 pub use state::{
-    finishes, hold, next_frame, ops_log, presents, press, release, reset, set_has_left_right_keys,
-    set_millis, set_swipe, set_swipe_moves_selection, updates,
+    finishes, hold, next_frame, ops_log, presents, press, release, reset, set_can_go_back,
+    set_has_left_right_keys, set_home_gesture, set_millis, set_swipe, set_swipe_moves_selection,
+    updates,
 };
 #[cfg(not(target_os = "none"))]
 pub use ui::{Drive, Ui};

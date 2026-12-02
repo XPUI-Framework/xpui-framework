@@ -14,10 +14,12 @@ thread_local! {
     pub(super) static PRESSED: core::cell::Cell<Option<Button>> = const { core::cell::Cell::new(None) };
     pub(super) static HELD: core::cell::Cell<Option<Button>> = const { core::cell::Cell::new(None) };
     pub(super) static SWIPE_MOVES_SELECTION: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    pub(super) static HOME_GESTURE: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     pub(super) static HAS_LEFT_RIGHT_KEYS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     pub(super) static FINISHES: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
     pub(super) static UPDATES: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
     pub(super) static PRESENTS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+    pub(super) static CAN_GO_BACK: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     /// Whether the frame now being reported has looked at its edges yet.
     static READ: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     pub(super) static UNAVAILABLE_TEXT: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
@@ -36,10 +38,12 @@ pub fn reset() {
     next_frame();
     HELD.with(|held| held.set(None));
     SWIPE_MOVES_SELECTION.with(|flag| flag.set(false));
+    HOME_GESTURE.with(|flag| flag.set(false));
     HAS_LEFT_RIGHT_KEYS.with(|flag| flag.set(false));
     FINISHES.with(|count| count.set(0));
     UPDATES.with(|count| count.set(0));
     PRESENTS.with(|count| count.set(0));
+    CAN_GO_BACK.with(|flag| flag.set(false));
     UNAVAILABLE_TEXT.with(|count| count.set(0));
 }
 
@@ -116,6 +120,15 @@ pub fn release() {
     HELD.with(|held| held.set(None));
 }
 
+/// Says whether the input reports a home gesture, frame after frame, until
+/// set back.
+///
+/// `false` until set, and reset to `false` by [`reset`].
+/// See [`InputSource::was_home_gesture`](crate::host::InputSource::was_home_gesture).
+pub fn set_home_gesture(made: bool) {
+    HOME_GESTURE.with(|flag| flag.set(made));
+}
+
 /// Chooses which way a swipe moves focus, so both readings can be tested.
 ///
 /// `false` until set, and reset to `false` by [`reset`].
@@ -152,4 +165,10 @@ pub fn updates() -> u32 {
 /// How many screens were offered to the navigator since the last [`reset`].
 pub fn presents() -> u32 {
     PRESENTS.with(|count| count.get())
+}
+
+/// Makes the fake navigator report a screen to go back to, or none, until
+/// the next [`reset`].
+pub fn set_can_go_back(value: bool) {
+    CAN_GO_BACK.with(|flag| flag.set(value));
 }

@@ -26,6 +26,7 @@ pub fn drawn_text() -> Vec<TextDraw> {
                 text,
                 font,
                 style,
+                ..
             } => Some((origin.x, origin.y, text, font, style as u8)),
             _ => None,
         })

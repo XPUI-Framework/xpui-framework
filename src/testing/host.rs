@@ -4,15 +4,18 @@
 use alloc::boxed::Box;
 use alloc::string::ToString;
 
-use super::metrics::{READER_FONT, UI_FONT, UI_SMALL_FONT, line_height, screen, text_width};
+use super::metrics::{
+    READER_FONT, TITLE_FONT, UI_FONT, UI_SMALL_FONT, line_height, screen, text_width,
+};
 use super::ops::{DrawOp, RectKind};
 use super::state::{
-    FINISHES, HAS_LEFT_RIGHT_KEYS, HELD, NOW, PRESENTS, PRESSED, SWIPE, SWIPE_MOVES_SELECTION,
-    UNAVAILABLE_TEXT, mark_read, push,
+    CAN_GO_BACK, FINISHES, HAS_LEFT_RIGHT_KEYS, HELD, HOME_GESTURE, NOW, PRESENTS, PRESSED, SWIPE,
+    SWIPE_MOVES_SELECTION, UNAVAILABLE_TEXT, mark_read, push,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{
-    Canvas, Clock, FontId, FontRole, FontStyle, IconRef, InputSource, Navigator, TextMetrics,
+    Canvas, Clock, FontId, FontRole, FontStyle, IconRef, Ink, InputSource, Navigator, Shape,
+    TextMetrics,
 };
 use crate::screen::Driver;
 use crate::{Button, SwipeDir};
@@ -84,6 +87,7 @@ impl Canvas for TestHost {
             text: text.to_string(),
             font: font.0,
             style,
+            ink: Ink::Black,
         });
     }
 
@@ -143,6 +147,54 @@ impl Canvas for TestHost {
     fn icon_size(&self, icon: IconRef) -> i32 {
         icon.size
     }
+
+    fn fill_shape(&self, rect: Rect, shape: Shape, ink: Ink) {
+        push(DrawOp::Shape {
+            rect,
+            shape,
+            stroke: None,
+            ink,
+        });
+    }
+
+    fn stroke_shape(&self, rect: Rect, shape: Shape, width: i32, ink: Ink) {
+        push(DrawOp::Shape {
+            rect,
+            shape,
+            stroke: Some(width),
+            ink,
+        });
+    }
+
+    fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink) {
+        push(DrawOp::ThickLine {
+            from,
+            to,
+            width,
+            ink,
+        });
+    }
+
+    fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink) {
+        push(DrawOp::Triangle {
+            corners: [a, b, c],
+            ink,
+        });
+    }
+
+    fn draw_text_ink(&self, origin: Point, text: &str, font: FontId, style: FontStyle, ink: Ink) {
+        if font.0 == 0 {
+            UNAVAILABLE_TEXT.with(|count| count.set(count.get() + 1));
+            return;
+        }
+        push(DrawOp::Text {
+            origin,
+            text: text.to_string(),
+            font: font.0,
+            style,
+            ink,
+        });
+    }
 }
 
 impl TextMetrics for TestHost {
@@ -151,6 +203,7 @@ impl TextMetrics for TestHost {
             FontRole::Ui => UI_FONT,
             FontRole::UiSmall => UI_SMALL_FONT,
             FontRole::Reader => READER_FONT,
+            FontRole::Title => TITLE_FONT,
         })
     }
 
@@ -178,6 +231,10 @@ impl Navigator for TestHost {
 
     fn finish(&self) {
         FINISHES.with(|count| count.set(count.get() + 1));
+    }
+
+    fn can_go_back(&self) -> bool {
+        CAN_GO_BACK.with(|flag| flag.get())
     }
 
     fn present(&self, screen: Box<dyn Driver>) -> Option<Box<dyn Driver>> {
@@ -243,7 +300,7 @@ impl InputSource for TestHost {
     }
 
     fn was_home_gesture(&self) -> bool {
-        false
+        HOME_GESTURE.with(|flag| flag.get())
     }
 }
 

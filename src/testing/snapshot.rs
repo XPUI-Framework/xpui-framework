@@ -32,7 +32,7 @@
 use std::path::PathBuf;
 use std::{env, fs};
 
-use super::ops;
+use super::lines;
 
 /// Where goldens live, relative to the crate being tested.
 const DIR: &str = "tests/snapshots";
@@ -54,7 +54,7 @@ fn updating() -> bool {
 /// not exist yet is written too, and the test then fails so the new file is
 /// read before it is trusted.
 pub fn assert_snapshot(name: &str) {
-    assert_text_snapshot(name, &ops::render(&super::ops_log()));
+    assert_text_snapshot(name, &lines::render(&super::ops_log()));
 }
 
 /// The comparison itself, against any text. Private: the only text worth

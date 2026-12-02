@@ -51,6 +51,7 @@ impl<H: Host + Drive + 'static> Ui<H> {
                     text,
                     font,
                     style,
+                    ..
                 } => {
                     // The font the run was drawn with, not a guess: a hint or a
                     // subtitle uses the small face, and measuring it with the

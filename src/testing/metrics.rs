@@ -50,12 +50,14 @@ pub const CONTENT_BOTTOM: i32 = SCREEN_HEIGHT - BUTTON_HINTS_HEIGHT;
 pub(super) const UI_FONT: i32 = 1003;
 pub(super) const UI_SMALL_FONT: i32 = 1004;
 pub(super) const READER_FONT: i32 = 1001;
+pub(super) const TITLE_FONT: i32 = 1005;
 
 fn metrics_of(font: i32) -> (i32, i32) {
     // (line height, per-character advance)
     match font {
         UI_SMALL_FONT => (14, 5),
         READER_FONT => (19, 8),
+        TITLE_FONT => (24, 10),
         _ => (17, 6),
     }
 }
