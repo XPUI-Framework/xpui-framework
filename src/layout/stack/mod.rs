@@ -17,7 +17,7 @@ pub use axis::Alignment;
 use axis::Axis;
 
 use crate::geometry::{Point, Size};
-use crate::view::{Interactions, View};
+use crate::view::{Children, Interactions, View};
 
 struct Stack<M> {
     children: Vec<Box<dyn View<M>>>,
@@ -171,6 +171,12 @@ macro_rules! stack_impl {
                 $name(Stack::new($axis, spacing))
             }
 
+            /// A stack for controls: [`CONTROL_SPACING`](crate::CONTROL_SPACING)
+            /// apart, so the focus ring round one stays clear of the next.
+            pub fn controls() -> Self {
+                Self::new(crate::CONTROL_SPACING)
+            }
+
             /// Positions children across the stacking axis, at
             /// [`Alignment::Start`] unless this is called.
             pub fn align(mut self, alignment: Alignment) -> Self {
@@ -183,7 +189,10 @@ macro_rules! stack_impl {
             /// Takes any view by value and boxes it internally, so callers
             /// never write `Box::new` to build a tree.
             pub fn push(mut self, child: impl View<M> + 'static) -> Self {
-                self.0.children.push(Box::new(child));
+                match child.into_children() {
+                    Children::One(child) => self.0.children.push(Box::new(child)),
+                    Children::Many(children) => self.0.children.extend(children),
+                }
                 self
             }
 
