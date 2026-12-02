@@ -51,6 +51,8 @@ pub enum FontRole {
     UiSmall,
     /// The face the user chose for reading, including fonts loaded from storage.
     Reader,
+    /// Display text: a screen's headline number, a big value on a tile.
+    Title,
 }
 
 /// Font lookup and measurement.
@@ -122,6 +124,11 @@ impl Font {
     /// The face the user chose for reading.
     pub fn reader() -> Self {
         Self::role(FontRole::Reader)
+    }
+
+    /// Display text, larger than the interface face.
+    pub fn title() -> Self {
+        Self::role(FontRole::Title)
     }
 
     /// The same font in bold, replacing any style set before.

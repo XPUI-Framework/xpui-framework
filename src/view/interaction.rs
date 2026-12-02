@@ -44,6 +44,15 @@ impl InputMask {
     /// say yes. It is what lets keys drive a value without the screen wiring
     /// them to one particular control.
     pub const ADJUST: InputMask = InputMask(1 << 4);
+    /// A swipe up, which a view that pages turns forward with.
+    ///
+    /// A swipe carries no position, so the first view on the screen to claim
+    /// it takes it, after the screen's own
+    /// [`on_swipe`](crate::Screen::on_swipe) declines; unclaimed, it moves
+    /// focus. Nothing else about the region is touchable or focusable.
+    pub const SWIPE_UP: InputMask = InputMask(1 << 5);
+    /// A swipe down: see [`SWIPE_UP`](Self::SWIPE_UP).
+    pub const SWIPE_DOWN: InputMask = InputMask(1 << 6);
 
     /// What an ordinary control wants: tappable, and reachable by button.
     pub const DEFAULT: InputMask = InputMask(Self::TAP.0 | Self::FOCUS.0);
@@ -168,6 +177,14 @@ impl<M> Interactions<M> {
         }
     }
 
+    /// Whether the focus is on a region declared after the first `from`
+    /// focusable ones: read [`focusable_count`](Interactions::focusable_count)
+    /// before walking a child, and ask this after, to learn whether anything
+    /// inside it holds focus.
+    pub fn focus_within(&self, from: usize) -> bool {
+        !self.ignoring && (from..self.focusable).contains(&self.focus)
+    }
+
     /// Registers an interaction, returning whether it currently holds focus.
     pub fn declare(&mut self, rect: Rect, mask: InputMask, trigger: Trigger<M>) -> bool {
         if self.ignoring {
@@ -205,6 +222,11 @@ impl<M> Interactions<M> {
         self.captured = Some(preferred_focus);
         self.dismissal = None;
         self.ignoring = false;
+    }
+
+    /// Whether a view has captured input so far this pass.
+    pub(crate) fn has_captured(&self) -> bool {
+        self.captured.is_some()
     }
 
     /// Says what dismissing the view that just captured input sends.

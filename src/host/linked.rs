@@ -73,6 +73,11 @@ macro_rules! __xpui_host_calls {
                 draw_image(origin: $crate::Point, data: &[u8], size: $crate::Size);
                 draw_icon(origin: $crate::Point, icon: $crate::host::IconRef);
                 icon_size(icon: $crate::host::IconRef) -> i32;
+                fill_shape(rect: $crate::Rect, shape: $crate::host::Shape, ink: $crate::host::Ink);
+                stroke_shape(rect: $crate::Rect, shape: $crate::host::Shape, width: i32, ink: $crate::host::Ink);
+                draw_thick_line(from: $crate::Point, to: $crate::Point, width: i32, ink: $crate::host::Ink);
+                fill_triangle(a: $crate::Point, b: $crate::Point, c: $crate::Point, ink: $crate::host::Ink);
+                draw_text_ink(origin: $crate::Point, text: &str, font: $crate::host::FontId, style: $crate::host::FontStyle, ink: $crate::host::Ink);
             }
             TextMetrics {
                 font(role: $crate::host::FontRole) -> $crate::host::FontId;

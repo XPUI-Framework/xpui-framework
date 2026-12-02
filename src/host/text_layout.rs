@@ -1,0 +1,145 @@
+//! Fitting text to a width: the longest prefix that fits, a line cut with an
+//! ellipsis, and the next line of a word-wrapped run.
+//!
+//! Nothing here stores a line. A wrapped paragraph is walked from its start
+//! each time it is measured or drawn, so wrapping costs no allocation, only
+//! a few width probes per line.
+
+use super::{Font, Ink, Renderer};
+use crate::geometry::Point;
+
+/// What a line cut short ends with.
+pub const ELLIPSIS: &str = "…";
+
+/// The longest prefix of `text` no wider than `width` in `font`: its length
+/// in bytes, and its width.
+///
+/// Found by halving rather than by walking: each probe is a `text_width`,
+/// which on a backend across an FFI boundary is a call into C++. Offsets stay
+/// on char boundaries, so the prefix is always a valid `&str`.
+pub fn fit(text: &str, font: Font, width: i32) -> (usize, i32) {
+    let whole = font.text_width(text);
+    if whole <= width {
+        return (text.len(), whole);
+    }
+    let (mut low, mut fitted, mut high) = (0, 0, text.len());
+    while low < high {
+        // Biased upward, so the loop cannot stall on `low == high - 1`.
+        let mut mid = low + (high - low).div_ceil(2);
+        while !text.is_char_boundary(mid) {
+            mid += 1;
+        }
+        let measured = font.text_width(&text[..mid]);
+        if measured <= width {
+            low = mid;
+            fitted = measured;
+        } else {
+            high = mid - 1;
+            while !text.is_char_boundary(high) {
+                high -= 1;
+            }
+        }
+    }
+    (low, fitted)
+}
+
+/// Draws `text` on one line within `width`, cutting whole characters and
+/// ending with an ellipsis when it does not fit.
+///
+/// When not even the ellipsis fits, it draws nothing: a partial glyph reads
+/// as a rendering fault.
+pub fn draw_truncated(origin: Point, text: &str, font: Font, width: i32, ink: Ink) {
+    cut(origin, text, font, width, ink, false);
+}
+
+/// [`draw_truncated`], and with `more` the ellipsis is drawn even when `text`
+/// fits, because more text follows that will not be shown.
+pub(crate) fn cut(origin: Point, text: &str, font: Font, width: i32, ink: Ink, more: bool) {
+    if width <= 0 || !font.is_available() {
+        return;
+    }
+    if !more && font.text_width(text) <= width {
+        return draw(origin, text, font, ink);
+    }
+    let room = width - font.text_width(ELLIPSIS);
+    if room < 0 {
+        return;
+    }
+    // Two runs, not one joined string: joining would allocate on every paint.
+    let (end, fitted) = fit(text, font, room);
+    let prefix = trim_spaces(&text[..end]);
+    let fitted = if prefix.len() == end {
+        fitted
+    } else {
+        font.text_width(prefix)
+    };
+    if !prefix.is_empty() {
+        draw(origin, prefix, font, ink);
+    }
+    draw(origin.offset(fitted, 0), ELLIPSIS, font, ink);
+}
+
+/// One run of text, in ink through the plain call so a backend without inked
+/// text sees exactly what it always has.
+pub(crate) fn draw(origin: Point, text: &str, font: Font, ink: Ink) {
+    match ink {
+        Ink::Black => Renderer::draw_text(origin, text, font.id(), font.style()),
+        _ => Renderer::draw_text_ink(origin, text, font.id(), font.style(), ink),
+    }
+}
+
+/// Where the first line of a word-wrapped `text` ends: the byte length of
+/// the line, and the offset the next line starts at.
+///
+/// Breaks at the last space that fits, at a newline, or mid-word when one
+/// word is wider than `width`. Always advances at least one character, so a
+/// caller looping on it terminates.
+pub fn next_line(text: &str, font: Font, width: i32) -> (usize, usize) {
+    let hard = first_line(text).len();
+    let (end, _) = fit(&text[..hard], font, width);
+    if end == hard {
+        let next = if hard < text.len() { hard + 1 } else { hard };
+        return (hard, next);
+    }
+    let window = &text.as_bytes()[..end + next_char(text, end)];
+    if let Some(space) = window.iter().rposition(|&byte| byte == b' ') {
+        let line = trim_spaces(&text[..space]).len();
+        if line > 0 {
+            return (line, space + 1);
+        }
+    }
+    // A word wider than the line: break it where it stops fitting.
+    let end = if end == 0 { next_char(text, 0) } else { end };
+    (end, end)
+}
+
+/// `text` up to its first newline.
+///
+/// Spaces and newlines are matched as bytes, not as Unicode whitespace: the
+/// tables and searchers that would bring cost every app a kilobyte.
+pub(crate) fn first_line(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    while end < bytes.len() && bytes[end] != b'\n' {
+        end += 1;
+    }
+    &text[..end]
+}
+
+/// `text` without the spaces it ends with.
+fn trim_spaces(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    let mut end = bytes.len();
+    while end > 0 && bytes[end - 1] == b' ' {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// The length of the character at `at`, or 0 at the end.
+fn next_char(text: &str, at: usize) -> usize {
+    text[at..].chars().next().map_or(0, char::len_utf8)
+}
+
+#[cfg(test)]
+mod tests;

@@ -24,12 +24,16 @@
 
 mod canvas;
 pub(crate) mod chrome;
+mod clip;
 mod clock;
 mod input;
 #[cfg(xpui_static_host)]
 mod linked;
 mod metrics;
 mod navigator;
+pub mod raster;
+mod shapes;
+pub mod text_layout;
 mod value_mode;
 
 pub use canvas::{Canvas, IconRef, Renderer};
@@ -41,6 +45,7 @@ pub use clock::{Clock, millis};
 pub use input::{Button, Input, InputSource, KeyRow, RowKey, SwipeDir};
 pub use metrics::{Font, FontId, FontRole, FontStyle, TextMetrics};
 pub use navigator::{Navigator, finish_screen, present};
+pub use shapes::{Ink, Shape};
 pub(crate) use value_mode::{ValueMode, set_value_mode, value_mode};
 
 /// Everything a backend must provide, as one object implementing all five traits.

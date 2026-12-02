@@ -66,6 +66,26 @@ pub trait View<M> {
             size: self.size(),
         }
     }
+
+    /// The children this view stands for when pushed into a stack: itself,
+    /// unless it is a [`ForEach`](crate::ForEach).
+    #[doc(hidden)]
+    fn into_children(self) -> Children<Self, M>
+    where
+        Self: Sized,
+    {
+        Children::One(self)
+    }
+}
+
+/// What a view pushed into a stack becomes: itself, or the many views a
+/// [`ForEach`](crate::ForEach) built.
+#[doc(hidden)]
+pub enum Children<V, M> {
+    /// The view itself.
+    One(V),
+    /// Views to push one after another in its place.
+    Many(alloc::vec::Vec<Box<dyn View<M>>>),
 }
 
 /// A boxed view is itself a view — including `Box<dyn View<M>>`, so views of

@@ -45,6 +45,20 @@ pub trait Navigator: Sync {
     /// Same re-entrancy rule as [`finish`](Navigator::finish): record, then
     /// act after the frame.
     fn present(&self, screen: Box<dyn Driver>) -> Option<Box<dyn Driver>>;
+
+    /// Whether there is a screen under this one to go back to.
+    ///
+    /// A [`NavigationScreen`](crate::NavigationScreen) leads its bar with the
+    /// way back, an arrow and its title, when it answers `true`. `false`
+    /// unless implemented, so a host whose stack lives elsewhere keeps the
+    /// bar it had until it says otherwise.
+    ///
+    /// A screen asks the navigator installed last, so one drawn outside its
+    /// `App` (a test, a snapshot) shows that navigator's answer; tests set the
+    /// fake's with [`testing::set_can_go_back`](crate::testing::set_can_go_back).
+    fn can_go_back(&self) -> bool {
+        false
+    }
 }
 
 /// What a host gets when it installs no navigator.
@@ -88,6 +102,7 @@ pub fn finish_screen() {
 /// — see [`Navigator::present`]. The screen is dropped in that case, having
 /// gone nowhere.
 pub fn present<S: Screen + 'static>(screen: S) -> bool {
+    crate::screen::link_back_arrow();
     super::navigator()
         .present(Box::new(crate::screen::Runtime::new(screen)))
         .is_none()
