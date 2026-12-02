@@ -1,5 +1,8 @@
 //! Bitmaps.
 
+use alloc::rc::Rc;
+use alloc::vec::Vec;
+
 use crate::geometry::{Point, Size};
 use crate::host::{IconRef, Renderer};
 use crate::view::View;
@@ -13,17 +16,24 @@ use crate::view::View;
 /// bit 1 is white**. That polarity is inverted from the usual convention, so a
 /// buffer produced elsewhere will very likely render as a negative.
 ///
-/// Borrowed rather than copied: assets are arrays in flash, and copying one
-/// onto a small heap to draw it is waste. The data must outlive the widget.
+/// An asset in flash is borrowed, not copied: copying one onto a small heap
+/// to draw it is waste. An image made at run time, such as a book's cover,
+/// is [`owned`](Image::owned): it takes the buffer without copying it, and
+/// a clone shares it, so the screen keeps the image in its state and a body
+/// rebuilt every frame clones a pointer, not the pixels.
 ///
 /// ```rust
 /// # use xpui::Image;
 /// # xpui::testing::install();
 /// # static LOGO_120: [u8; 15 * 120] = [0; 15 * 120];
+/// # let pixels = vec![0xff; 12 * 144];
 /// Image::new(&LOGO_120, 120, 120);
+/// let cover = Image::owned(pixels, 96, 144);
+/// let shown = cover.clone(); // the same pixels
 /// ```
+#[derive(Clone)]
 pub struct Image {
-    data: &'static [u8],
+    data: Pixels,
     source: Size,
     measured: Size,
 }
@@ -35,7 +45,19 @@ impl Image {
     /// than reading past the end of it.
     pub fn new(data: &'static [u8], width: i32, height: i32) -> Self {
         Image {
-            data,
+            data: Pixels::Borrowed(data),
+            source: Size::new(width, height),
+            measured: Size::ZERO,
+        }
+    }
+
+    /// Wraps a bitmap made at run time, of `width` x `height` pixels, in the
+    /// same format as [`new`](Image::new).
+    ///
+    /// Renders nothing if the buffer is too short for those dimensions.
+    pub fn owned(data: Vec<u8>, width: i32, height: i32) -> Self {
+        Image {
+            data: Pixels::Shared(Rc::new(data)),
             source: Size::new(width, height),
             measured: Size::ZERO,
         }
@@ -43,8 +65,28 @@ impl Image {
 
     /// Whether the buffer is long enough for the stated dimensions.
     fn is_valid(&self) -> bool {
-        let row_bytes = (self.source.width as usize).div_ceil(8);
-        !self.source.is_empty() && self.data.len() >= row_bytes * self.source.height as usize
+        let row_bytes = (self.source.width.max(0) as usize).div_ceil(8);
+        !self.source.is_empty()
+            && self.data.bytes().len() >= row_bytes * self.source.height as usize
+    }
+}
+
+/// Where an [`Image`]'s pixels live.
+#[derive(Clone)]
+enum Pixels {
+    /// In flash, for the life of the program.
+    Borrowed(&'static [u8]),
+    /// On the heap, shared by every clone. A `Vec` behind the `Rc` rather
+    /// than an `Rc<[u8]>`, which would copy the buffer to make.
+    Shared(Rc<Vec<u8>>),
+}
+
+impl Pixels {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Pixels::Borrowed(data) => data,
+            Pixels::Shared(data) => data,
+        }
     }
 }
 
@@ -67,7 +109,7 @@ impl<M> View<M> for Image {
         if self.measured.is_empty() {
             return;
         }
-        Renderer::draw_image(origin, self.data, self.source);
+        Renderer::draw_image(origin, self.data.bytes(), self.source);
     }
 }
 
@@ -136,5 +178,63 @@ impl<M> View<M> for Icon {
             return;
         }
         Renderer::draw_icon(origin, self.spec);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::rc::Rc;
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use super::{Image, Pixels};
+    use crate::geometry::{Point, Size};
+    use crate::testing::{self, DrawOp};
+    use crate::view::View;
+
+    fn drawn(mut image: Image) -> Vec<DrawOp> {
+        testing::install();
+        testing::reset();
+        View::<()>::measure(&mut image, Size::new(400, 400));
+        View::<()>::render(&image, Point::new(3, 4));
+        testing::ops_log()
+    }
+
+    #[test]
+    fn an_owned_image_draws_its_shared_pixels_without_copying_them() {
+        let pixels = vec![0u8; 2 * 10];
+        let at = pixels.as_ptr();
+        let image = Image::owned(pixels, 12, 10);
+        let Pixels::Shared(shared) = &image.data else {
+            panic!("owned pixels are shared");
+        };
+        assert_eq!(shared.as_ptr(), at, "the buffer itself, not a copy");
+        let clone = image.clone();
+        assert_eq!(Rc::strong_count(shared), 2, "a clone shares it");
+        drop(clone);
+        let ops = drawn(image.clone());
+        assert!(
+            matches!(
+                ops[..],
+                [DrawOp::Image {
+                    origin: Point { x: 3, y: 4 },
+                    size: Size {
+                        width: 12,
+                        height: 10
+                    },
+                    bytes: 20
+                }]
+            ),
+            "{ops:?}"
+        );
+    }
+
+    #[test]
+    fn an_owned_image_too_short_for_its_size_draws_nothing() {
+        let image = Image::owned(vec![0u8; 19], 12, 10);
+        let mut measured = image.clone();
+        View::<()>::measure(&mut measured, Size::new(400, 400));
+        assert_eq!(View::<()>::size(&measured), Size::ZERO);
+        assert!(drawn(image).is_empty());
     }
 }

@@ -35,10 +35,12 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::host::{self, Input, Navigator};
 use crate::screen::{Driver, Runtime, Screen};
+
+mod splash;
 
 /// What the navigator writes and [`App`] reads, in its own allocation.
 pub struct AppShell {
@@ -47,6 +49,8 @@ pub struct AppShell {
     /// `host::chrome`.
     pending: UnsafeCell<Option<Box<dyn Driver>>>,
     title: UnsafeCell<&'static str>,
+    /// How many screens the stack holds.
+    depth: AtomicUsize,
 }
 
 // Safety: `App` pumps frames from one thread and the navigator is only touched
@@ -62,6 +66,7 @@ impl AppShell {
             finish: AtomicBool::new(false),
             pending: UnsafeCell::new(None),
             title: UnsafeCell::new(""),
+            depth: AtomicUsize::new(0),
         }
     }
 
@@ -99,6 +104,10 @@ impl Navigator for AppShell {
         self.finish.store(true, Ordering::Relaxed);
     }
 
+    fn can_go_back(&self) -> bool {
+        self.depth.load(Ordering::Relaxed) > 1
+    }
+
     fn present(&self, screen: Box<dyn Driver>) -> Option<Box<dyn Driver>> {
         // Safety: see the `Sync` impl.
         let slot = unsafe { &mut *self.pending.get() };
@@ -134,6 +143,10 @@ pub struct App {
     /// Set by whichever of `tick` and `home_gesture` acted on a home gesture,
     /// and taken by the next of either. See [`App::home_gesture`].
     home: Option<Home>,
+    /// The first screen, while a splash stands in for it.
+    build: Option<splash::Build>,
+    /// What [`App::load`] does; set only by [`App::splash`].
+    loader: Option<fn(&mut App) -> bool>,
 }
 
 impl App {
@@ -153,8 +166,12 @@ impl App {
             dirty: true,
             keep_root: false,
             home: None,
+            build: None,
+            loader: None,
         };
-        app.push(root);
+        // Not `push`: the root has nothing under it, and an app that never
+        // pushes another screen then carries no back arrow.
+        app.push_driver(Box::new(Runtime::new(root)));
         app
     }
 
@@ -177,11 +194,16 @@ impl App {
     /// host next calls [`render`](App::render) or
     /// [`render_if_dirty`](App::render_if_dirty).
     pub fn push<S: Screen + 'static>(&mut self, screen: S) {
+        crate::screen::link_back_arrow();
         self.push_driver(Box::new(Runtime::new(screen)));
     }
 
     fn push_driver(&mut self, mut screen: Box<dyn Driver>) {
         self.shell.set_title(screen.title().unwrap_or(""));
+        // The depth it will have, so `can_go_back` is right in `on_enter`.
+        self.shell
+            .depth
+            .store(self.stack.len() + 1, Ordering::Relaxed);
         screen.on_enter();
         self.stack.push(screen);
         self.dirty = true;
@@ -194,6 +216,7 @@ impl App {
     /// that must not happen while the stack is mid-edit.
     fn pop(&mut self) -> Option<Box<dyn Driver>> {
         let mut screen = self.stack.pop()?;
+        self.shell.depth.store(self.stack.len(), Ordering::Relaxed);
         screen.on_exit();
         self.shell
             .set_title(self.stack.last().and_then(|top| top.title()).unwrap_or(""));
@@ -234,7 +257,19 @@ impl App {
     /// The home gesture is part of that input: when the host's input reports
     /// one, this offers it as [`home_gesture`](App::home_gesture) does, before
     /// the screen left on top runs its frame.
+    ///
+    /// Behind a [`splash`](App::splash) the host has not [`load`](App::load)ed,
+    /// this frame builds the screen instead, and its input goes nowhere.
     pub fn tick(&mut self) {
+        // A host that never called `load` builds the screen here. This frame's
+        // input was aimed at the splash, so the screen nobody has seen yet
+        // does not get it.
+        if self.load() {
+            // A gesture the host reported at the splash is spent with it,
+            // so the next frame reads its own.
+            self.home = None;
+            return;
+        }
         // A host that called `home_gesture` since the last frame was reporting
         // this frame's gesture, so it is not acted on a second time here.
         if self.home.take() != Some(Home::Host) && Input::was_home_gesture() {
@@ -293,7 +328,12 @@ impl App {
             .count()
             .min(self.stack.len() - 1);
 
+        // Each screen paints as if it were on top: its own title, and a way
+        // back only if there is a screen under it.
         for index in (self.stack.len() - overlays - 1)..self.stack.len() {
+            self.shell.depth.store(index + 1, Ordering::Relaxed);
+            self.shell
+                .set_title(self.stack[index].title().unwrap_or(""));
             self.stack[index].render();
         }
     }

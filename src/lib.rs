@@ -118,6 +118,16 @@ mod guides {
     pub mod reference_interactions {}
     #[doc = include_str!("../docs/reference/triggers.md")]
     pub mod reference_triggers {}
+    #[doc = include_str!("../docs/reference/grids.md")]
+    pub mod reference_grids {}
+    #[doc = include_str!("../docs/reference/shapes.md")]
+    pub mod reference_shapes {}
+    #[doc = include_str!("../docs/reference/buttons.md")]
+    pub mod reference_buttons {}
+    #[doc = include_str!("../docs/reference/values.md")]
+    pub mod reference_values {}
+    #[doc = include_str!("../docs/reference/pages.md")]
+    pub mod reference_pages {}
     #[doc = include_str!("../docs/reference/canvas-and-chrome.md")]
     pub mod reference_canvas_and_chrome {}
     #[doc = include_str!("../docs/reference/recording.md")]
@@ -145,17 +155,27 @@ mod guides {
 pub use app::App;
 pub use geometry::{Insets, Point, Rect, Size};
 pub use host::{
-    Button, ControlState, Font, FontId, FontRole, FontStyle, Hint, HintWord, IconRef, Input,
-    KeyRow, Navigator, Renderer, RowKey, ScreenChrome, SwipeDir, Theme, ThemeMetric, finish_screen,
-    millis, present, request_update,
+    Button, ControlState, Font, FontId, FontRole, FontStyle, Hint, HintWord, IconRef, Ink, Input,
+    KeyRow, Navigator, Renderer, RowKey, ScreenChrome, Shape, SwipeDir, Theme, ThemeMetric,
+    finish_screen, millis, present, request_update,
 };
+pub use layout::grid;
 pub use layout::{
-    Alignment, Flexible, Frame, HStack, Modifiers, Padding, ScrollView, Spacer, Tappable,
-    UNBOUNDED, VStack,
+    Alignment, Alignment2D, CONTROL_SPACING, ConfirmationDialog, Decorated, Flexible, FocusRing,
+    ForEach, Frame, Grid, GridCell, HStack, Hidden, MaxWidth, Modifiers, Overlay, Padding,
+    ScrollView, Spacer, Tappable, UNBOUNDED, VStack, ZStack,
 };
 pub use screen::{NavigationScreen, OverlayPanel, Screen};
 pub use view::{InputMask, Interaction, Interactions, Scrim, Trigger, View, ViewExt, value_at};
+#[doc(hidden)]
+pub use widgets::__join_start;
 pub use widgets::{
-    CellGrid, Divider, Icon, IconToggle, Image, List, ListRow, Modal, ProgressBar, Section, Slider,
-    Stepper, Text, Toggle,
+    BackArrow, CellGrid, Divider, Icon, IconToggle, Image, List, ListRow, Modal, ProgressBar,
+    Section, Slider, Stepper, Text, TextAlignment, Toggle,
 };
+pub use widgets::{BackButton, Badge, BadgeState, ButtonStyle, Label, LabelStyle, PushButton};
+pub use widgets::{Capsule, Circle, Padded, Path, Piece, Rectangle, RoundedRectangle};
+pub use widgets::{
+    ClockFormat, ContentUnavailable, LoadingView, PagedView, Paging, StatusText, TabBar,
+};
+pub use widgets::{GroupBox, LabeledContent, ProgressView, SegmentDigits, StatTile};
