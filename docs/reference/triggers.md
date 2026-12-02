@@ -40,6 +40,7 @@ message per pixel.
 | `Trigger::Located` | A message built from where the touch landed, measured from the control's top-left corner. |
 | `Trigger::MappedValue` | A value control seen through `ViewExt::map`. |
 | `Trigger::MappedStep` | A step control seen through `ViewExt::map`; see `Trigger::MappedValue`. |
+| `Trigger::Back` | The Back key, without a message: the runtime finishes the screen, or dismisses the dialog that is up, exactly as for the key. |
 
 `Value` and `Step` carry the same fields, and the mapped variants carry them
 boxed:
@@ -97,12 +98,12 @@ testing::install();
 let track = Rect::new(0, 0, 200, 40);
 
 let row = Trigger::Message(Msg::Open);
-assert_eq!(row.resolve(track, 120), Msg::Open);
+assert_eq!(row.resolve(track, 120), Some(Msg::Open));
 assert_eq!(row.resolve_step(1), None);
 
 // Absolute: a touch becomes a value, and a nudge is held inside 0..=max.
 let slider = Trigger::Value { make: Msg::Set, max: 100, value: 40 };
-assert_eq!(slider.resolve(track, 100), Msg::Set(50));
+assert_eq!(slider.resolve(track, 100), Some(Msg::Set(50)));
 assert_eq!(slider.resolve_step(1), Some(Msg::Set(41)));
 assert_eq!(slider.resolve_step(500), Some(Msg::Set(100)));
 
@@ -115,10 +116,10 @@ assert_eq!(stepper.resolve_step(-1), Some(Msg::Nudge(-1)));
 
 #### `Trigger::resolve`
 
-Resolves to a message.
+Resolves to a message, or `None` for `Trigger::Back`, which has none.
 
 ```text
-pub fn resolve(&self, rect: Rect, x: i32) -> M
+pub fn resolve(&self, rect: Rect, x: i32) -> Option<M>
 ```
 
 | Parameter | Meaning |
@@ -136,7 +137,7 @@ control would send without driving the whole runtime.
 Resolves to a message for a touch at `point`, in screen coordinates.
 
 ```text
-pub fn resolve_at(&self, rect: Rect, point: Point) -> M
+pub fn resolve_at(&self, rect: Rect, point: Point) -> Option<M>
 ```
 
 [`resolve`](#triggerresolve) for a control that also reads how far down the

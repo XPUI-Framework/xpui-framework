@@ -173,7 +173,7 @@ book.interactions(Point::ORIGIN, &mut out);
 // Resolved the way the runtime resolves them: the innermost region that takes it.
 let innermost = |kind: InputMask| {
     let item = out.items().iter().rev().find(|item| item.mask.contains(kind))?;
-    Some(item.trigger.resolve(item.rect, item.rect.x()))
+    item.trigger.resolve(item.rect, item.rect.x())
 };
 assert_eq!(innermost(InputMask::TAP), Some(Msg::Open));
 assert_eq!(innermost(InputMask::LONG_PRESS), Some(Msg::Menu));
@@ -271,9 +271,9 @@ let mut row_height = Frame::new(Text::new("Battery")).height(44);
 View::<()>::measure(&mut row_height, offered);
 assert_eq!(View::<()>::size(&row_height), Size::new(natural.width, 44), "the width stays natural");
 
-let mut too_small = Frame::new(Text::new("Battery")).width(4).height(4);
-View::<()>::measure(&mut too_small, offered);
-assert_eq!(View::<()>::size(&too_small), natural, "the frame grows to its child");
+let mut too_short = Frame::new(Text::new("Battery")).height(4);
+View::<()>::measure(&mut too_short, offered);
+assert_eq!(View::<()>::size(&too_short), natural, "the frame grows to its child");
 ```
 
 ### Creating a frame
@@ -457,3 +457,245 @@ tappable accepting it sends its message on each of those frames. It is for a
 control that reads the position, which a `Tappable` does not.
 
 **See also:** [`Modifiers::on_tap`](#modifierson_tap), [`Frame`](#frame)
+
+## Composing views
+
+The modifiers below wrap a view in one of the types after them. Each is
+reached as a method on any view, so a tree reads as a chain.
+
+#### `Modifiers::frame_aligned`
+
+Fix this view's size, placing it in the frame by `alignment`; an axis of zero or less stays natural.
+
+```text
+fn frame_aligned(self, width: i32, height: i32, alignment: Alignment2D) -> Frame<Self>
+```
+
+#### `Modifiers::max_width`
+
+Offer this view at most `width` pixels across.
+
+```text
+fn max_width(self, width: i32) -> MaxWidth<Self>
+```
+
+#### `Modifiers::padding`
+
+Inset this view by `inset` pixels on every side.
+
+```text
+fn padding(self, inset: i32) -> Padding<M> where Self: 'static, M: 'static,
+```
+
+#### `Modifiers::padding_edges`
+
+Inset this view by `insets`, one per side.
+
+```text
+fn padding_edges(self, insets: Insets) -> Padding<M> where Self: 'static, M: 'static,
+```
+
+#### `Modifiers::background`
+
+Fill `shape` in `ink` behind this view, at its bounds.
+
+```text
+fn background(self, shape: Shape, ink: Ink) -> Decorated<Self>
+```
+
+#### `Modifiers::border`
+
+Outline this view's bounds in `shape`, `width` pixels wide, in ink: the shape first, as in `background`.
+
+```text
+fn border(self, shape: Shape, width: i32) -> Decorated<Self>
+```
+
+#### `Modifiers::overlay`
+
+Lay `view` over this one, centred and offered this one's size: a badge on an icon, a figure on a ring. This view decides the size. To put a dialog over a whole screen, use `NavigationScreen::cover`.
+
+```text
+fn overlay<O: View<M>>(self, view: O) -> Overlay<Self, O>
+```
+
+The overlay never grows the view under it, and is placed centred unless its
+[`Overlay::align`](#overlayalign) says otherwise. It belongs to that view: it
+moves and scrolls with it. For a dialog over the whole screen, which stays put
+and leaves the rest of the screen dead, see
+[`NavigationScreen::cover`](navigation.md#navigationscreencover), which
+compares the two.
+
+#### `Modifiers::focus_ring`
+
+Ring this view while something inside it holds the key focus.
+
+```text
+fn focus_ring(self) -> FocusRing<Self>
+```
+
+#### `Modifiers::hidden_if`
+
+Keep this view's space but draw and declare nothing while `hidden`.
+
+```text
+fn hidden_if(self, hidden: bool) -> Hidden<Self>
+```
+
+#### `Modifiers::confirmation_dialog`
+
+Lay a confirmation dialog over this view while `presented` holds: a choice sends `on_select(index)`, and Back or a tap outside it sends `on_dismiss`.
+
+```text
+fn confirmation_dialog<S: Into<String>>(self, presented: bool, title: impl Into<String>, choices: impl IntoIterator<Item = S>, on_select: fn(usize) -> M, on_dismiss: M) -> ConfirmationDialog<Self, M> where M: Clone,
+```
+
+### Placing the child
+
+#### `Frame::align`
+
+Places the child in the frame by `alignment`, centred unless this is called.
+
+```text
+pub fn align(mut self, alignment: Alignment2D) -> Self
+```
+
+## `Decorated`
+
+A view with a shape filled behind it, or outlined over its edge.
+
+```text
+pub struct Decorated<V>
+```
+
+### Members
+
+#### `Decorated::background`
+
+`child` with `shape` filled in `ink` behind it.
+
+```text
+pub fn background(child: V, shape: Shape, ink: Ink) -> Self
+```
+
+#### `Decorated::border`
+
+`child` with `shape` outlined `width` pixels wide over its edge.
+
+```text
+pub fn border(child: V, shape: Shape, width: i32) -> Self
+```
+
+#### `Decorated::ink`
+
+The ink the shape is painted in.
+
+```text
+pub fn ink(mut self, ink: Ink) -> Self
+```
+
+## `Overlay`
+
+A view with another laid over it, offered the first one's size and placed by an [`Alignment2D`], centred unless told otherwise.
+
+```text
+pub struct Overlay<V, O>
+```
+
+### Members
+
+#### `Overlay::new`
+
+`over` laid centred over `child`.
+
+```text
+pub fn new(child: V, over: O) -> Self
+```
+
+#### `Overlay::align`
+
+Places the overlay by `alignment`.
+
+```text
+pub fn align(mut self, alignment: Alignment2D) -> Self
+```
+
+## `FocusRing`
+
+A view outlined while something inside it holds the key focus: 3 pixels wide, 4 outside its bounds.
+
+```text
+pub struct FocusRing<V>
+```
+
+### Members
+
+#### `FocusRing::new`
+
+`child`, ringed in a rounded rectangle while it holds focus.
+
+```text
+pub fn new(child: V) -> Self
+```
+
+#### `FocusRing::shape`
+
+The ring's shape, a rounded rectangle unless this is called.
+
+```text
+pub fn shape(mut self, shape: Shape) -> Self
+```
+
+## `Hidden`
+
+A view that, while hidden, keeps its place in the layout but draws and declares nothing.
+
+```text
+pub struct Hidden<V>
+```
+
+### Members
+
+#### `Hidden::new`
+
+`child`, hidden while `hidden` holds.
+
+```text
+pub fn new(child: V, hidden: bool) -> Self
+```
+
+## `MaxWidth`
+
+A view offered no more than a given width, however much there is.
+
+```text
+pub struct MaxWidth<V>
+```
+
+### Members
+
+#### `MaxWidth::new`
+
+`child`, offered at most `width` pixels across.
+
+```text
+pub fn new(child: V, width: i32) -> Self
+```
+
+## `ConfirmationDialog`
+
+A view with a [`Modal::confirm`] over it while the screen presents one.
+
+```text
+pub struct ConfirmationDialog<V, M>
+```
+
+### Members
+
+#### `ConfirmationDialog::new`
+
+`child`, with the dialog over it while `presented` holds.
+
+```text
+pub fn new<S: Into<String>>(child: V, presented: bool, title: impl Into<String>, choices: impl IntoIterator<Item = S>, on_select: fn(usize) -> M, on_dismiss: M) -> Self
+```

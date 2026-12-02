@@ -378,7 +378,7 @@ pub fn new(title: impl Into<String>, content: impl View<M> + 'static) -> Self
 
 ## `Divider`
 
-A one-pixel line spanning the width it is given, for separating sections.
+A line spanning the width it is given, for separating sections.
 
 ```text
 pub struct Divider
@@ -407,3 +407,37 @@ pub fn new() -> Self
 ```
 
 **See also:** [`Section`](#section)
+
+### Divider options
+
+#### `Divider::vertical`
+
+A rule down the height it is given, rather than across.
+
+```text
+pub fn vertical(mut self) -> Self
+```
+
+#### `Divider::thickness`
+
+The rule's width in pixels; 1 unless this is called.
+
+```text
+pub fn thickness(mut self, pixels: i32) -> Self
+```
+
+#### `Divider::ink`
+
+The rule's ink; `Ink::Grey` is a dithered rule.
+
+```text
+pub fn ink(mut self, ink: Ink) -> Self
+```
+
+#### `Divider::full_bleed`
+
+Runs the rule across the whole panel, past the margins its parent keeps; a vertical rule is unaffected.
+
+```text
+pub fn full_bleed(mut self) -> Self
+```

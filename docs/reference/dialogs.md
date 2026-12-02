@@ -48,12 +48,12 @@ where it was before the dialog opened: the row that opened it.
 **The screen owns whether it is open.** A dialog never closes itself. Hold a
 flag in the screen's state, put the dialog in `body` while the flag is set, and
 clear it in `update` when the answer arrives.
-[`NavigationScreen::overlay_if`](navigation.md#navigationscreenoverlay_if) is
+[`NavigationScreen::cover_if`](navigation.md#navigationscreencover_if) is
 the place for it.
 
 **It is declared last.** Capturing discards what was declared before the dialog,
 and a tree is declared in the order it draws, so the content must come first.
-An overlay on a [`NavigationScreen`](navigation.md#navigationscreen) is declared
+A cover on a [`NavigationScreen`](navigation.md#navigationscreen) is declared
 after the content, whatever the content holds.
 
 **It takes the whole panel.** It measures as the full size it is offered, and
@@ -105,7 +105,7 @@ impl Screen for Typeface {
                     .on_tap(Msg::Open),
             ),
         )
-        .overlay_if(
+        .cover_if(
             self.picking,
             Modal::picker("Typeface", FONTS)
                 .selected(self.chosen) // focus opens on the current face
@@ -281,7 +281,7 @@ impl Screen for Library {
             .iter()
             .enumerate()
             .map(|(index, title)| ListRow::new(*title).on_tap(Msg::Ask(index)));
-        NavigationScreen::new(List::new().extend(rows)).overlay_if(
+        NavigationScreen::new(List::new().extend(rows)).cover_if(
             self.deleting.is_some(),
             Modal::confirm("Delete this book?", ["Delete", "Keep"])
                 .on_select(Msg::Answer)
@@ -391,7 +391,7 @@ impl Screen for Book {
     type Message = Msg;
 
     fn body(&self) -> impl View<Msg> {
-        NavigationScreen::new(vstack![0; Text::new("Walden")]).overlay_if(
+        NavigationScreen::new(vstack![0; Text::new("Walden")]).cover_if(
             self.asking,
             Modal::confirm("Delete this book?", ["Delete", "Keep"])
                 .on_select(Msg::Answer)
@@ -462,7 +462,7 @@ pub fn is_empty(&self) -> bool
 An empty dialog draws nothing and captures nothing, so it cannot trap input in
 something the reader cannot see.
 
-**See also:** [`Scrim`](#scrim), [`NavigationScreen::overlay`](navigation.md#navigationscreenoverlay), [`ListRow`](lists.md#listrow)
+**See also:** [`Scrim`](#scrim), [`NavigationScreen::cover`](navigation.md#navigationscreencover), [`ListRow`](lists.md#listrow)
 
 ## `Scrim`
 
@@ -519,7 +519,7 @@ let screen: NavigationScreen<Msg> = NavigationScreen::new(
         .push(ListRow::new("Sleep after").value(DELAYS[1]).on_tap(Msg::Sleep))
         .push(ListRow::new("Free heap").value("182 KB")),
 )
-.overlay(
+.cover(
     Modal::picker("Sleep after", DELAYS)
         .selected(1)
         .on_select(Msg::SleepAfter)
@@ -543,7 +543,7 @@ let screen: NavigationScreen<Msg> = NavigationScreen::new(
         .push(ListRow::new("Sleep after").value(DELAYS[1]).on_tap(Msg::Sleep))
         .push(ListRow::new("Free heap").value("182 KB")),
 )
-.overlay(
+.cover(
     Modal::picker("Sleep after", DELAYS)
         .selected(1)
         .on_select(Msg::SleepAfter)

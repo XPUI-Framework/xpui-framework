@@ -103,9 +103,12 @@ test can compare a whole frame.
 | Variant | Meaning | Fields |
 |---|---|---|
 | `testing::DrawOp::Clear` | The whole panel cleared to background. | — |
-| `testing::DrawOp::Text` | A line of text. | `origin`, the top-left corner, not a baseline; `text`; `font`, the host's font id; `style` |
+| `testing::DrawOp::Text` | A line of text. | `origin`, the top-left corner, not a baseline; `text`; `font`, the host's font id; `style`; `ink`, black unless the caller asked otherwise |
 | `testing::DrawOp::Rect` | A rectangle, painted one of four ways. | `rect`; `kind`, a [`RectKind`](#testingrectkind); `black`, ink or background for a filled one, and `light` for a dither |
 | `testing::DrawOp::Line` | A one-pixel line. | `from`, `to` |
+| `testing::DrawOp::Shape` | A filled or stroked shape. | `rect`; `shape`, a [`Shape`](renderer.md#shape); `stroke`, the width or `None` for a fill; `ink` |
+| `testing::DrawOp::ThickLine` | A line wider than a pixel. | `from`, `to`; `width` |
+| `testing::DrawOp::Triangle` | A filled triangle. | `corners`, as given; `ink` |
 | `testing::DrawOp::Image` | A 1-bit bitmap. | `origin`; `size`; `bytes`, how many were handed over, without the pixels |
 | `testing::DrawOp::Icon` | An icon the host owns. | `origin`; `icon`, which icon and at what size |
 | `testing::DrawOp::Clip` | A clip set on the host, or lifted when `None`. | `Option<Rect>` |
@@ -143,11 +146,13 @@ testing::reset();
 app.render();
 
 let log = testing::ops_log();
-let header = log.iter().position(|op| matches!(op, DrawOp::Header { .. }));
+let title = log
+    .iter()
+    .position(|op| matches!(op, DrawOp::Text { text, .. } if text == "Storage"));
 let content = log
     .iter()
     .position(|op| matches!(op, DrawOp::Text { text, .. } if text == "182 KB free"));
-assert!(header.is_some() && content.is_some());
+assert!(title < content, "the bar's title, then the content");
 ```
 
 ### Writing a snapshot line
@@ -336,7 +341,7 @@ let mut app = App::new(Settings);
 testing::reset();
 app.render();
 
-assert_eq!(testing::drawn_headers(), [Some("Settings".to_string())]);
+assert_eq!(testing::drawn_text()[0].2, "Settings", "the bar's title");
 assert_eq!(testing::drawn_lists(), [(2, -1)], "two read-outs, nothing highlighted");
 assert_eq!(
     testing::drawn_list_rows()[0][1],

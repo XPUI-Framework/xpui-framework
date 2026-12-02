@@ -66,7 +66,9 @@ In [stacks](reference/stacks.md), [layout](reference/layout.md),
 ## Widgets
 
 In [text and fonts](reference/text.md), [images](reference/images.md),
-[controls](reference/controls.md), [steppers](reference/steppers.md),
+[controls](reference/controls.md), [buttons](reference/buttons.md),
+[values](reference/values.md), [pages](reference/pages.md),
+[steppers](reference/steppers.md),
 [toggles](reference/toggles.md),
 [lists](reference/lists.md), [dialogs](reference/dialogs.md),
 [indicators](reference/indicators.md) and [boards](reference/boards.md).

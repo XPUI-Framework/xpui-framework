@@ -22,6 +22,7 @@ piece does.
 | [`vstack!`](#vstack-1) | A vertical stack. |
 | [`hstack!`](#hstack-1) | A horizontal stack, written the same way as `vstack!`. |
 | [`Alignment`](#alignment) | Where children sit across the stacking axis. |
+| [`CONTROL_SPACING`](#control_spacing) | The space between controls side by side, so a focus ring stays clear. |
 
 ## How a stack measures
 
@@ -171,6 +172,15 @@ pub fn new(spacing: i32) -> Self
 
 ### Adding children
 
+
+#### `VStack::controls`
+
+A stack for controls: [`CONTROL_SPACING`](#control_spacing) apart, so the focus ring round one stays clear of the next.
+
+```text
+pub fn controls() -> Self
+```
+
 #### `VStack::push`
 
 Appends a child.
@@ -270,6 +280,15 @@ pub fn new(spacing: i32) -> Self
 ```
 
 ### Adding children
+
+
+#### `HStack::controls`
+
+A stack for controls: [`CONTROL_SPACING`](#control_spacing) apart, so the focus ring round one stays clear of the next.
+
+```text
+pub fn controls() -> Self
+```
 
 #### `HStack::push`
 
@@ -510,3 +529,135 @@ assert_eq!(Alignment::default(), Alignment::Start);
 ```
 
 **See also:** [`VStack::align`](#vstackalign), [`HStack::align`](#hstackalign)
+
+## `ZStack`
+
+Lays children over one another, the first at the back.
+
+```text
+pub struct ZStack<M>
+```
+
+Its size is its largest child's; each child is placed in that box by the
+stack's `Alignment2D`. It draws back to front and declares back to front, so
+the front child's region is the later one and wins a tap, the order a dialog
+over a list already relies on.
+
+```rust
+use xpui::{Capsule, Ink, Modifiers, Text, ZStack, zstack};
+# xpui::testing::install();
+let play: ZStack<()> = zstack![
+    Modifiers::<()>::frame(Capsule::new(), 120, 40),
+    Text::new("Play").bold().foreground(Ink::White),
+];
+```
+
+### Members
+
+#### `ZStack::new`
+
+An empty stack that centres its children.
+
+```text
+pub fn new() -> Self
+```
+
+#### `ZStack::align`
+
+Places every child by `alignment`.
+
+```text
+pub fn align(mut self, alignment: Alignment2D) -> Self
+```
+
+#### `ZStack::push`
+
+Lays `child` over those pushed before it.
+
+```text
+pub fn push(mut self, child: impl View<M> + 'static) -> Self
+```
+
+## `zstack!`
+
+Views laid over one another, the first at the back, written as [`vstack!`](crate::vstack) is.
+
+```text
+macro_rules! zstack
+```
+
+
+## `Alignment2D`
+
+Where a view sits inside a larger box, on both axes.
+
+```text
+pub struct Alignment2D
+```
+
+### Members
+
+#### `Alignment2D::new`
+
+An alignment from one per axis.
+
+```text
+pub const fn new(horizontal: Alignment, vertical: Alignment) -> Self
+```
+
+#### `Alignment2D::offset`
+
+Where `inner` sits inside `outer`, from `outer`'s top-left corner.
+
+```text
+pub fn offset(self, outer: Size, inner: Size) -> Point
+```
+
+| | |
+|---|---|
+| `Alignment2D::horizontal` | Across: `Start` is the left. |
+| `Alignment2D::vertical` | Down: `Start` is the top. |
+| `Alignment2D::TOP_LEADING` | The top-left corner. |
+| `Alignment2D::TOP` | Centred along the top edge. |
+| `Alignment2D::TOP_TRAILING` | The top-right corner. |
+| `Alignment2D::LEADING` | Centred down the left edge. |
+| `Alignment2D::CENTER` | The middle. |
+| `Alignment2D::TRAILING` | Centred down the right edge. |
+| `Alignment2D::BOTTOM_LEADING` | The bottom-left corner. |
+| `Alignment2D::BOTTOM` | Centred along the bottom edge. |
+| `Alignment2D::BOTTOM_TRAILING` | The bottom-right corner. |
+
+## `ForEach`
+
+A view for each item, pushed into a stack as that many children.
+
+```text
+pub struct ForEach<M>
+```
+
+`ForEach` builds its views once, when the tree is built. Pushed into a
+`VStack`, `HStack` or `ZStack` it is not one child but as many as it built,
+each spaced and aligned as the stack's own.
+
+### Members
+
+#### `ForEach::new`
+
+The view `make` builds for each of `items`.
+
+```text
+pub fn new<T, V: View<M> + 'static>(items: impl IntoIterator<Item = T>, make: impl Fn(T) -> V) -> Self
+```
+
+## `CONTROL_SPACING`
+
+The space between controls side by side, so a focus ring stays clear.
+
+```text
+pub const CONTROL_SPACING: i32
+```
+
+The ring round one control stays 2 px from the next: what
+[`HStack::controls`](#hstackcontrols) and [`VStack::controls`](#vstackcontrols)
+put between them. Any other spacing is the app's to choose; below this, a ring
+touches its neighbour.

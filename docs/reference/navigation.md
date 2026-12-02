@@ -93,7 +93,7 @@ app.tick();
 assert_eq!(app.depth(), 2);
 testing::reset();
 app.render_if_dirty();
-assert_eq!(testing::drawn_headers(), [Some("Office".to_string())]);
+assert_eq!(testing::drawn_text()[0].2, "Office", "the pushed screen's bar");
 
 // Back, which the screen does not claim, finishes it.
 testing::press(Button::Back);
@@ -232,7 +232,7 @@ user's theme and button remapping.
 |---|---|---|
 | [`title`](#navigationscreentitle) | the header's text | the screen's own `Screen::title` |
 | [`hints`](#navigationscreenhints) | the four button hints | `Hint::Standard` in all four |
-| [`overlay`](#navigationscreenoverlay) · [`overlay_if`](#navigationscreenoverlay_if) | a view over the content | nothing over the content |
+| [`cover`](#navigationscreencover) · [`cover_if`](#navigationscreencover_if) | a view over the whole screen | nothing over the screen |
 
 > [!WARNING]
 > A screen whose `Screen::title` is `None`, under a `NavigationScreen` given no
@@ -304,27 +304,126 @@ never names a position. Blanking three of the four leaves a device without a
 touch panel showing no sign that its other buttons do anything, which is why the
 default names all four.
 
-### Overlays
+### The bar, the toolbar and the footer
 
-#### `NavigationScreen::overlay`
+A root screen's bar is its bold title and an optional detail; a screen the
+[`Navigator`](#navigator) can go back from leads with the back arrow and its
+title, and a rule under the bar instead. A tap on the arrow or the title acts
+as the Back key; it looks like a [`BackButton`](buttons.md#backbutton), which
+is the same thing for a view of your own. The toolbar sits on the right of the
+bar, outlined, and its buttons join the focus order after the content and the
+footer. A dialog opened by the content leaves the bar's taps dead while it is
+up.
 
-A view drawn over the content: a dialog, typically.
+Nothing touches the rule: it sits 2 px clear of where a toolbar button's
+focus ring reaches, and the content under it starts low enough for a ring
+round its first row to keep 2 px clear too. Toolbar buttons are spaced so a
+ring keeps the same distance from the next button. The footer, and so the hint, stands
+the same distance above the line over the button hints.
 
-```text
-pub fn overlay(self, overlay: impl View<M> + 'static) -> Self
+```rust
+# use xpui::{NavigationScreen, PushButton, Text};
+# #[derive(Clone)]
+# enum Msg { New, Help }
+# xpui::testing::install();
+# let _: NavigationScreen<Msg> =
+NavigationScreen::new(Text::new("Shelf 3"))
+    .detail("2 of 9")
+    .toolbar([PushButton::new("New Shelf", Msg::New), PushButton::new("?", Msg::Help)])
+    .hint("Tap a book to move it.")
+# ;
 ```
 
-The overlay is measured against the whole panel rather than the content band,
+#### `NavigationScreen::detail`
+
+A regular line beside the title on a root screen: a count, a state.
+
+```text
+pub fn detail(self, detail: impl Into<String>) -> Self
+```
+
+#### `NavigationScreen::paging`
+
+Shows the page `paging` is on, as "2/5", where the detail goes, on a pushed screen too; nothing while there is one page.
+
+```text
+pub fn paging(mut self, paging: Paging) -> Self
+```
+
+Pass the [`Paging`](pages.md#paging) the content's
+[`PagedView`](pages.md#pagedview) shares: the bar reads it as it paints, after
+the content is measured, so the count is this frame's. It stands in for any
+[`detail`](#navigationscreendetail) set before it.
+
+#### `NavigationScreen::back_button`
+
+Shows the back button, or not, whatever the navigator says.
+
+```text
+pub fn back_button(self, shown: bool) -> Self
+```
+
+#### `NavigationScreen::bar_rule`
+
+Draws the rule under the bar, or not. On by default, on every screen: on a 1-bit panel a title with nothing under it does not read as a title. Off, the content starts a control's spacing below the bar.
+
+```text
+pub fn bar_rule(self, shown: bool) -> Self
+```
+
+#### `NavigationScreen::toolbar`
+
+Puts `buttons` on the right of the bar, in order: at most three, `?` last. Any past the third are dropped.
+
+```text
+pub fn toolbar(self, buttons: impl IntoIterator<Item = PushButton<M>>) -> Self where M: Clone,
+```
+
+#### `NavigationScreen::footer`
+
+`view` as the one line under the content, centred.
+
+```text
+pub fn footer(self, view: impl View<M> + 'static) -> Self
+```
+
+#### `NavigationScreen::hint`
+
+The most useful next thing to do, as the footer: centred small text.
+
+```text
+pub fn hint(self, text: impl Into<String>) -> Self
+```
+
+### Covers
+
+#### `NavigationScreen::cover`
+
+`view` over the whole screen, bar, content and hints alike: a dialog, typically.
+
+```text
+pub fn cover(mut self, view: impl View<M> + 'static) -> Self
+```
+
+The cover is measured against the whole panel rather than the content band,
 drawn last, and sits outside any `ScrollView`, so it is neither clipped nor
 scrolled away. It is also declared last, which is what lets a dialog that
 captures input discard every touch target the content declared.
 
-#### `NavigationScreen::overlay_if`
+| | `cover` | [`Modifiers::overlay`](modifiers.md#modifiersoverlay) |
+|---|---|---|
+| Lays its view over | the whole screen: bar, content and hints | one view |
+| Offered | the whole panel | the size of the view under it |
+| Scrolls with the content | no | yes, if that view scrolls |
+| Input underneath | dead while a capturing dialog is up | goes to the overlay first, then the view |
+| For | dialogs, pickers, a confirmation | a badge on an icon, a figure on a ring |
 
-The overlay, only when `when` holds.
+#### `NavigationScreen::cover_if`
+
+[`cover`](#navigationscreencover), only when `when` holds.
 
 ```text
-pub fn overlay_if(self, when: bool, overlay: impl View<M> + 'static) -> Self
+pub fn cover_if(self, when: bool, view: impl View<M> + 'static) -> Self
 ```
 
 Saves a screen an `if` in `body`, where both branches would otherwise have to
@@ -577,6 +676,14 @@ fn finish(&self)
 Called from inside a screen's own frame. An implementation that owns the stack
 must **record** the request and act on it once the frame is over: popping here
 would free the screen that is running.
+
+#### `Navigator::can_go_back`
+
+Whether there is a screen under this one to go back to.
+
+```text
+fn can_go_back(&self) -> bool
+```
 
 #### `Navigator::present`
 

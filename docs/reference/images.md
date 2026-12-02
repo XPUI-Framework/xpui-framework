@@ -19,6 +19,7 @@ and icons these name. This page is what each piece does.
 | [`Image`](#image) | A 1-bit bitmap. |
 | [`Icon`](#icon) | An icon from the host's registry. |
 | [`IconRef`](#iconref) | An icon the host owns. |
+| [`BackArrow`](#backarrow) | The arrow back: a shaft and two head strokes, pointing left. |
 
 ## `Image`
 
@@ -118,6 +119,15 @@ pub fn new(data: &'static [u8], width: i32, height: i32) -> Self
 | `height` | Rows. |
 
 **See also:** [`Icon`](#icon)
+
+
+#### `Image::owned`
+
+Wraps a bitmap made at run time, of `width` x `height` pixels, in the same format as [`new`](Image::new).
+
+```text
+pub fn owned(data: Vec<u8>, width: i32, height: i32) -> Self
+```
 
 ## `Icon`
 
@@ -280,3 +290,82 @@ pub fn new(kind: u16) -> Self
 ```
 
 **See also:** [`Icon`](#icon)
+
+## `BackArrow`
+
+The arrow back: a shaft and two head strokes, pointing left.
+
+```text
+pub struct BackArrow
+```
+
+Drawn from the shared primitives rather than asked of the host's icon set,
+so every backend has it, including one that ships no icons. The strokes
+are 3 pixels at body size and scale with the edge.
+
+It is the arrow a pushed screen's bar leads with. A thin chevron reads as a
+disclosure mark at that size; three wide strokes read as "back".
+
+```rust
+use xpui::{BackArrow, HStack, Text, hstack};
+# xpui::testing::install();
+let back: HStack<()> = hstack![8; BackArrow::new(), Text::new("Settings").bold()];
+```
+
+### Creating an arrow
+
+#### `BackArrow::new`
+
+An arrow as tall as a line of interface text.
+
+```text
+pub fn new() -> Self
+```
+
+#### `BackArrow::mirrored`
+
+Points right, the way on: the same strokes, mirrored.
+
+```text
+pub fn mirrored(mut self) -> Self
+```
+
+#### `BackArrow::size`
+
+The square's edge in pixels, in place of the interface line height.
+
+```text
+pub fn size(self, edge: i32) -> Self
+```
+
+### Drawing one directly
+
+#### `BackArrow::draw`
+
+Draws the arrow in the square at the top left of `rect`, its edge the shorter of `rect`'s sides.
+
+```text
+pub fn draw(rect: Rect)
+```
+
+For a host's icon set that wants the same glyph under its own name: the
+chrome's `Icon::Back` is this. An edge under 8 pixels draws nothing.
+
+#### `BackArrow::draw_facing`
+
+[`draw`](#backarrowdraw), pointing right when `right`.
+
+```text
+pub fn draw_facing(rect: Rect, right: bool)
+```
+
+#### `BackArrow::stroke_width`
+
+How wide the arrow's strokes are on a square of `edge` pixels.
+
+```text
+pub fn stroke_width(edge: i32) -> i32
+```
+
+**See also:** [`Icon`](#icon)
+

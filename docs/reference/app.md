@@ -172,6 +172,22 @@ plain.tick();
 assert!(!plain.is_running(), "without it, Back ends the app");
 ```
 
+#### `App::splash`
+
+Starts an app showing `view` while `build` makes its first screen: usually a `LoadingView`.
+
+```text
+pub fn splash<S: Screen + 'static>(view: impl View<()> + 'static, build: impl FnOnce() -> S + 'static) -> Self
+```
+
+#### `App::load`
+
+Builds the screen a [`splash`](App::splash) stands for and puts it in the splash's place, returning whether there was one to build.
+
+```text
+pub fn load(&mut self) -> bool
+```
+
 ### Running the loop
 
 #### `App::tick`

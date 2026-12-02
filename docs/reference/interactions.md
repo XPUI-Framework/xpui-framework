@@ -41,6 +41,8 @@ hold reaches 500 ms, and everything else acts once, on release. **The mask is a 
 | `InputMask::DRAG` | Receives every frame the finger is down, with its position. |
 | `InputMask::LONG_PRESS` | A press held past the long-press threshold. |
 | `InputMask::ADJUST` | This control is moved one step at a time rather than fired. |
+| `InputMask::SWIPE_UP` | A swipe up, which a view that pages turns forward with. |
+| `InputMask::SWIPE_DOWN` | A swipe down: see `SWIPE_UP`. |
 | `InputMask::DEFAULT` | What an ordinary control wants: tappable, and reachable by button. |
 
 What each asks of the runtime:
@@ -52,6 +54,7 @@ What each asks of the runtime:
 | `FOCUS` | Joins the Up/Down focus order, and Confirm fires it. |
 | `LONG_PRESS` | A finger held for 500 ms: fires once, and its release fires nothing. `Modifiers::on_long_press` declares it. |
 | `ADJUST` | Left and Right nudge it while it holds focus, Confirm declines to fire it, and on a device with no Left/Right pair Confirm opens it for editing instead. |
+| `SWIPE_UP`, `SWIPE_DOWN` | A swipe that way, wherever it lands: a swipe carries no position, so the first region declared with it takes it, after the screen's `on_swipe` declines. Unclaimed, a swipe moves focus. `PagedView` declares them. |
 | `DEFAULT` | `TAP` plus `FOCUS`. |
 
 **How a touch resolves.** Every frame a finger is down, the runtime offers it to
@@ -204,7 +207,7 @@ assert!(chip.focused, "the first focus stop, and focus is at 0");
 let item = &out.items()[0];
 assert_eq!(item.rect, Rect::new(16, 100, 200, 40));
 assert!(item.mask.contains(InputMask::TAP));
-assert_eq!(item.trigger.resolve(item.rect, 20), "open");
+assert_eq!(item.trigger.resolve(item.rect, 20), Some("open"));
 ```
 
 **Example — one focus stop, a smaller touch target**
@@ -573,3 +576,13 @@ is `Some`. `None` there means Back does nothing and a tap outside goes to
 
 **See also:** [`Interaction`](#interaction), [`View::interactions`](views.md#viewinteractions),
 [writing a widget](../writing-a-widget.md#responding-to-touch)
+
+### Reading focus from a wrapper
+
+#### `Interactions::focus_within`
+
+Whether the focus is on a region declared after the first `from` focusable ones: read [`focusable_count`](Interactions::focusable_count) before walking a child, and ask this after, to learn whether anything inside it holds focus.
+
+```text
+pub fn focus_within(&self, from: usize) -> bool
+```

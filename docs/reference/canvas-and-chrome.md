@@ -23,6 +23,10 @@ time. This page is each drawing trait, method by method.
 | [`host::TextMetrics`](#hosttextmetrics) | Font lookup and measurement. |
 | [`host::Chrome`](#hostchrome) | Chrome the host draws on the framework's behalf. |
 | [`host::RowField`](#hostrowfield) | Which piece of a list row is being asked for. |
+| [`host::raster::fill_shape`](#hostrasterfill_shape) | The default [`Canvas::fill_shape`](#hostcanvasfill_shape). |
+| [`host::raster::stroke_shape`](#hostrasterstroke_shape) | The default [`Canvas::stroke_shape`](#hostcanvasstroke_shape). |
+| [`host::raster::thick_line`](#hostrasterthick_line) | The default [`Canvas::draw_thick_line`](#hostcanvasdraw_thick_line). |
+| [`host::raster::fill_triangle`](#hostrasterfill_triangle) | The default [`Canvas::fill_triangle`](#hostcanvasfill_triangle). |
 
 ## `host::Canvas`
 
@@ -32,7 +36,7 @@ The framebuffer, as the framework sees it.
 pub trait Canvas
 ```
 
-Twelve primitives in logical pixels, with the origin at the top-left of the
+Twelve required primitives and five shapes built on them, in logical pixels, with the origin at the top-left of the
 panel in its current orientation. "Ink" is the foreground colour and
 "background" the paper; on a 1-bit panel they are black and white, and a host
 with a palette chooses what each means. A widget reaches these through
@@ -217,6 +221,72 @@ fn icon_size(&self, icon: IconRef) -> i32
 ships. `0` makes the icon take no room in a layout, rather than a hole of a
 guessed size. The fake host echoes `icon.size`, so icon layout in a test is
 predictable.
+
+### Provided methods
+
+Each has a default built from the required methods, so a backend that
+overrides none of them still draws every shape. A backend with native rounded
+rectangles, wide lines or inverted text should override them: the defaults
+cost one call per pixel row of a curve.
+
+#### `host::Canvas::fill_shape`
+
+Fills `shape` inside `rect` with `ink`.
+
+```text
+fn fill_shape(&self, rect: Rect, shape: Shape, ink: Ink)
+```
+
+The default draws one-pixel rows with `fill_rect` and `fill_rect_dither`, so
+every backend has it; one with rounded rectangles of its own should override
+it.
+
+#### `host::Canvas::stroke_shape`
+
+Outlines `shape` inside `rect`, `width` pixels wide, in `ink`.
+
+```text
+fn stroke_shape(&self, rect: Rect, shape: Shape, width: i32, ink: Ink)
+```
+
+The stroke lies inside `rect`, as `stroke_rect` does. A width of half the
+shorter side or more fills the shape.
+
+#### `host::Canvas::draw_thick_line`
+
+A line in `ink`, `width` pixels wide, centred on the line from `from` to `to`.
+
+```text
+fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink)
+```
+
+The default lays `width` one-pixel lines side by side.
+
+#### `host::Canvas::fill_triangle`
+
+Fills the triangle with corners `a`, `b` and `c`, edges included.
+
+```text
+fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink)
+```
+
+#### `host::Canvas::draw_text_ink`
+
+`draw_text` in `ink`: `Ink::White` is light text on a dark fill.
+
+```text
+fn draw_text_ink(
+    &self,
+    origin: Point,
+    text: &str,
+    font: FontId,
+    style: FontStyle,
+    ink: Ink,
+)
+```
+
+The default can only draw ink, so a backend that leaves it alone shows white
+text as black. Override it.
 
 **See also:** [`host::TextMetrics`](#hosttextmetrics), [`Renderer`](renderer.md#renderer)
 
@@ -563,4 +633,42 @@ let row = |index: usize, field: RowField| match field {
 
 assert_eq!(row_height(&row, 0), 56);
 assert_eq!(row_height(&row, 1), 40);
+```
+
+## `host::raster::fill_shape`
+
+The default [`Canvas::fill_shape`](#hostcanvasfill_shape).
+
+```text
+pub fn fill_shape<C: Canvas + ?Sized>(canvas: &C, rect: Rect, shape: Shape, ink: Ink)
+```
+
+A backend that overrides a shape call with a native primitive calls these
+for what the primitive cannot draw the way the default does — an ink it has
+no paint for, say. They draw through the canvas's own `fill_rect`,
+`fill_rect_dither` and `draw_line`, never the call being overridden, so a
+fallback cannot recurse. The fui backend draws every grey shape this way.
+
+## `host::raster::stroke_shape`
+
+The default [`Canvas::stroke_shape`](#hostcanvasstroke_shape).
+
+```text
+pub fn stroke_shape<C: Canvas + ?Sized>(canvas: &C, rect: Rect, shape: Shape, width: i32, ink: Ink)
+```
+
+## `host::raster::thick_line`
+
+The default [`Canvas::draw_thick_line`](#hostcanvasdraw_thick_line).
+
+```text
+pub fn thick_line<C: Canvas + ?Sized>(canvas: &C, from: Point, to: Point, width: i32, ink: Ink)
+```
+
+## `host::raster::fill_triangle`
+
+The default [`Canvas::fill_triangle`](#hostcanvasfill_triangle).
+
+```text
+pub fn fill_triangle<C: Canvas + ?Sized>(canvas: &C, a: Point, b: Point, c: Point, ink: Ink)
 ```

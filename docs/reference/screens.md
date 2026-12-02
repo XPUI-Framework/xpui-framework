@@ -326,7 +326,7 @@ app.render();
 
 // The library was painted first, then the panel over it.
 let drawn: Vec<String> = testing::drawn_text().into_iter().map(|(_, _, text, _, _)| text).collect();
-assert_eq!(drawn, ["Dune", "Emma", "Ivanhoe", "By title"]);
+assert_eq!(drawn, ["Library", "Dune", "Emma", "Ivanhoe", "By title"]);
 ```
 
 ![A panel titled Sort, holding the line By title and ruled along its bottom edge, dropped over a Library screen: it covers the header and the first book, and Emma and Ivanhoe still show below it](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/screens_overlay.png)

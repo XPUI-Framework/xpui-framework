@@ -255,7 +255,7 @@ let drawn: Vec<String> = testing::drawn_text()
     .map(|(_, _, text, _, _)| text)
     .collect();
 assert!(drawn.contains(&"Sleep after".to_string()));
-assert_eq!(testing::drawn_headers().len(), 1, "the header was painted");
+assert_eq!(drawn[0], "Sleep timer", "the bar's title came first");
 ```
 
 ## 5. A row, and a dialog
@@ -297,7 +297,7 @@ impl Screen for SleepTimer {
             ),
         )
         .title("Sleep timer")
-        .overlay_if(
+        .cover_if(
             self.picking,
             Modal::picker("Sleep after", PRESETS)
                 .selected(1)

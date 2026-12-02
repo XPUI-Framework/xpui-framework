@@ -16,7 +16,10 @@ piece does.
 
 | | |
 |---|---|
-| [`Text`](#text) | Draws a single line of text. |
+| [`Text`](#text) | Draws text: one line by default, cut with "…" to the width it is offered. |
+| [`TextAlignment`](#textalignment) | Where the lines of a wrapped text sit across its width. |
+| [`join!`](#join) · [`Piece`](#piece) · [`Padded`](#padded) | Building a label from words and numbers without `core::fmt`. |
+| [`host::text_layout`](#fitting-text-to-a-width) | Fitting text to a width, for a widget that draws its own. |
 | [`Font`](#font) | A font plus the style it is drawn in, as widgets reach for it. |
 | [`FontId`](#fontid-1) | A font the host has registered, as a number only the host can interpret. |
 | [`FontRole`](#fontrole-1) | What a piece of text is *for*, rather than which typeface it uses. |
@@ -24,7 +27,7 @@ piece does.
 
 ## `Text`
 
-Draws a single line of text.
+Draws text: one line by default, cut with "…" to the width it is offered.
 
 ```text
 pub struct Text
@@ -37,19 +40,28 @@ pub struct Text
 | [`Text::new`](#textnew) | the string | — |
 | [`font`](#textfont) | the font | `Font::ui()`, the interface face |
 | [`bold`](#textbold) · [`italic`](#textitalic) | the style, replacing any set before | regular |
+| [`foreground`](#textforeground) | the ink | `Ink::Black` |
+| [`line_limit`](#textline_limit) · [`wrap`](#textwrap) | how many lines | 1 |
+| [`multiline_alignment`](#textmultiline_alignment) | where wrapped lines sit | leading |
 
 The italic lines in the picture are upright. The family its host draws was
 never cut in italic, so the host draws the nearest style it has, which is
 [`FontStyle`](#fontstyle)'s rule.
 
 **It is measured by the host.** While the tree is laid out, a `Text` asks its
-font for the width of its string and the height of one line, and keeps both.
-That is the size it reports, whatever it is offered.
+font for the width of its string and the height of a line. A line that fits is
+its natural width.
 
-**It is one line, and never shortened.** A string wider than the space it is
-given reports its whole width and draws past the edge. Shorten it in `update`,
-or put it in a [`ListRow`](lists.md#listrow), whose theme decides what a long
-title does.
+**One line is cut, never overflowed.** A string wider than the space it is
+offered measures that width and is drawn cut at a whole character, ending in
+"…". A newline also ends a one-line text, with "…" to say more follows.
+
+**Several lines wrap on words.** With [`line_limit`](#textline_limit) or
+[`wrap`](#textwrap) it breaks at the last space that fits, at a newline, or
+inside a word too long for a line, and measures as wide as it was offered and
+as tall as its lines. The breaks are found while it is measured and again while
+it is drawn, by walking the string: no line is stored, so wrapping allocates
+nothing.
 
 **It draws nothing in a missing face.** In
 [`Font::UNAVAILABLE`](#fontunavailable) it measures zero and never hands its
@@ -127,7 +139,57 @@ first; the examples on this page install the test host for that reason. A
 string containing an interior NUL may render as empty: a host with a C boundary
 cannot pass it.
 
+### Lines
+
+#### `Text::line_limit`
+
+Wraps on words over at most `lines` lines, the last cut with "…".
+
+```text
+pub fn line_limit(self, lines: u8) -> Self
+```
+
+1 is the default: one line, cut. 0 means no limit, as
+[`wrap`](#textwrap).
+
+```rust
+use xpui::{Text, TextAlignment};
+# xpui::testing::install();
+let rules = Text::new("Plant one tree in every row and column.")
+    .line_limit(3)
+    .multiline_alignment(TextAlignment::Center);
+```
+
+#### `Text::wrap`
+
+Wraps on words over as many lines as the text needs.
+
+```text
+pub fn wrap(self) -> Self
+```
+
+#### `Text::multiline_alignment`
+
+Places each line of a wrapped text across its width.
+
+```text
+pub fn multiline_alignment(self, alignment: TextAlignment) -> Self
+```
+
+A one-line text is as wide as its line, so this moves nothing there: place it
+with its stack's alignment or a frame.
+
 ### Font and style
+
+#### `Text::foreground`
+
+Draws in `ink`: `Ink::White` for text on a dark fill. No backend has a legible grey for glyphs, so `Ink::Grey` text is drawn in ink.
+
+```text
+pub fn foreground(self, ink: Ink) -> Self
+```
+
+`Ink::Grey` is drawn as ink by a host that has no grey text.
 
 #### `Text::font`
 
@@ -163,6 +225,123 @@ pub fn italic(self) -> Self
 
 **See also:** [`Font`](#font), [`FontRole`](#fontrole-1), [`ListRow`](lists.md#listrow)
 
+## `TextAlignment`
+
+Where the lines of a wrapped text sit across its width.
+
+```text
+pub enum TextAlignment
+```
+
+| Variant | |
+|---|---|
+| `TextAlignment::Leading` | Against the leading edge. |
+| `TextAlignment::Center` | Centred. |
+| `TextAlignment::Trailing` | Against the trailing edge. |
+
+## `join!`
+
+The given parts, one after another, as a `String`: words (`&str`,
+`String`, `char`) and numbers (`u8`, `u32`, `usize`, `i32`, [`Padded`]).
+
+```text
+macro_rules! join
+```
+
+`format!` links Rust's whole formatting machinery, several kilobytes of an
+image that on a small device is also its RAM. A label only ever sets words and
+whole numbers side by side, which is all this does. Build it in `update`, as
+any string a `Text` holds.
+
+```rust
+use xpui::{Padded, join};
+let (level, moves, hour, minute) = (3u32, 12u32, 9u32, 5u32);
+assert_eq!(join!("Level ", level, "   Moves ", moves), "Level 3   Moves 12");
+assert_eq!(join!(hour, ":", Padded(minute, 2)), "9:05");
+```
+
+## `Piece`
+
+One part of a [`join!`](crate::join): words, or a number in decimal.
+
+```text
+pub trait Piece
+```
+
+Implement it for a type of your own to put it in a `join!`.
+
+#### `Piece::push_to`
+
+Appends this part to `out`.
+
+```text
+fn push_to(&self, out: &mut String)
+```
+
+## `Padded`
+
+A number with zeros in front to make at least `.1` digits: `Padded(5, 2)`
+is "05".
+
+```text
+pub struct Padded(pub u32, pub usize)
+```
+
+## Fitting text to a width
+
+The pieces `Text` is built from, public so a widget that paints its own text,
+or a host's chrome, cuts and wraps lines exactly as `Text` does.
+
+#### `host::text_layout::ELLIPSIS`
+
+What a line cut short ends with.
+
+```text
+pub const ELLIPSIS: &str = "…"
+```
+
+#### `host::text_layout::fit`
+
+The longest prefix of `text` no wider than `width` in `font`: its length
+in bytes, and its width.
+
+```text
+pub fn fit(text: &str, font: Font, width: i32) -> (usize, i32)
+```
+
+Found by halving, so a long string costs a handful of width probes, and always
+on a character boundary.
+
+#### `host::text_layout::draw_truncated`
+
+Draws `text` on one line within `width`, cutting whole characters and
+ending with an ellipsis when it does not fit.
+
+```text
+pub fn draw_truncated(origin: Point, text: &str, font: Font, width: i32, ink: Ink)
+```
+
+When not even the ellipsis fits, it draws nothing.
+
+#### `host::text_layout::next_line`
+
+Where the first line of a word-wrapped `text` ends: the byte length of
+the line, and the offset the next line starts at.
+
+```text
+pub fn next_line(text: &str, font: Font, width: i32) -> (usize, usize)
+```
+
+```rust
+use xpui::Font;
+use xpui::host::text_layout::next_line;
+# xpui::testing::install();
+let text = "the quick brown fox";
+let (end, next) = next_line(text, Font::ui(), 60);
+assert_eq!(&text[..end], "the quick");
+assert_eq!(&text[next..], "brown fox");
+```
+
 ## `Font`
 
 A font plus the style it is drawn in, as widgets reach for it.
@@ -178,7 +357,7 @@ style.
 
 | To | Call |
 |---|---|
-| choose a face | [`role`](#fontrole) · [`ui`](#fontui) · [`ui_small`](#fontui_small) · [`reader`](#fontreader) |
+| choose a face | [`role`](#fontrole) · [`ui`](#fontui) · [`ui_small`](#fontui_small) · [`reader`](#fontreader) · [`title`](#fonttitle) |
 | set the style | [`bold`](#fontbold) · [`italic`](#fontitalic) · [`with_style`](#fontwith_style) |
 | measure | [`text_width`](#fonttext_width) · [`line_height`](#fontline_height) · [`is_available`](#fontis_available) |
 
@@ -251,6 +430,17 @@ The face the user chose for reading.
 ```text
 pub fn reader() -> Self
 ```
+
+#### `Font::title`
+
+Display text, larger than the interface face.
+
+```text
+pub fn title() -> Self
+```
+
+For a number a screen is about, or the value on a tile. A host with no larger
+face answers its largest.
 
 #### `Font::UNAVAILABLE`
 
@@ -426,9 +616,10 @@ changed.
 | `FontRole::Ui` | Interface text: labels, list rows, values. |
 | `FontRole::UiSmall` | Smaller interface text, for captions and secondary labels. |
 | `FontRole::Reader` | The face the user chose for reading, including fonts loaded from storage. |
+| `FontRole::Title` | Display text: a screen's headline number, a big value on a tile. |
 
-Each has a shorthand on `Font`: [`ui`](#fontui), [`ui_small`](#fontui_small) and
-[`reader`](#fontreader).
+Each has a shorthand on `Font`: [`ui`](#fontui), [`ui_small`](#fontui_small),
+[`reader`](#fontreader) and [`title`](#fonttitle).
 
 ```rust
 use xpui::{Font, FontRole, Text, VStack, vstack};

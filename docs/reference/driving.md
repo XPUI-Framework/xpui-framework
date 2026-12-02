@@ -31,7 +31,9 @@ page at work. Installing the fake host, and the numbers it answers with, is
 | [`testing::next_frame`](#testingnext_frame) | Ends the frame the fake is reporting input for. |
 | [`testing::set_swipe`](#testingset_swipe) | Reports one swipe to the next frame the runtime reads input, so navigation can be tested without a finger. |
 | [`testing::set_millis`](#testingset_millis) | Moves the fake clock, so repeat timing is deterministic. |
+| [`testing::set_can_go_back`](#testingset_can_go_back) | Makes the fake navigator report a screen to go back to, or none, until the next `reset`. |
 | [`testing::set_has_left_right_keys`](#testingset_has_left_right_keys) | Says whether the device the fake stands for has a Left/Right pair, so a control that branches on it can be tested both ways. |
+| [`testing::set_home_gesture`](#testingset_home_gesture) | Says whether the input reports a home gesture, frame after frame, until set back. |
 | [`testing::set_swipe_moves_selection`](#testingset_swipe_moves_selection) | Chooses which way a swipe moves focus, so both readings can be tested. |
 
 ## `testing::Ui`
@@ -469,6 +471,21 @@ pub fn set_has_left_right_keys(present: bool)
 
 `false` until set, and reset to `false` by [`reset`](testing.md#testingreset).
 
+## `testing::set_home_gesture`
+
+Says whether the input reports a home gesture, frame after frame, until
+set back.
+
+```text
+pub fn set_home_gesture(made: bool)
+```
+
+| Parameter | Meaning |
+|---|---|
+| `made` | `true` reports a gesture on every frame until it is set back to `false`. |
+
+`false` until set, and reset to `false` by [`reset`](testing.md#testingreset).
+
 ## `testing::set_swipe_moves_selection`
 
 Chooses which way a swipe moves focus, so both readings can be tested.
@@ -482,3 +499,11 @@ pub fn set_swipe_moves_selection(enabled: bool)
 | `enabled` | `false`, the default, moves the content: swiping up walks down the list. `true` moves the focus with the swipe. |
 
 `false` until set, and reset to `false` by [`reset`](testing.md#testingreset).
+
+## `testing::set_can_go_back`
+
+Makes the fake navigator report a screen to go back to, or none, until the next [`reset`](testing.md#testingreset).
+
+```text
+pub fn set_can_go_back(value: bool)
+```

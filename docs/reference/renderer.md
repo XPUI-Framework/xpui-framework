@@ -18,6 +18,8 @@ piece does.
 | | |
 |---|---|
 | [`Renderer`](#renderer) | The framebuffer, as widgets reach for it. |
+| [`Ink`](#ink) | What a shape is painted with. |
+| [`Shape`](#shape) | The outline a filled or stroked region follows inside its rect. |
 | [`ScreenChrome`](#screenchrome) | The screen's own furniture: header band and button hints. |
 | [`millis`](#millis) | Milliseconds since boot. |
 | [`request_update`](#request_update) | Asks for a repaint, which e-ink never does on its own. |
@@ -239,6 +241,47 @@ Unlike [`fill_rect_dither`](#rendererfill_rect_dither), which clears first,
 this only adds ink, so it pushes a background back behind an overlay without
 repainting it. [`OverlayPanel`](navigation.md#overlaypanel) uses it.
 
+#### `Renderer::fill_shape`
+
+See [`Canvas::fill_shape`](canvas-and-chrome.md#hostcanvasfill_shape).
+
+```text
+pub fn fill_shape(rect: Rect, shape: Shape, ink: Ink)
+```
+
+| Parameter | Meaning |
+|---|---|
+| `rect` | The rect the shape sits in. |
+| `shape` | Its outline, a [`Shape`](#shape). |
+| `ink` | What fills it, an [`Ink`](#ink). |
+
+#### `Renderer::stroke_shape`
+
+See [`Canvas::stroke_shape`](canvas-and-chrome.md#hostcanvasstroke_shape).
+
+```text
+pub fn stroke_shape(rect: Rect, shape: Shape, width: i32, ink: Ink)
+```
+
+The stroke lies inside `rect`, so a stroked and a filled shape of the same rect
+share their outer edge.
+
+#### `Renderer::draw_thick_line`
+
+See [`Canvas::draw_thick_line`](canvas-and-chrome.md#hostcanvasdraw_thick_line).
+
+```text
+pub fn draw_thick_line(from: Point, to: Point, width: i32, ink: Ink)
+```
+
+#### `Renderer::fill_triangle`
+
+See [`Canvas::fill_triangle`](canvas-and-chrome.md#hostcanvasfill_triangle).
+
+```text
+pub fn fill_triangle(a: Point, b: Point, c: Point, ink: Ink)
+```
+
 ### Drawing text and pictures
 
 #### `Renderer::draw_text`
@@ -255,6 +298,16 @@ pub fn draw_text(origin: Point, text: &str, font: FontId, style: FontStyle)
 | `text` | What to draw, on one line. |
 | `font` | The face, from [`Font::id`](text.md#fontid). |
 | `style` | The weight and slant, from `Font::style`. |
+
+#### `Renderer::draw_text_ink`
+
+See [`Canvas::draw_text_ink`](canvas-and-chrome.md#hostcanvasdraw_text_ink).
+
+```text
+pub fn draw_text_ink(origin: Point, text: &str, font: FontId, style: FontStyle, ink: Ink)
+```
+
+[`Ink::White`](#ink) is light text on a dark fill: the label of a solid button.
 
 #### `Renderer::draw_image`
 
@@ -370,6 +423,62 @@ With no clip outside it, the host's clip is lifted entirely. A call with no clip
 set lifts the host's clip and is otherwise ignored.
 
 **See also:** [`Theme`](theme.md#theme), [`Canvas`](canvas-and-chrome.md#hostcanvas), [`View`](views.md#view), [geometry](geometry.md)
+
+## `Ink`
+
+What a shape is painted with.
+
+```text
+pub enum Ink
+```
+
+A 1-bit panel has two colours and a dither; these are the three. Every shape
+and inked text call takes one.
+
+| Variant | Abstract |
+|---|---|
+| `Ink::Black` | The foreground colour. |
+| `Ink::White` | The paper: erases, or draws light on dark. |
+| `Ink::Grey` | The backend's grey: a dither that reads as grey on a 1-bit panel, 50% on most backends and lighter on some. Text drawn in it is drawn in ink. |
+
+## `Shape`
+
+The outline a filled or stroked region follows inside its rect.
+
+```text
+pub enum Shape
+```
+
+| Variant | Abstract |
+|---|---|
+| `Shape::Rect` | The rect itself. |
+| `Shape::Rounded` | The rect with corners rounded to this radius, capped at half the shorter side. |
+| `Shape::Capsule` | The rect with fully round ends: a pill, or a circle when square. |
+| `Shape::Circle` | The largest circle centred in the rect. |
+
+A circle in a rect that is not square sits on the centred square, so a shape
+never draws outside the rect it was given.
+
+```rust
+# use xpui::{Ink, Rect, Renderer, Shape};
+# xpui::testing::install();
+let button = Rect::new(16, 8, 120, 40);
+Renderer::fill_shape(button, Shape::Capsule, Ink::Black);
+Renderer::stroke_shape(button, Shape::Rounded(8), 2, Ink::Grey);
+```
+
+#### `Shape::fit`
+
+The rect this shape occupies within `rect`, and its corner radius.
+
+```text
+pub fn fit(self, rect: Rect) -> (Rect, i32)
+```
+
+A circle is a capsule on the centred square. A backend with a native rounded
+rectangle draws any shape from these two values.
+
+**See also:** [`Ink`](#ink), [`Renderer::fill_shape`](#rendererfill_shape)
 
 ## `ScreenChrome`
 
