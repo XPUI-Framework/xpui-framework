@@ -54,6 +54,8 @@ impl<M: Clone> View<M> for BackButton<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("button", Rect { origin, size: self.label.measured }, self.label.title.as_str(),
+            "role" => "back");
         self.label.render(origin);
     }
 

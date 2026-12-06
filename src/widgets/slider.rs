@@ -237,6 +237,13 @@ impl<M> View<M> for Slider<M> {
         // Drawn before the range is checked: a control with nothing to choose
         // between still has a name and a reading, and `measure` reserved the
         // line for them either way.
+        crate::describe!("slider", self.bounds(origin), self.title.as_deref().unwrap_or(""),
+        "value" => crate::host::inspect::Num::new(self.value).as_str(), "max" => crate::host::inspect::Num::new(self.max).as_str(),
+        "state" => match self.state {
+            crate::host::ControlState::Idle => "idle",
+            crate::host::ControlState::Focused => "focused",
+            crate::host::ControlState::Editing => "editing",
+        });
         self.header().render(self.bounds(origin));
         if self.max <= 0 {
             return;

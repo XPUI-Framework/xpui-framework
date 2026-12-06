@@ -23,6 +23,10 @@ crate-type = ["rlib"]
 # Exposes the deterministic test doubles in `testing` to downstream crates, so
 # a backend or an application can unit-test layouts without a renderer.
 testing = []
+# Every visible component reports its kind, bounds, label and state as it
+# renders (`describe!`, `Canvas::describe`), for tests that read a screen by
+# name. Off in shipped builds, where it costs nothing.
+inspect = []
 
 [dependencies]
 

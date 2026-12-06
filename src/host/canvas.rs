@@ -140,6 +140,17 @@ pub trait Canvas {
         let _ = ink;
         self.draw_text(origin, text, font, style)
     }
+
+    /// Reports what a component is, for tests: its `kind`, the `rect` it drew
+    /// in, its `label` and its state as `key=value` pairs.
+    ///
+    /// Only with the `inspect` feature, and nothing is drawn. Components call
+    /// it through [`describe!`](crate::describe). The default ignores it; a
+    /// backend whose host records reports for tests forwards it.
+    #[cfg(feature = "inspect")]
+    fn describe(&self, kind: &str, rect: Rect, label: &str, props: &[(&str, &str)]) {
+        let _ = (kind, rect, label, props);
+    }
 }
 
 /// The framebuffer, as widgets reach for it.
@@ -150,6 +161,14 @@ pub trait Canvas {
 pub struct Renderer;
 
 impl Renderer {
+    /// See [`Canvas::describe`].
+    ///
+    /// Components call it through [`describe!`](crate::describe).
+    #[cfg(feature = "inspect")]
+    pub fn describe(kind: &str, rect: Rect, label: &str, props: &[(&str, &str)]) {
+        super::current().describe(kind, rect, label, props)
+    }
+
     /// See [`Canvas::screen_size`].
     pub fn screen_size() -> Size {
         super::current().screen_size()

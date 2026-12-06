@@ -215,6 +215,10 @@ impl<M: Clone + 'static> View<M> for PagedView<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("pages", Rect { origin, size: self.measured }, "",
+            "first" => crate::host::inspect::Num::new(self.shown.0 as i32).as_str(),
+            "shown" => crate::host::inspect::Num::new((self.shown.1 - self.shown.0) as i32).as_str(),
+            "items" => crate::host::inspect::Num::new(self.items.len() as i32).as_str());
         let mut y = origin.y;
         for item in &self.items[self.shown.0..self.shown.1] {
             item.render(Point::new(origin.x, y));

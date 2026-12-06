@@ -70,6 +70,14 @@ impl<V: View<M>, M> View<M> for FocusRing<V> {
     fn render(&self, origin: Point) {
         self.child.render(origin);
         if self.focused {
+            crate::describe!(
+                "focus",
+                Rect {
+                    origin,
+                    size: self.child.size()
+                },
+                ""
+            );
             draw_ring(
                 Rect {
                     origin,

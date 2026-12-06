@@ -45,6 +45,8 @@ pub fn reset() {
     PRESENTS.with(|count| count.set(0));
     CAN_GO_BACK.with(|flag| flag.set(false));
     UNAVAILABLE_TEXT.with(|count| count.set(0));
+    #[cfg(feature = "inspect")]
+    super::reports::clear();
 }
 
 /// Ends the frame the fake is reporting input for.

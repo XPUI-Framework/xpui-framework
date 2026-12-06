@@ -73,6 +73,8 @@ impl<M: Clone> View<M> for IconToggle<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("toggle", Rect { origin, size: View::<M>::size(&self.control) }, "",
+            "state" => if self.on { "on" } else { "off" });
         View::<M>::render(&self.control, origin);
     }
 

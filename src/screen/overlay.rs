@@ -137,6 +137,8 @@ impl<M: Clone> View<M> for OverlayPanel<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("dialog", Rect::new(0, 0, self.measured.width, self.measured.height),
+            self.title.as_deref().unwrap_or(""), "role" => "panel");
         // The screen below is left as it was, so dim it before anything else:
         // the panel then reads as foreground without repainting its context.
         if self.scrim == Scrim::Dim

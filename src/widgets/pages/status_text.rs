@@ -140,6 +140,7 @@ impl<M> View<M> for StatusText {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("text", crate::Rect { origin, size: self.measured }, &self.line, "role" => "status");
         draw_truncated(
             origin,
             &self.line,

@@ -77,6 +77,7 @@ impl<M> View<M> for Section<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("group", Rect { origin, size: self.measured }, &self.title, "role" => "section");
         Theme::draw_sub_header(
             Rect::new(origin.x, origin.y, self.measured.width, self.header_height),
             &self.title,

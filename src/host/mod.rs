@@ -27,6 +27,7 @@ pub(crate) mod chrome;
 mod clip;
 mod clock;
 mod input;
+pub(crate) mod inspect;
 #[cfg(xpui_static_host)]
 mod linked;
 mod metrics;

@@ -1,0 +1,281 @@
+//! Every visible component reports itself, with its kind, label and state;
+//! layout reports nothing.
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use super::{Num, yes};
+use crate::geometry::{Point, Rect, Size};
+use crate::testing::{self, Report};
+use crate::view::{Interactions, View};
+use crate::*;
+
+/// What `view` reports when measured into the test screen, focused on its
+/// first stop, and rendered.
+fn reported<V: View<u8>>(mut view: V) -> Vec<Report> {
+    testing::install();
+    testing::reset();
+    view.measure(testing::screen());
+    let mut out = Interactions::new(0);
+    view.interactions(Point::ORIGIN, &mut out);
+    view.render(Point::ORIGIN);
+    testing::reports()
+}
+
+fn kinds(reports: &[Report]) -> Vec<&str> {
+    reports.iter().map(|r| r.kind.as_str()).collect()
+}
+
+/// The one report of `kind`.
+fn one<'a>(reports: &'a [Report], kind: &str) -> &'a Report {
+    let found: Vec<&Report> = reports.iter().filter(|r| r.kind == kind).collect();
+    assert_eq!(found.len(), 1, "one {kind} in {reports:?}");
+    found[0]
+}
+
+#[test]
+fn numbers_read_as_written() {
+    assert_eq!(Num::new(0).as_str(), "0");
+    assert_eq!(Num::new(42).as_str(), "42");
+    assert_eq!(Num::new(-7).as_str(), "-7");
+    assert_eq!(Num::new(i32::MIN).as_str(), "-2147483648");
+    assert_eq!(yes(true), "yes");
+    assert_eq!(yes(false), "no");
+}
+
+#[test]
+fn text_reports_its_words_face_and_weight() {
+    let r = reported(Text::new("Wi-Fi").font(crate::host::Font::ui().bold()));
+    let text = one(&r, "text");
+    assert_eq!(text.label, "Wi-Fi");
+    assert_eq!(
+        (text.prop("font"), text.prop("bold")),
+        (Some("body"), Some("yes"))
+    );
+    assert_eq!(text.rect.origin, Point::ORIGIN);
+    assert!(text.rect.size.width > 0 && text.rect.size.height > 0);
+    let small = reported(Text::new("x").font(crate::host::Font::ui_small()));
+    assert_eq!(
+        (
+            one(&small, "text").prop("font"),
+            one(&small, "text").prop("bold")
+        ),
+        (Some("small"), Some("no"))
+    );
+    let title = reported(Text::new("x").font(crate::host::Font::title()));
+    assert_eq!(one(&title, "text").prop("font"), Some("title"));
+}
+
+#[test]
+fn a_button_reports_its_title_style_and_focus() {
+    let r = reported(PushButton::new("New", 1u8).style(ButtonStyle::Prominent));
+    assert_eq!(kinds(&r), ["button", "text"]);
+    let button = one(&r, "button");
+    assert_eq!(button.label, "New");
+    assert_eq!(
+        (button.prop("style"), button.prop("focused")),
+        (Some("prominent"), Some("yes"))
+    );
+    let plain = reported(PushButton::new("Skip", 1u8).style(ButtonStyle::Plain));
+    assert_eq!(one(&plain, "button").prop("style"), Some("plain"));
+    let bordered = reported(PushButton::new("Skip", 1u8));
+    assert_eq!(one(&bordered, "button").prop("style"), Some("bordered"));
+    let back = reported(BackButton::<u8>::new("Settings"));
+    assert_eq!(
+        (
+            one(&back, "button").label.as_str(),
+            one(&back, "button").prop("role")
+        ),
+        ("Settings", Some("back"))
+    );
+}
+
+#[test]
+fn controls_report_their_state() {
+    let toggle = reported(Toggle::<u8>::new("Wi-Fi", true, "On", "Off").on_change(|_| 1));
+    assert_eq!(
+        (
+            one(&toggle, "toggle").label.as_str(),
+            one(&toggle, "toggle").prop("state")
+        ),
+        ("Wi-Fi", Some("on"))
+    );
+    assert_eq!(one(&toggle, "list").prop("rows"), Some("1"));
+    let off = reported(Toggle::<u8>::new("Wi-Fi", false, "On", "Off"));
+    assert_eq!(one(&off, "toggle").prop("state"), Some("off"));
+
+    let slider = reported(Slider::<u8>::new(3, 10).title("Light").on_change(|_| 1));
+    let s = one(&slider, "slider");
+    assert_eq!(
+        (s.label.as_str(), s.prop("value"), s.prop("max")),
+        ("Light", Some("3"), Some("10"))
+    );
+    assert_eq!(s.prop("state"), Some("focused"));
+
+    let stepper = reported(Stepper::<u8>::ranged(4, 9).title("Size"));
+    let s = one(&stepper, "stepper");
+    assert_eq!(
+        (s.label.as_str(), s.prop("value"), s.prop("max")),
+        ("Size", Some("4"), Some("9"))
+    );
+
+    let badge = reported(Badge::new("3").state(BadgeState::Done));
+    assert_eq!(
+        (
+            one(&badge, "badge").label.as_str(),
+            one(&badge, "badge").prop("state")
+        ),
+        ("3", Some("done"))
+    );
+    let wrong = reported(Badge::new("3").state(BadgeState::Wrong));
+    assert_eq!(one(&wrong, "badge").prop("state"), Some("wrong"));
+    let todo = reported(Badge::new("3"));
+    assert_eq!(one(&todo, "badge").prop("state"), Some("todo"));
+
+    let on = reported(IconToggle::<u8>::new(crate::host::IconRef::new(3), true));
+    assert_eq!(one(&on, "toggle").prop("state"), Some("on"));
+}
+
+#[test]
+fn progress_reports_how_far() {
+    let bar = reported(ProgressBar::new(3, 8));
+    assert_eq!(
+        (
+            one(&bar, "progress").prop("value"),
+            one(&bar, "progress").prop("total")
+        ),
+        (Some("3"), Some("8"))
+    );
+    let view = reported(ProgressView::new(1, 4).label("Copying"));
+    let p = one(&view, "progress");
+    assert_eq!(
+        (p.label.as_str(), p.prop("value"), p.prop("total")),
+        ("Copying", Some("1"), Some("4"))
+    );
+}
+
+#[test]
+fn containers_and_pages_report_what_they_hold() {
+    let list = reported(
+        List::<u8>::new()
+            .push(ListRow::new("A"))
+            .push(ListRow::new("B")),
+    );
+    assert_eq!(one(&list, "list").prop("rows"), Some("2"));
+
+    let group = reported(GroupBox::<u8>::new("Storage", Text::new("12 GB")));
+    assert_eq!(one(&group, "group").label, "Storage");
+    let section = reported(Section::<u8>::new("Display", Text::new("x")));
+    assert_eq!(
+        (
+            one(&section, "group").label.as_str(),
+            one(&section, "group").prop("role")
+        ),
+        ("Display", Some("section"))
+    );
+    let tile = reported(StatTile::new("Pages", "214"));
+    assert_eq!(
+        (
+            one(&tile, "group").label.as_str(),
+            one(&tile, "group").prop("value")
+        ),
+        ("Pages", Some("214"))
+    );
+
+    let tabs = reported(TabBar::<u8>::new(
+        vec![
+            Label::new(crate::host::IconRef::new(1), "One"),
+            Label::new(crate::host::IconRef::new(2), "Two"),
+        ],
+        Some(1),
+    ));
+    assert_eq!(
+        (
+            one(&tabs, "tabs").prop("count"),
+            one(&tabs, "tabs").prop("selected")
+        ),
+        (Some("2"), Some("1"))
+    );
+
+    let rows = (0..10).map(|n| Text::new(crate::join!("Row ", n)));
+    let pages = reported(PagedView::<u8>::new(Paging::new(), 3, rows));
+    let p = one(&pages, "pages");
+    assert_eq!((p.prop("first"), p.prop("items")), (Some("0"), Some("10")));
+
+    let grid = reported(CellGrid::<u8>::new(3, 2, |_, _| {}));
+    assert_eq!(
+        (
+            one(&grid, "grid").prop("columns"),
+            one(&grid, "grid").prop("rows")
+        ),
+        (Some("3"), Some("2"))
+    );
+
+    let empty = reported(ContentUnavailable::<u8>::new("No Books", "Add some."));
+    assert_eq!(one(&empty, "empty").label, "No Books");
+    let loading = reported(LoadingView::new("Loading"));
+    assert_eq!(
+        (
+            one(&loading, "empty").label.as_str(),
+            one(&loading, "empty").prop("loading")
+        ),
+        ("Loading", Some("yes"))
+    );
+
+    let dialog = reported(Modal::<u8>::confirm(
+        "Start Over?",
+        ["Start Over", "Keep Playing"],
+    ));
+    let d = one(&dialog, "dialog");
+    assert_eq!(
+        (d.label.as_str(), d.prop("options")),
+        ("Start Over?", Some("2"))
+    );
+}
+
+#[test]
+fn the_bar_rules_images_and_focus_report_themselves() {
+    let screen = reported(
+        NavigationScreen::<u8>::new(Text::new("x"))
+            .title("Library")
+            .detail("3 of 8"),
+    );
+    let bar = one(&screen, "bar");
+    assert_eq!(
+        (bar.label.as_str(), bar.prop("pushed"), bar.prop("detail")),
+        ("Library", Some("no"), Some("3 of 8"))
+    );
+
+    let rule = reported(Divider::new());
+    assert_eq!(one(&rule, "rule").prop("vertical"), Some("no"));
+
+    let image = reported(Image::new(&[0u8; 8], 8, 8));
+    assert_eq!(one(&image, "image").rect, Rect::new(0, 0, 8, 8));
+    let icon = reported(Icon::new(crate::host::IconRef::new(5)));
+    assert_eq!(one(&icon, "image").prop("icon"), Some("5"));
+    let shape = reported(Rectangle::new());
+    assert_eq!(one(&shape, "image").prop("of"), Some("shape"));
+    let path = reported(Path::new(&[(0, 0), (4, 4)], 4));
+    assert_eq!(one(&path, "image").prop("of"), Some("path"));
+
+    let ringed = reported(
+        Modifiers::<u8>::frame(Text::new("Go"), 60, 50)
+            .on_tap(1)
+            .focus_ring(),
+    );
+    assert_eq!(one(&ringed, "focus").rect.size, Size::new(60, 50));
+
+    let digits = reported(SegmentDigits::new(42));
+    assert_eq!(one(&digits, "text").label, "42");
+}
+
+#[test]
+fn layout_reports_nothing_of_its_own() {
+    let stack: VStack<u8> = vstack![8; Text::new("A"), Spacer::new(), Text::new("B")];
+    assert_eq!(kinds(&reported(stack)), ["text", "text"]);
+    let boxed: Box<dyn View<u8>> = Box::new(Modifiers::<u8>::padding(Text::new("A"), 4));
+    let labels: Vec<String> = reported(boxed).into_iter().map(|r| r.label).collect();
+    assert_eq!(labels, ["A"]);
+}

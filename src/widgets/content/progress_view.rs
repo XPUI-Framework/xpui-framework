@@ -90,6 +90,9 @@ impl<M> View<M> for ProgressView {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("progress", Rect { origin, size: self.measured }, self.label.as_deref().unwrap_or(""),
+            "value" => crate::host::inspect::Num::new(self.current as i32).as_str(),
+            "total" => crate::host::inspect::Num::new(self.total as i32).as_str());
         let font = Font::ui_small();
         let bar = Self::bar_height();
         let width = self.measured.width - self.room - GAP;

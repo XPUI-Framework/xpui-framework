@@ -155,6 +155,8 @@ impl<M> View<M> for SegmentDigits {
         if self.digit <= 0 {
             return;
         }
+        crate::describe!("text", Rect { origin, size: View::<()>::size(self) },
+            crate::host::inspect::Num::new(self.value as i32).as_str(), "font" => "digits");
         let mut digits = [0u32; 10];
         let (mut count, mut rest) = (0, self.value);
         loop {

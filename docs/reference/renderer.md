@@ -18,6 +18,7 @@ piece does.
 | | |
 |---|---|
 | [`Renderer`](#renderer) | The framebuffer, as widgets reach for it. |
+| [`describe!`](#describe) | Reports a component for tests. |
 | [`Ink`](#ink) | What a shape is painted with. |
 | [`Shape`](#shape) | The outline a filled or stroked region follows inside its rect. |
 | [`ScreenChrome`](#screenchrome) | The screen's own furniture: header band and button hints. |
@@ -422,7 +423,69 @@ pub fn clear_clip()
 With no clip outside it, the host's clip is lifted entirely. A call with no clip
 set lifts the host's clip and is otherwise ignored.
 
+### Reporting for tests
+
+#### `Renderer::describe`
+
+See [`Canvas::describe`](canvas-and-chrome.md#hostcanvasdescribe).
+
+```text
+pub fn describe(kind: &str, rect: Rect, label: &str, props: &[(&str, &str)])
+```
+
+Components call it through [`describe!`](#describe), which a build without the
+`inspect` feature compiles to nothing.
+
 **See also:** [`Theme`](theme.md#theme), [`Canvas`](canvas-and-chrome.md#hostcanvas), [`View`](views.md#view), [geometry](geometry.md)
+
+## `describe!`
+
+Reports a component for tests: `describe!(kind, rect, label, "key" => value, ...)`.
+
+```text
+macro_rules! describe
+```
+
+`kind` and every key are short lowercase words (`button`, `state`); `label`
+and every value are `&str`. It calls [`Renderer::describe`](#rendererdescribe)
+with the `inspect` feature, and without it expands to nothing, its arguments
+included, so a shipped build carries none of it. An app that draws a component
+itself reports it the same way.
+
+Every visible component reports itself as it renders; layout reports nothing.
+
+| Kind | Reported by | Label | State |
+|---|---|---|---|
+| `text` | `Text`, `StatusText`, `SegmentDigits` | its words | `font` (`body`, `small`, `title`, `reader`, `other`, `digits`), `bold` |
+| `button` | `PushButton`, `BackButton` | its title | `style` (`plain`, `bordered`, `prominent`), `focused`; `role=back` |
+| `toggle` | `Toggle`, `IconToggle` | its row's title | `state` (`on`, `off`) |
+| `slider`, `stepper` | `Slider`, `Stepper` | its title | `value`, `max`; a slider's `state` (`idle`, `focused`, `editing`) |
+| `progress` | `ProgressBar`, `ProgressView` | its label | `value`, `total` |
+| `badge` | `Badge` | its text | `state` (`todo`, `done`, `wrong`) |
+| `bar` | a `NavigationScreen`'s bar | its title | `pushed`, `detail` |
+| `tabs` | `TabBar` | | `count`, `selected` (`-1` for none) |
+| `list` | `List` | | `rows`, `selected` |
+| `grid` | `CellGrid` | | `columns`, `rows` |
+| `group` | `GroupBox`, `Section`, `StatTile` | its caption | a tile's `value`; `role=section` |
+| `rule` | `Divider` | | `vertical`, `full` |
+| `image` | `Image`, `Icon`, a shape, `Path` | | an icon's `icon`; `of` (`shape`, `path`) |
+| `dialog` | `Modal`, `OverlayPanel` | its title | `options`, `selected`; `role=panel` |
+| `pages` | `PagedView` | | `first`, `shown`, `items` |
+| `empty` | `ContentUnavailable`, `LoadingView` | its title | `loading` |
+| `focus` | a focus ring, while focused | | |
+
+```rust
+use xpui::{PushButton, View, testing, Point};
+
+testing::install();
+testing::reset();
+let mut go = PushButton::new("Go", ());
+go.measure(testing::screen());
+go.render(Point::ORIGIN);
+let button = &testing::reports()[0];
+assert_eq!((button.kind.as_str(), button.label.as_str()), ("button", "Go"));
+assert_eq!(button.prop("style"), Some("bordered"));
+```
 
 ## `Ink`
 

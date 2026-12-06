@@ -101,6 +101,9 @@ impl<M> View<M> for TabBar<M> {
 
     fn render(&self, origin: Point) {
         let width = self.measured.width;
+        crate::describe!("tabs", Rect { origin, size: self.measured }, "",
+            "count" => crate::host::inspect::Num::new(self.tabs.len() as i32).as_str(),
+            "selected" => crate::host::inspect::Num::new(self.selected.map_or(-1, |index| index as i32)).as_str());
         Renderer::fill_rect_dither(Rect::new(origin.x, origin.y, width, 1), true);
         for (index, label) in self.tabs.iter().enumerate() {
             let cell = self.cell(origin, index);

@@ -148,6 +148,11 @@ impl Canvas for TestHost {
         icon.size
     }
 
+    #[cfg(feature = "inspect")]
+    fn describe(&self, kind: &str, rect: Rect, label: &str, props: &[(&str, &str)]) {
+        super::reports::record(kind, rect, label, props);
+    }
+
     fn fill_shape(&self, rect: Rect, shape: Shape, ink: Ink) {
         push(DrawOp::Shape {
             rect,

@@ -129,6 +129,16 @@ impl<M: Clone> View<M> for PushButton<M> {
             origin,
             size: self.measured,
         };
+        crate::describe!("button", bounds, match &self.content {
+                Content::Title(text) => text.as_str(),
+                Content::View(_) => "",
+            },
+            "style" => match self.style {
+                ButtonStyle::Plain => "plain",
+                ButtonStyle::Bordered => "bordered",
+                ButtonStyle::Prominent => "prominent",
+            },
+            "focused" => crate::host::inspect::yes(self.focused));
         match self.style {
             ButtonStyle::Plain => {}
             ButtonStyle::Bordered => Renderer::stroke_shape(bounds, Shape::Capsule, 2, Ink::Black),

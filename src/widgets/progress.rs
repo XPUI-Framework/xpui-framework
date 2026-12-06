@@ -62,6 +62,9 @@ impl<M> View<M> for ProgressBar {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("progress", Rect { origin, size: self.measured }, "",
+            "value" => crate::host::inspect::Num::new(self.current as i32).as_str(),
+            "total" => crate::host::inspect::Num::new(self.total as i32).as_str());
         if self.total == 0 {
             return;
         }

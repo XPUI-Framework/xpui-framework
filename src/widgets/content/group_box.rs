@@ -99,6 +99,14 @@ impl<M> View<M> for GroupBox<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!(
+            "group",
+            Rect {
+                origin,
+                size: self.measured
+            },
+            self.caption.as_ref().map_or("", |caption| caption.as_str())
+        );
         draw_box(Rect {
             origin,
             size: self.measured,

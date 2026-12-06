@@ -113,6 +113,12 @@ impl<M> List<M> {
 impl<M> List<M> {
     /// The row the theme should draw as selected: whichever holds focus, or
     /// the explicit override when a screen set one.
+    /// The title of row `index`, for a toggle that reports itself (`inspect`).
+    #[cfg(feature = "inspect")]
+    pub(crate) fn row_title(&self, index: usize) -> &str {
+        self.rows.get(index).map_or("", |row| row.title.as_str())
+    }
+
     fn highlighted(&self) -> i32 {
         match self.focused_row {
             Some(index) => i32::try_from(index).unwrap_or(-1),
@@ -168,6 +174,9 @@ impl<M: Clone> View<M> for List<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("list", Rect { origin, size: self.measured }, "",
+            "rows" => crate::host::inspect::Num::new(self.rows.len() as i32).as_str(),
+            "selected" => crate::host::inspect::Num::new(self.highlighted()).as_str());
         Theme::draw_list(
             Rect {
                 origin,

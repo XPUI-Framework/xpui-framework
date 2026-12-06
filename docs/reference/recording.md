@@ -27,6 +27,8 @@ screen. This page is what each piece of the recording does.
 | [`testing::TextDraw`](#testingtextdraw) | One recorded `draw_text`: position, text, font id and style. |
 | [`testing::RectDraw`](#testingrectdraw) | One recorded rectangle: x, y, width, height, and how it was painted. |
 | [`testing::RowCells`](#testingrowcells) | The title, subtitle and value of a list row, as the theme asked for them. |
+| [`testing::Report`](#testingreport) | One component's report: what it is, where, its label and its state. |
+| [`testing::reports`](#testingreports) | Every report made since the last `reset`, in render order. |
 
 ## `testing::Recorder`
 
@@ -380,3 +382,53 @@ pub type RowCells = [Option<String>; 3]
 two-line row.
 
 **See also:** [`testing::drawn_list_rows`](#draw-accessors), [`testing::DrawOp`](#testingdrawop)
+
+## `testing::Report`
+
+One component's report: what it is, where, its label and its state.
+
+```text
+pub struct Report
+```
+
+What a component passed to [`describe!`](renderer.md#describe) as it rendered,
+recorded by the test host with the `inspect` feature on. A test names what a
+screen shows rather than where its pixels are.
+
+| Field | |
+|---|---|
+| `testing::Report::kind` | `text`, `button`, `toggle`... |
+| `testing::Report::rect` | Where it drew. |
+| `testing::Report::label` | Its words, or empty. |
+| `testing::Report::props` | Its state, `key=value`, in the order reported. |
+
+#### `testing::Report::prop`
+
+The value of `key`, if reported.
+
+```text
+pub fn prop(&self, key: &str) -> Option<&str>
+```
+
+## `testing::reports`
+
+Every report made since the last `reset`, in render order.
+
+```text
+pub fn reports() -> Vec<Report>
+```
+
+Only with the `inspect` feature. [`describe!`](renderer.md#describe) lists what
+each component reports.
+
+```rust
+use xpui::{Point, Toggle, View, testing};
+
+testing::install();
+testing::reset();
+let mut wifi: Toggle<()> = Toggle::new("Wi-Fi", true, "On", "Off");
+wifi.measure(testing::screen());
+wifi.render(Point::ORIGIN);
+let toggle = testing::reports().into_iter().find(|r| r.kind == "toggle").unwrap();
+assert_eq!((toggle.label.as_str(), toggle.prop("state")), ("Wi-Fi", Some("on")));
+```

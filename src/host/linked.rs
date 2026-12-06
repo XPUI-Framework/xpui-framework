@@ -45,12 +45,66 @@ macro_rules! linked {
                         defined::$name($($arg),*)
                     }
                 )*
+                inspected!($host_trait);
             }
         )*
     };
 }
 
+/// [`Canvas::describe`] for the `inspect` feature, which only a test build
+/// has: one more linked call, defined by [`link_host!`](crate::link_host)
+/// through `__xpui_link_describe!`. Without the feature it is neither declared
+/// nor defined, and the trait's default (nothing) stands.
+macro_rules! inspected {
+    (Canvas) => {
+        #[cfg(feature = "inspect")]
+        #[inline(always)]
+        fn describe(&self, kind: &str, rect: crate::Rect, label: &str, props: &[(&str, &str)]) {
+            describing::describe(kind, rect, label, props)
+        }
+    };
+    ($other:ident) => {};
+}
+
+#[cfg(feature = "inspect")]
+mod describing {
+    unsafe extern "Rust" {
+        #[link_name = "__xpui_host_1_describe"]
+        pub(super) safe fn describe(
+            kind: &str,
+            rect: crate::Rect,
+            label: &str,
+            props: &[(&str, &str)],
+        );
+    }
+}
+
 crate::__xpui_host_calls!(linked);
+
+/// The backend's half of the `inspect` call (see `inspected!`): defined when
+/// this crate has the feature, nothing otherwise, so a backend never needs to
+/// know which.
+#[cfg(feature = "inspect")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __xpui_link_describe {
+    ($host:expr) => {
+        const _: () = {
+            #[unsafe(export_name = "__xpui_host_1_describe")]
+            fn describe(kind: &str, rect: $crate::Rect, label: &str, props: &[(&str, &str)]) {
+                $crate::host::Canvas::describe($host, kind, rect, label, props)
+            }
+        };
+    };
+}
+
+/// The backend's half of the `inspect` call: nothing, without the feature.
+#[cfg(not(feature = "inspect"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __xpui_link_describe {
+    ($host:expr) => {};
+}
 
 /// The host's calls, one line each, for [`linked`] and for
 /// [`link_host!`](crate::link_host) to write their halves from. The types are
@@ -135,6 +189,7 @@ macro_rules! __xpui_host_calls {
 macro_rules! link_host {
     ($host:expr) => {
         $crate::__xpui_host_calls!($crate::__xpui_define_host_calls, ($host));
+        $crate::__xpui_link_describe!($host);
     };
 }
 

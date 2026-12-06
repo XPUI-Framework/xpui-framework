@@ -136,6 +136,14 @@ impl<M: Clone + 'static> View<M> for ContentUnavailable<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!(
+            "empty",
+            crate::Rect {
+                origin,
+                size: self.measured
+            },
+            self.title.as_str()
+        );
         for (part, place) in self.parts().into_iter().zip(self.places(origin)) {
             if let Some(part) = part {
                 part.render(place);
@@ -199,6 +207,7 @@ impl<M> View<M> for LoadingView {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("empty", crate::Rect { origin, size: self.measured }, self.text.as_str(), "loading" => "yes");
         let text = View::<M>::size(&self.text);
         let at = origin.offset(
             (self.measured.width - text.width) / 2,

@@ -82,6 +82,11 @@ impl<M> View<M> for Badge {
             origin,
             size: self.measured,
         };
+        crate::describe!("badge", plaque, self.text.as_str(), "state" => match self.state {
+            BadgeState::Todo => "todo",
+            BadgeState::Done => "done",
+            BadgeState::Wrong => "wrong",
+        });
         let shape = Shape::Rounded(self.measured.height / 4);
         match self.state {
             BadgeState::Todo => Renderer::stroke_shape(plaque, shape, 2, Ink::Black),

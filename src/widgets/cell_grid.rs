@@ -79,6 +79,9 @@ impl<M: 'static> View<M> for CellGrid<M> {
 
     fn render(&self, origin: Point) {
         let board = self.board(origin);
+        crate::describe!("grid", board, "",
+            "columns" => crate::host::inspect::Num::new(self.columns as i32).as_str(),
+            "rows" => crate::host::inspect::Num::new(self.rows as i32).as_str());
         for index in 0..self.columns * self.rows {
             let (row, column) = ((index / self.columns) as i32, (index % self.columns) as i32);
             let cell = Rect::new(

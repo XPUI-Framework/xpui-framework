@@ -44,6 +44,7 @@ impl Painted {
             self.measured.width,
             self.measured.height,
         );
+        crate::describe!("image", rect, "", "of" => "shape");
         match self.stroke {
             Some(width) => Renderer::stroke_shape(rect, self.shape, width, self.ink),
             None => Renderer::fill_shape(rect, self.shape, self.ink),

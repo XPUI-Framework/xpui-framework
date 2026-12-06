@@ -118,12 +118,15 @@ impl Bar {
     /// Draws the bar, with the same strings it was measured with.
     pub(super) fn render(&self, title: &str, detail: Option<&str>) {
         let detail = detail.filter(|_| !self.pushed);
+        crate::describe!("bar", self.band, title, "pushed" => crate::host::inspect::yes(self.pushed),
+            "detail" => detail.unwrap_or(""));
         self.draw(title, self.title, detail, self.detail);
     }
 
     /// Draws the bar with `page` where the detail goes, pushed or not, the
     /// title cut short of room for it, beside a toolbar `trailing` wide.
     pub(super) fn render_page(&self, title: &str, page: &str, trailing: i32) {
+        crate::describe!("bar", self.band, title, "pushed" => crate::host::inspect::yes(self.pushed), "detail" => page);
         let ui = Font::ui();
         let room = self.band.width() - if trailing > 0 { trailing + GAP } else { 0 };
         let arrow = if self.pushed {

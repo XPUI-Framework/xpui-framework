@@ -120,8 +120,9 @@ const BARE_METAL: [(&str, bool); 2] = [
 /// What the bare-metal runs compile.
 const LINT_CRATES: [&str; 2] = ["-p", "xpui"];
 
-/// The feature the host tests need.
-const TEST_FEATURES: &str = "--features=testing";
+/// The features the host tests need: the fakes, and the reports components
+/// make for tests (`inspect`).
+const TEST_FEATURES: &str = "--features=testing,inspect";
 
 fn main() -> ExitCode {
     // Every path in every check is relative to the repository root, so the

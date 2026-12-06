@@ -102,6 +102,8 @@ impl<M> View<M> for Divider {
         if width <= 0 || height <= 0 {
             return;
         }
+        crate::describe!("rule", Rect { origin, size: self.measured }, "",
+            "vertical" => crate::host::inspect::yes(self.vertical), "full" => crate::host::inspect::yes(self.full_bleed));
         if self.full_bleed && !self.vertical {
             let panel = Renderer::screen_size().width;
             let rule = Rect::new(0, origin.y, panel, height);

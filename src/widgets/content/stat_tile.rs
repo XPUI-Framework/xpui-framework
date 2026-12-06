@@ -64,6 +64,8 @@ impl<M> View<M> for StatTile {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("group", Rect { origin, size: self.measured }, &self.caption,
+            "value" => &self.value);
         draw_box(Rect {
             origin,
             size: self.measured,

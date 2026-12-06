@@ -109,6 +109,14 @@ impl<M> View<M> for Image {
         if self.measured.is_empty() {
             return;
         }
+        crate::describe!(
+            "image",
+            crate::Rect {
+                origin,
+                size: self.measured
+            },
+            ""
+        );
         Renderer::draw_image(origin, self.data.bytes(), self.source);
     }
 }
@@ -177,6 +185,8 @@ impl<M> View<M> for Icon {
         if self.measured.is_empty() {
             return;
         }
+        crate::describe!("image", crate::Rect { origin, size: self.measured }, "",
+            "icon" => crate::host::inspect::Num::new(i32::from(self.spec.kind)).as_str());
         Renderer::draw_icon(origin, self.spec);
     }
 }

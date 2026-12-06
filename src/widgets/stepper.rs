@@ -215,6 +215,8 @@ impl<M: Clone + 'static> View<M> for Stepper<M> {
         if self.measured.is_empty() {
             return;
         }
+        crate::describe!("stepper", self.bounds(origin), self.title.as_deref().unwrap_or(""),
+            "value" => crate::host::inspect::Num::new(self.value).as_str(), "max" => crate::host::inspect::Num::new(self.max).as_str());
         self.header().render(self.bounds(origin));
         if let Some(row) = &self.row {
             row.render(self.row_bounds(origin).origin);

@@ -166,6 +166,9 @@ impl<M: Clone> View<M> for Modal<M> {
             return;
         }
 
+        crate::describe!("dialog", Renderer::screen_bounds(), &self.title,
+            "options" => crate::host::inspect::Num::new(self.options.len() as i32).as_str(),
+            "selected" => crate::host::inspect::Num::new(self.highlighted()).as_str());
         if self.scrim == Scrim::Dim {
             Renderer::scrim(Renderer::screen_bounds());
         }

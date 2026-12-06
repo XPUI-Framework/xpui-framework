@@ -82,6 +82,8 @@ impl<M: Clone> View<M> for Toggle<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("toggle", crate::Rect { origin, size: self.list.size() }, self.list.row_title(0),
+            "state" => if self.on { "on" } else { "off" });
         self.list.render(origin);
     }
 

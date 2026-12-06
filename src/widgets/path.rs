@@ -100,6 +100,7 @@ impl<M> View<M> for Path {
     }
 
     fn render(&self, origin: Point) {
+        crate::describe!("image", Rect { origin, size: self.measured }, "", "of" => "path");
         let rect = Rect::new(
             origin.x,
             origin.y,

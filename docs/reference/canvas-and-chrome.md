@@ -288,6 +288,21 @@ fn draw_text_ink(
 The default can only draw ink, so a backend that leaves it alone shows white
 text as black. Override it.
 
+#### `host::Canvas::describe`
+
+Reports what a component is, for tests: its `kind`, the `rect` it drew in, its
+`label` and its state as `key=value` pairs.
+
+```text
+fn describe(&self, kind: &str, rect: Rect, label: &str, props: &[(&str, &str)])
+```
+
+Only with the `inspect` feature, and nothing is drawn. Components call it
+through [`describe!`](renderer.md#describe). The default ignores it; a backend
+whose host records reports for tests forwards it: the dessen backend hands it
+to the runner's `dsn_describe`, and the [test host](recording.md#testingreports)
+keeps it.
+
 **See also:** [`host::TextMetrics`](#hosttextmetrics), [`Renderer`](renderer.md#renderer)
 
 ## `host::TextMetrics`

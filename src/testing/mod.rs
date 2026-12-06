@@ -33,6 +33,8 @@ mod lines;
 mod metrics;
 mod ops;
 mod recorder;
+#[cfg(feature = "inspect")]
+mod reports;
 mod snapshot;
 mod state;
 #[cfg(test)]
@@ -56,6 +58,8 @@ pub use metrics::{
 };
 pub use ops::{DrawOp, RectKind, RowCells};
 pub use recorder::Recorder;
+#[cfg(feature = "inspect")]
+pub use reports::{Report, reports};
 pub use snapshot::assert_snapshot;
 #[cfg(test)]
 pub(crate) use state::unavailable_text_draws;

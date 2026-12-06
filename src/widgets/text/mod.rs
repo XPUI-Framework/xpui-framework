@@ -62,6 +62,12 @@ pub struct Text {
 }
 
 impl Text {
+    /// The words, for a component that reports its title (`inspect`).
+    #[cfg(feature = "inspect")]
+    pub(crate) fn as_str(&self) -> &str {
+        &self.content
+    }
+
     /// Text in the default interface font.
     ///
     /// A string containing an interior NUL may render as empty: a host with a
@@ -151,6 +157,8 @@ impl<M> View<M> for Text {
         if !self.font.is_available() || self.measured.width <= 0 {
             return;
         }
+        crate::describe!("text", crate::Rect { origin, size: self.measured }, &self.content,
+            "font" => crate::host::inspect::font_name(self.font), "bold" => crate::host::inspect::bold(self.font));
         if let Some(lines) = self.wrapped {
             return (lines.render)(self, origin);
         }
