@@ -10,9 +10,10 @@ use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard};
 
 use xpui::screen::Screen;
+use xpui::testing::Node;
 use xpui::{
-    App, Button, InputMask, Interactions, List, ListRow, Modal, Modifiers, NavigationScreen, Point,
-    Stepper, Text, View, testing, vstack,
+    App, Button, Element, InputMask, Interactions, List, ListRow, Modal, Modifiers,
+    NavigationScreen, Point, Reading, Stepper, Text, testing, vstack,
 };
 
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -64,7 +65,7 @@ struct Claims {
 impl Screen for Claims {
     type Message = Button;
 
-    fn body(&self) -> impl View<Button> {
+    fn body(&self) -> impl Element<Button> {
         NavigationScreen::new(vstack![0; Text::new("keys")])
     }
 
@@ -115,7 +116,7 @@ struct Picking {
 impl Screen for Picking {
     type Message = Pick;
 
-    fn body(&self) -> impl View<Pick> {
+    fn body(&self) -> impl Element<Pick> {
         let dialog = Modal::picker("Typeface", ["Serif", "Sans"]).on_select(Pick::Chose);
         let dialog = if self.dismissable {
             dialog.on_dismiss(Pick::Dismiss)
@@ -153,7 +154,7 @@ struct Leaf;
 impl Screen for Leaf {
     type Message = ();
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         NavigationScreen::new(vstack![0; Text::new("under")])
     }
 
@@ -244,8 +245,12 @@ struct Levels {
 impl Screen for Levels {
     type Message = Level;
 
-    fn body(&self) -> impl View<Level> {
-        let stepper = Stepper::ranged(self.value, 10).on_change(Level::Set);
+    fn body(&self) -> impl Element<Level> {
+        let stepper = Stepper::ranged(Reading {
+            value: self.value,
+            max: 10,
+        })
+        .on_change(Level::Set);
         let stepper = if self.stepped {
             stepper.on_step(Level::Step)
         } else {
@@ -343,7 +348,9 @@ fn a_stepper_with_both_messages_still_steps() {
 #[test]
 fn a_stepper_with_only_on_change_has_glyphs() {
     let _guard = serial();
-    let mut stepper: Stepper<Level> = Stepper::ranged(0, 10).on_change(Level::Set);
+    let mut stepper = testing::lower::<Level>(
+        Stepper::ranged(Reading { value: 0, max: 10 }).on_change(Level::Set),
+    );
     stepper.measure(testing::screen());
     stepper.render(Point::ORIGIN);
 

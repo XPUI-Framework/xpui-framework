@@ -5,11 +5,12 @@
 //! modal's hit rects line up with the rows it drew.
 
 use xpui::host::IconRef;
+use xpui::testing::Node;
 use xpui::testing::{
     self, MIN_TOUCH_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH, SLIDER_KNOB_WIDTH, SLIDER_SIDE_INSET,
 };
 use xpui::view::{InputMask, Interactions, Trigger};
-use xpui::{IconToggle, Image, List, ListRow, Modal, Point, Rect, Size, Slider, View, value_at};
+use xpui::{IconToggle, Image, List, ListRow, Modal, Point, Reading, Rect, Size, Slider, value_at};
 
 fn available() -> Size {
     testing::install();
@@ -22,7 +23,10 @@ fn available() -> Size {
 #[test]
 fn a_slider_is_drawn_by_the_host() {
     testing::install();
-    let mut slider = Slider::<()>::new(50, 100);
+    let mut slider = testing::lower(Slider::<()>::new(Reading {
+        value: 50,
+        max: 100,
+    }));
     slider.measure(Size::new(200, 60));
     testing::reset();
     slider.render(Point::ORIGIN);
@@ -108,7 +112,7 @@ fn modal_declares_one_interaction_per_option() {
     let mut modal = Modal::new("Orientation", ["Portrait", "Landscape CW", "Inverted"])
         .selected(1)
         .on_select(|index| index);
-    View::<usize>::measure(&mut modal, available());
+    Node::<usize>::measure(&mut modal, available());
 
     let mut out = Interactions::new(0);
     modal.interactions(Point::ORIGIN, &mut out);
@@ -130,7 +134,7 @@ fn modal_declares_one_interaction_per_option() {
 fn modal_maps_a_tap_to_its_option() {
     let mut modal = Modal::new("Orientation", ["Portrait", "Landscape CW", "Inverted"])
         .on_select(|index| index);
-    View::<usize>::measure(&mut modal, available());
+    Node::<usize>::measure(&mut modal, available());
 
     let mut out = Interactions::new(0);
     modal.interactions(Point::ORIGIN, &mut out);
@@ -155,7 +159,7 @@ fn modal_captures_input() {
     let mut modal = Modal::new("Orientation", ["Portrait", "Landscape CW"])
         .selected(1)
         .on_select(|index| index);
-    View::<usize>::measure(&mut modal, available());
+    Node::<usize>::measure(&mut modal, available());
 
     let mut out = Interactions::new(0);
     out.declare(
@@ -182,7 +186,7 @@ fn modal_captures_input() {
 #[test]
 fn empty_modal_is_inert() {
     let mut modal = Modal::new("Nothing", Vec::<String>::new()).on_select(|index: usize| index);
-    View::<usize>::measure(&mut modal, available());
+    Node::<usize>::measure(&mut modal, available());
 
     let mut out = Interactions::new(0);
     modal.interactions(Point::ORIGIN, &mut out);
@@ -204,19 +208,19 @@ fn image_measures_to_its_own_size_and_rejects_a_short_buffer() {
     static SHORT: [u8; 2] = [0; 2];
 
     let mut ok = Image::new(&GOOD, 8, 16);
-    View::<()>::measure(&mut ok, available());
-    assert_eq!(View::<()>::size(&ok), Size::new(8, 16));
+    Node::<()>::measure(&mut ok, available());
+    assert_eq!(Node::<()>::size(&ok), Size::new(8, 16));
 
     let mut bad = Image::new(&SHORT, 64, 64);
-    View::<()>::measure(&mut bad, available());
+    Node::<()>::measure(&mut bad, available());
     assert_eq!(
-        View::<()>::size(&bad),
+        Node::<()>::size(&bad),
         Size::ZERO,
         "short buffer must not be drawn"
     );
 
     testing::reset();
-    View::<()>::render(&bad, Point::ORIGIN);
+    Node::<()>::render(&bad, Point::ORIGIN);
     assert!(testing::drawn_text().is_empty());
 }
 
@@ -226,10 +230,10 @@ fn image_measures_to_its_own_size_and_rejects_a_short_buffer() {
 /// two in a row cannot leave them competing for the same tap.
 #[test]
 fn icon_toggle_reserves_a_full_touch_target() {
-    let mut toggle: IconToggle<()> = IconToggle::new(IconRef::new(0), true);
+    let mut toggle = xpui::testing::lower::<()>(IconToggle::new(IconRef::new(0), true));
     toggle.measure(available());
 
-    let size = View::<()>::size(&toggle);
+    let size = Node::<()>::size(&toggle);
     assert!(
         size.width >= MIN_TOUCH_SIZE && size.height >= MIN_TOUCH_SIZE,
         "control is {size:?}, under the {MIN_TOUCH_SIZE}px minimum touch target"
@@ -242,7 +246,8 @@ fn icon_toggle_reserves_a_full_touch_target() {
 #[test]
 fn icon_toggle_reports_the_state_it_moves_to() {
     for was_on in [false, true] {
-        let mut toggle = IconToggle::new(IconRef::new(0), was_on).on_change(|next| next);
+        let toggle = IconToggle::new(IconRef::new(0), was_on).on_change(|next| next);
+        let mut toggle = xpui::testing::lower::<bool>(toggle);
         toggle.measure(available());
 
         let mut out = Interactions::new(0);
@@ -262,7 +267,7 @@ fn icon_toggle_reports_the_state_it_moves_to() {
         }
         assert_eq!(
             declared.rect.size,
-            View::<bool>::size(&toggle),
+            Node::<bool>::size(&toggle),
             "the hit rect must cover the whole control"
         );
     }

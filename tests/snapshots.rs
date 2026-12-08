@@ -16,9 +16,9 @@
 use xpui::screen::{Driver, Runtime};
 use xpui::testing;
 use xpui::{
-    Button, Divider, Hint, List, ListRow, Modal, NavigationScreen, OverlayPanel, ProgressBar,
-    Screen, Scrim, ScrollView, Section, Slider, Spacer, Stepper, SwipeDir, Text, Toggle, View,
-    hstack, vstack,
+    Button, Divider, Element, Hint, List, ListRow, Modal, NavigationScreen, OverlayPanel,
+    ProgressBar, Reading, Screen, Scrim, ScrollView, Section, Slider, Spacer, Stepper, SwipeDir,
+    Text, Toggle, hstack, vstack,
 };
 
 /// Renders one frame of a screen and compares it against its golden.
@@ -54,7 +54,7 @@ impl Settings {
 impl Screen for Settings {
     type Message = SettingsMsg;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![12;
             List::new()
                 .push(ListRow::new("Wi-Fi").value("Off").on_tap(SettingsMsg::Open(0)))
@@ -96,13 +96,13 @@ struct Brightness {
 impl Screen for Brightness {
     type Message = LightMsg;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![12;
             hstack![8; Text::new("Brightness"), Spacer::new(), Text::new("60%")],
             Stepper::new(self.level)
                 .on_change(LightMsg::Set)
                 .on_step(LightMsg::Step),
-            Slider::new(self.level, 100).on_change(LightMsg::Set),
+            Slider::new(Reading { value: self.level, max: 100 }).on_change(LightMsg::Set),
             ProgressBar::percent(self.level as u32),
         ])
         .title("Light")
@@ -134,7 +134,7 @@ struct Picker {
 impl Screen for Picker {
     type Message = usize;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Font").value("Serif").on_tap(0))
@@ -173,7 +173,7 @@ struct LongPage;
 impl Screen for LongPage {
     type Message = usize;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         // Deliberately taller than the 700px content band. A page that fits
         // reports offset=0 forever and would pass every assertion below
         // without a scroll ever happening.
@@ -263,10 +263,10 @@ struct Panel;
 impl Screen for Panel {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         OverlayPanel::new(vstack![8;
             Text::new("Aa").bold(),
-            Slider::new(40, 100),
+            Slider::new(Reading { value: 40, max: 100 }),
         ])
         .on_scrim_tap(())
         .scrim(Scrim::Dim)

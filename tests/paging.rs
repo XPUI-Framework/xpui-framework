@@ -5,7 +5,9 @@
 use std::sync::{Mutex, MutexGuard};
 
 use xpui::host::SwipeDir;
-use xpui::{App, Button, NavigationScreen, PagedView, Paging, Screen, Text, View, join, testing};
+use xpui::{
+    App, Button, Element, NavigationScreen, PagedView, Paging, Screen, Text, join, testing,
+};
 
 /// The navigator an `App` installs is one for the whole process, so these run
 /// one at a time.
@@ -30,7 +32,7 @@ struct Pages(Paging);
 
 impl Screen for Pages {
     type Message = Msg;
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         let rows = (0..200).map(|n| Text::new(join!("Row ", n)));
         NavigationScreen::new(PagedView::new(self.0.clone(), 4, rows).turns(Msg::Back, Msg::On))
             .title("Log")
@@ -118,9 +120,11 @@ fn a_swipe_turns_the_page_and_the_bar_says_which() {
 fn a_page_turns_the_way_the_host_moves_a_selection() {
     let _guard = serial();
     let paging = Paging::new();
+    // The host's way first: it is the host's for the app's life, and the
+    // tree a paint walks already reads it.
+    testing::set_swipe_moves_selection(true);
     let mut app = App::new(Pages(paging.clone()));
     app.render();
-    testing::set_swipe_moves_selection(true);
     testing::set_swipe(SwipeDir::Down);
     app.tick();
     assert_eq!(paging.page(), 1, "down turns on here");
@@ -157,7 +161,7 @@ struct Titled(Paging, Option<&'static str>);
 
 impl Screen for Titled {
     type Message = Msg;
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         let rows = (0..200).map(|n| Text::new(join!("Row ", n)));
         // Long when the bar shows the page; short beside a detail, which a
         // long title would squeeze out as it should.

@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use xpui::screen::Screen;
 use xpui::{
-    App, Button, List, ListRow, NavigationScreen, Text, View, finish_screen, present, testing,
+    App, Button, Element, List, ListRow, NavigationScreen, Text, finish_screen, present, testing,
     vstack,
 };
 
@@ -39,7 +39,7 @@ struct Leaf {
 impl Screen for Leaf {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new(self.name)])
     }
 
@@ -64,7 +64,7 @@ struct Opener;
 impl Screen for Opener {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new("open me")])
     }
 
@@ -88,7 +88,7 @@ struct Sheet;
 impl Screen for Sheet {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new("sheet")])
     }
 
@@ -106,7 +106,7 @@ struct NoisyOnDrop;
 impl Screen for NoisyOnDrop {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new("bye")])
     }
 
@@ -176,7 +176,7 @@ struct Replacer;
 impl Screen for Replacer {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new("splash")])
     }
 
@@ -203,7 +203,7 @@ struct Rooted {
 impl Screen for Rooted {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new("root")])
     }
 
@@ -491,7 +491,7 @@ struct Rows;
 impl Screen for Rows {
     type Message = usize;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(
             List::new().extend((0..3).map(|index| ListRow::new("row").on_tap(index))),
         )
@@ -540,14 +540,15 @@ struct Ticker {
 impl Screen for Ticker {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new("tick")])
     }
 
     fn update(&mut self, _message: Self::Message) {}
 
-    fn tick(&mut self) {
+    fn tick(&self) -> Option<()> {
         self.frames.set(self.frames.get() + 1);
+        None
     }
 }
 
@@ -576,6 +577,65 @@ fn a_screen_is_told_about_quiet_frames() {
     );
 }
 
+/// Waits for something that is not input: a reply, a timer, a download.
+struct Download {
+    /// What the next quiet frame brings, as the screen's own message.
+    arriving: Option<u32>,
+    shown: u32,
+}
+
+impl Screen for Download {
+    type Message = u32;
+
+    fn body(&self) -> impl Element<u32> {
+        NavigationScreen::new(vstack![0; Text::new(xpui::join!(self.shown, "%"))])
+    }
+
+    fn update(&mut self, percent: u32) {
+        self.shown = percent;
+        // Taken: it arrived once, and the next frame brings nothing.
+        self.arriving = None;
+    }
+
+    fn tick(&self) -> Option<u32> {
+        self.arriving
+    }
+}
+
+/// A change that arrives on a frame with no input is applied and shown,
+/// with nothing asking for the repaint.
+///
+/// `tick` is how a timer, a network reply or a download reaches a screen.
+/// Its message goes through `update` like a tap's, so the state changes and
+/// the panel follows; were it dropped, the screen would keep showing 0%.
+#[test]
+fn a_message_from_a_quiet_frame_is_applied_and_repainted() {
+    let _guard = serial();
+    let mut app = App::new(Download {
+        arriving: Some(40),
+        shown: 0,
+    });
+    app.render();
+    assert!(!app.is_dirty(), "painting clears it");
+
+    app.tick();
+    assert!(app.is_dirty(), "the arrival asks for a repaint by itself");
+
+    testing::reset();
+    app.render_if_dirty();
+    let drawn: Vec<String> = testing::drawn_text()
+        .into_iter()
+        .map(|draw| draw.2)
+        .collect();
+    assert!(drawn.iter().any(|text| text == "40%"), "drawn: {drawn:?}");
+
+    app.tick();
+    assert!(
+        !app.is_dirty(),
+        "a frame where nothing arrived repaints nothing"
+    );
+}
+
 // -- how often a screen is built -------------------------------------------
 
 static BUILDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -586,7 +646,7 @@ struct Counted;
 impl Screen for Counted {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         NavigationScreen::new(vstack![0; Text::new("Counted")])
     }
@@ -640,7 +700,7 @@ fn a_splash_paints_its_message_then_gives_way_to_the_screen_on_the_first_tick() 
     struct Slow;
     impl xpui::Screen for Slow {
         type Message = ();
-        fn body(&self) -> impl xpui::View<()> {
+        fn body(&self) -> impl xpui::Element<()> {
             xpui::Text::new("Ready")
         }
         fn update(&mut self, _: ()) {}

@@ -5,13 +5,15 @@
 //! the one that kept breaking by hand: everything a screen draws has to land
 //! inside the region the theme reserved for it.
 
+use xpui::testing::Node;
 use xpui::testing::{
     self, CONTENT_BOTTOM, CONTENT_TOP, RectKind, SCREEN_HEIGHT, SCREEN_WIDTH, SIDE_PADDING,
+    VERTICAL_SPACING,
 };
 use xpui::view::Interactions;
 use xpui::{
-    Font, HStack, NavigationScreen, OverlayPanel, Padding, Point, Scrim, Size, Spacer, Text,
-    VStack, View, hstack, vstack,
+    Font, Grid, HStack, Modifiers, NavigationScreen, OverlayPanel, Padding, Point, Rectangle,
+    Scrim, Size, Spacer, Text, VStack, hstack, vstack,
 };
 
 fn screen_size() -> Size {
@@ -21,7 +23,7 @@ fn screen_size() -> Size {
 
 /// A screen shaped like a real settings page: labelled fields, a flexible gap,
 /// then a footer pinned to the bottom.
-fn info_screen() -> NavigationScreen<()> {
+fn info_screen() -> NavigationScreen<'static, ()> {
     let field = |label: &str, value: &str| {
         vstack![4;
             Text::new(label).font(Font::ui_small()),
@@ -38,7 +40,7 @@ fn info_screen() -> NavigationScreen<()> {
     ])
 }
 
-fn layout_and_capture(view: &mut dyn View<()>) -> Vec<testing::TextDraw> {
+fn layout_and_capture(view: &mut dyn Node<()>) -> Vec<testing::TextDraw> {
     testing::reset();
     view.measure(screen_size());
     view.render(Point::ORIGIN);
@@ -50,7 +52,7 @@ fn layout_and_capture(view: &mut dyn View<()>) -> Vec<testing::TextDraw> {
 /// renderer logs a write per pixel.
 #[test]
 fn every_draw_lands_inside_the_content_band() {
-    let mut screen = info_screen();
+    let mut screen = testing::lower(info_screen());
     let draws = layout_and_capture(&mut screen);
 
     assert!(!draws.is_empty(), "the screen drew nothing at all");
@@ -90,7 +92,7 @@ fn every_draw_lands_inside_the_content_band() {
 /// A spacer must resolve against the content band, not the whole screen.
 #[test]
 fn spacer_pushes_the_footer_to_the_bottom_of_the_band() {
-    let mut screen = info_screen();
+    let mut screen = testing::lower(info_screen());
     let draws = layout_and_capture(&mut screen);
 
     let (_, footer_y, footer_text, footer_font, _) = draws.last().unwrap().clone();
@@ -121,15 +123,57 @@ fn stack_without_a_spacer_reports_its_natural_height() {
     assert_eq!(stack.size().height, line * 2 + 10);
 }
 
+/// A square board offered the whole height takes the width and leaves the
+/// keys under it a sliver; keeping room for them makes the board give way.
+#[test]
+fn keep_room_makes_a_square_board_give_way_to_the_keys_under_it() {
+    let rects = |least: Option<i32>| {
+        testing::install();
+        testing::reset();
+        let board = Grid::new(3, 9, |_| Rectangle::new().stroke(1)).square();
+        let keys = Modifiers::<()>::flexible(Rectangle::new());
+        let stack = vstack![10; board, keys, Text::new("tip")];
+        let mut view: Box<dyn Node<()>> = match least {
+            Some(least) => Box::new(stack.keep_room(least)),
+            None => Box::new(stack),
+        };
+        view.measure(Size::new(300, 400));
+        view.render(Point::ORIGIN);
+        let lines = testing::ops_log().into_iter().map(|op| op.to_line());
+        lines
+            .filter(|line| line.contains("rect"))
+            .collect::<Vec<_>>()
+    };
+    let tip = testing::line_height(1003);
+    // Without: cells of 100, and the keys get what the board and the tip leave.
+    let squeezed = rects(None);
+    assert_eq!(squeezed[0], "shape       (0,0 100x100) rect stroke=1");
+    let keys = 400 - 300 - tip - 20;
+    let want = format!("shape       (0,310 300x{keys}) rect fill");
+    assert_eq!(squeezed[9], want);
+    // Keeping 120 for them: the board gives up what is missing.
+    let kept = rects(Some(120));
+    let cell = (400 - 120 - tip - 20) / 3;
+    let left = (300 - 3 * cell) / 2;
+    assert_eq!(
+        kept[0],
+        format!("shape       ({left},0 {cell}x{cell}) rect stroke=1")
+    );
+    let keys = 400 - 3 * cell - tip - 20;
+    let want = format!("shape       (0,{} 300x{keys}) rect fill", 3 * cell + 10);
+    assert_eq!(kept[9], want);
+    assert!(keys >= 120, "{keys}");
+}
+
 /// Text is sized from the firmware's font metrics, not an estimate. Guessing
 /// is what let content drift off the bottom of the screen.
 #[test]
 fn text_measures_with_real_font_metrics() {
     let mut text = Text::new("hello");
-    View::<()>::measure(&mut text, screen_size());
+    Node::<()>::measure(&mut text, screen_size());
 
     let font_id = 1003;
-    let size = View::<()>::size(&text);
+    let size = Node::<()>::size(&text);
     assert_eq!(size.height, testing::line_height(font_id));
     assert_eq!(size.width, testing::text_width("hello", font_id));
 }
@@ -142,10 +186,10 @@ fn bold_reaches_the_renderer() {
     let mut bold = Text::new("x").bold();
 
     testing::reset();
-    View::<()>::measure(&mut plain, screen_size());
-    View::<()>::render(&plain, Point::ORIGIN);
-    View::<()>::measure(&mut bold, screen_size());
-    View::<()>::render(&bold, Point::ORIGIN);
+    Node::<()>::measure(&mut plain, screen_size());
+    Node::<()>::render(&plain, Point::ORIGIN);
+    Node::<()>::measure(&mut bold, screen_size());
+    Node::<()>::render(&bold, Point::ORIGIN);
 
     let draws = testing::drawn_text();
     assert_eq!(
@@ -167,7 +211,7 @@ fn padding_insets_its_child() {
 
     assert_eq!((x, y), (12, 12));
     assert_eq!(
-        View::<()>::size(&padded).height,
+        Node::<()>::size(&padded).height,
         testing::line_height(1003) + 24
     );
 }
@@ -181,10 +225,10 @@ fn unavailable_fonts_do_not_draw() {
     assert_eq!(missing.line_height(), 0);
 
     let mut text = Text::new("invisible").font(missing);
-    View::<()>::measure(&mut text, screen_size());
+    Node::<()>::measure(&mut text, screen_size());
 
     testing::reset();
-    View::<()>::render(&text, Point::ORIGIN);
+    Node::<()>::render(&text, Point::ORIGIN);
     assert!(
         testing::drawn_text().is_empty(),
         "text in an unavailable font should draw nothing"
@@ -204,8 +248,8 @@ fn unavailable_fonts_do_not_draw() {
 fn a_spacer_does_not_stretch_the_row_it_sits_in() {
     let text_height = {
         let mut text = Text::new("Brightness");
-        View::<()>::measure(&mut text, screen_size());
-        View::<()>::size(&text).height
+        Node::<()>::measure(&mut text, screen_size());
+        Node::<()>::size(&text).height
     };
 
     let mut row: HStack<()> = hstack![10;
@@ -227,19 +271,45 @@ fn a_spacer_does_not_stretch_the_row_it_sits_in() {
     );
 }
 
+/// The band an overlay panel clears, as `(x, y, width, height)`: the one
+/// rect it fills white, laid out and painted over the whole screen.
+fn panel_band(panel: OverlayPanel<'_, ()>) -> (i32, i32, i32, i32) {
+    panel_band_in(panel, screen_size())
+}
+
+/// [`panel_band`], laid out in `offered` rather than the whole screen.
+fn panel_band_in(panel: OverlayPanel<'_, ()>, offered: Size) -> (i32, i32, i32, i32) {
+    let mut panel = testing::lower(panel);
+    panel.measure(offered);
+    testing::reset();
+    panel.render(Point::ORIGIN);
+    let bands: Vec<_> = testing::ops_log()
+        .into_iter()
+        .filter_map(|op| match op {
+            testing::DrawOp::Shape {
+                rect,
+                stroke: None,
+                ink: xpui::Ink::White,
+                ..
+            } => Some((rect.x(), rect.y(), rect.width(), rect.height())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bands.len(), 1, "one band cleared, got {bands:?}");
+    bands[0]
+}
+
 /// An overlay's height must come from its content: the panel paints only its own
 /// band and uses the same height as the threshold below which a tap dismisses it.
 /// When it measured to the full screen, it wiped the framebuffer it exists to
 /// preserve and no touch could ever reach the dismiss region.
 #[test]
 fn an_overlay_panel_is_sized_by_its_content() {
-    let mut panel: OverlayPanel<()> = OverlayPanel::new(vstack![10;
+    let (_, _, width, height) = panel_band(OverlayPanel::new(vstack![10;
         hstack![10; Text::new("Brightness"), Spacer::new(), Text::new("60%")],
         Text::new("Warmth"),
-    ]);
-    panel.measure(screen_size());
+    ]));
 
-    let height = panel.size().height;
     assert!(
         height > CONTENT_TOP,
         "the panel must clear the header band, got {height}"
@@ -248,10 +318,107 @@ fn an_overlay_panel_is_sized_by_its_content() {
         height < SCREEN_HEIGHT / 2,
         "two rows of content should not fill half the screen, got {height}"
     );
+    assert_eq!(width, SCREEN_WIDTH, "a drop-down spans the width");
+}
+
+/// Content as tall as the screen allows is offered the screen less the
+/// header and the padding above and below it, so it ends inside the band.
+#[test]
+fn an_overlay_panel_offers_its_content_the_screen_less_header_and_padding() {
+    testing::install();
+    let mut panel = testing::lower(OverlayPanel::<()>::new(Rectangle::new()));
+    panel.measure(screen_size());
+    testing::reset();
+    panel.render(Point::ORIGIN);
+    let content: Vec<_> = testing::ops_log()
+        .into_iter()
+        .filter_map(|op| match op {
+            testing::DrawOp::Shape {
+                rect,
+                stroke: None,
+                ink: xpui::Ink::Black,
+                ..
+            } if rect.width() < SCREEN_WIDTH => Some((rect.y(), rect.height())),
+            _ => None,
+        })
+        .collect();
     assert_eq!(
-        panel.size().width,
-        SCREEN_WIDTH,
-        "a drop-down spans the width"
+        content,
+        [(CONTENT_TOP, SCREEN_HEIGHT - CONTENT_TOP - VERTICAL_SPACING)]
+    );
+}
+
+/// Content taller than the screen never makes the band taller than the
+/// screen: the band is cleared and edged at the screen's height, and what
+/// does not fit runs off its bottom.
+#[test]
+fn an_overlay_panel_is_never_taller_than_the_screen() {
+    let tall = Modifiers::<()>::frame(Rectangle::new(), 100, 2 * SCREEN_HEIGHT);
+    let (x, y, width, height) = panel_band(OverlayPanel::new(tall));
+    assert_eq!((x, y, width, height), (0, 0, SCREEN_WIDTH, SCREEN_HEIGHT));
+}
+
+/// A panel is laid out in what it is offered, not in the screen it may not
+/// fill: as wide as the offer, and never taller than it.
+#[test]
+fn an_overlay_panel_keeps_to_what_it_is_offered() {
+    screen_size();
+    let offered = Size::new(200, 300);
+    let (x, y, width, _) = panel_band_in(OverlayPanel::new(Text::new("Warmth")), offered);
+    assert_eq!(
+        (x, y, width),
+        (0, 0, 200),
+        "the offer's width, not the screen's"
+    );
+    let tall = Modifiers::<()>::frame(Rectangle::new(), 100, 2 * SCREEN_HEIGHT);
+    let band = panel_band_in(OverlayPanel::new(tall), offered);
+    assert_eq!(band, (0, 0, 200, 300), "the offer's height at most");
+}
+
+/// The dismiss target is the strip as drawn, never grown to a finger's
+/// reach: a thin strip under a tall panel must not take taps meant for
+/// the bottom of the panel.
+#[test]
+fn a_thin_strip_dismisses_only_where_it_shows() {
+    let strip = 10;
+    let content = SCREEN_HEIGHT - CONTENT_TOP - VERTICAL_SPACING - strip;
+    let content = Modifiers::<u8>::frame(Rectangle::new(), 100, content);
+    let mut panel = testing::lower(OverlayPanel::new(content).on_scrim_tap(9u8));
+    panel.measure(screen_size());
+    let mut out = Interactions::new(0);
+    panel.interactions(Point::ORIGIN, &mut out);
+    let rects: Vec<_> = out
+        .items()
+        .iter()
+        .map(|item| (item.rect, item.reach()))
+        .collect();
+    let showing = xpui::Rect::new(0, SCREEN_HEIGHT - strip, SCREEN_WIDTH, strip);
+    assert_eq!(rects, [(showing, showing)]);
+}
+
+/// With nothing showing below the panel there is nothing to tap: a strip of
+/// no height declares no target, so no touch near it closes the panel.
+#[test]
+fn a_panel_with_no_strip_has_nothing_to_tap() {
+    let declared = |panel: OverlayPanel<'static, u8>, offered: Size| {
+        let mut panel = testing::lower(panel);
+        panel.measure(offered);
+        let mut out = Interactions::new(0);
+        panel.interactions(Point::ORIGIN, &mut out);
+        out.items().len()
+    };
+    let tall = Modifiers::<u8>::frame(Rectangle::new(), 100, 2 * SCREEN_HEIGHT);
+    let panel = OverlayPanel::new(tall).scrim(Scrim::Dim).on_scrim_tap(9);
+    assert_eq!(
+        declared(panel, screen_size()),
+        0,
+        "content filling the screen"
+    );
+    let panel = OverlayPanel::new(Text::new("x")).on_scrim_tap(9);
+    assert_eq!(
+        declared(panel, Size::new(0, 0)),
+        0,
+        "a panel offered nothing"
     );
 }
 
@@ -260,17 +427,19 @@ fn an_overlay_panel_is_sized_by_its_content() {
 /// which is the one thing an overlay exists to preserve.
 #[test]
 fn a_dimmed_overlay_scrims_exactly_the_area_below_it() {
-    xpui::testing::reset();
-
-    let mut panel: OverlayPanel<()> = OverlayPanel::new(vstack![10;
-        Text::new("Brightness"),
-        Text::new("Warmth"),
-    ])
-    .scrim(Scrim::Dim);
+    let panel = || {
+        OverlayPanel::new(vstack![10;
+            Text::new("Brightness"),
+            Text::new("Warmth"),
+        ])
+        .scrim(Scrim::Dim)
+    };
+    let (_, _, _, panel_height) = panel_band(panel());
+    let mut panel = testing::lower(panel());
     panel.measure(screen_size());
+    xpui::testing::reset();
     panel.render(Point::ORIGIN);
 
-    let panel_height = panel.size().height;
     let scrims: Vec<_> = xpui::testing::drawn_rects()
         .into_iter()
         .filter(|(_, _, _, _, kind)| *kind == RectKind::Scrim)
@@ -300,7 +469,7 @@ fn a_dimmed_overlay_scrims_exactly_the_area_below_it() {
 /// title", which painted an empty header band on the real device.
 #[test]
 fn a_root_without_an_explicit_title_draws_the_screens_own() {
-    let mut root: Box<dyn View<()>> = Box::new(OverlayPanel::new(Text::new("x")));
+    let mut root: Box<dyn Node<()>> = Box::new(testing::lower(OverlayPanel::new(Text::new("x"))));
     testing::reset();
     root.measure(screen_size());
     root.render(Point::ORIGIN);
@@ -312,7 +481,7 @@ fn a_root_without_an_explicit_title_draws_the_screens_own() {
     );
 
     testing::reset();
-    let mut screen: NavigationScreen<()> = NavigationScreen::new(Text::new("x"));
+    let mut screen = testing::lower(NavigationScreen::<()>::new(Text::new("x")));
     screen.measure(screen_size());
     screen.render(Point::ORIGIN);
     let title = xpui::host::ScreenChrome::screen_title();
@@ -327,7 +496,7 @@ fn a_root_without_an_explicit_title_draws_the_screens_own() {
 fn an_overlay_does_not_dim_unless_asked() {
     xpui::testing::reset();
 
-    let mut panel: OverlayPanel<()> = OverlayPanel::new(Text::new("Brightness"));
+    let mut panel = testing::lower::<()>(OverlayPanel::new(Text::new("Brightness")));
     panel.measure(screen_size());
     panel.render(Point::ORIGIN);
 
@@ -345,9 +514,11 @@ fn an_overlay_does_not_dim_unless_asked() {
 fn the_dimmed_area_is_the_area_that_dismisses() {
     xpui::testing::reset();
 
-    let mut panel = OverlayPanel::new(Text::new("Brightness"))
-        .scrim(Scrim::Dim)
-        .on_scrim_tap(());
+    let mut panel = testing::lower(
+        OverlayPanel::new(Text::new("Brightness"))
+            .scrim(Scrim::Dim)
+            .on_scrim_tap(()),
+    );
     panel.measure(screen_size());
     panel.render(Point::ORIGIN);
 

@@ -13,14 +13,14 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use xpui::host::{
-    Canvas, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint, IconRef, InputSource,
-    RowField, TextMetrics, ThemeMetric,
+    Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint, IconRef, InputSource, RowField,
+    Surface, TextMetrics, ThemeMetric,
 };
 use xpui::screen::Screen;
 use xpui::testing::{self, Drive, SCREEN_HEIGHT, TestHost, Ui};
 use xpui::{
-    App, BackButton, Button, InputMask, List, ListRow, Modal, Modifiers, NavigationScreen, Point,
-    Rect, Size, SwipeDir, Tappable, Text, Theme, View, finish_screen, vstack,
+    App, BackButton, Button, Element, HintMode, InputMask, List, ListRow, Modal, Modifiers,
+    NavigationScreen, Point, Rect, Size, SwipeDir, Text, Theme, ViewExt, finish_screen, vstack,
 };
 
 // -- the host ------------------------------------------------------------------
@@ -37,6 +37,8 @@ struct Finger {
     y: AtomicI32,
     back: AtomicBool,
     home: AtomicBool,
+    /// An upward swipe this frame.
+    swiped: AtomicBool,
 }
 
 static FINGER: Finger = Finger {
@@ -49,6 +51,7 @@ static FINGER: Finger = Finger {
     y: AtomicI32::new(0),
     back: AtomicBool::new(false),
     home: AtomicBool::new(false),
+    swiped: AtomicBool::new(false),
 };
 
 static FAKE: TestHost = TestHost;
@@ -62,6 +65,7 @@ impl Finger {
         self.tapped.store(false, Ordering::Relaxed);
         self.back.store(false, Ordering::Relaxed);
         self.home.store(false, Ordering::Relaxed);
+        self.swiped.store(false, Ordering::Relaxed);
     }
 
     fn at(&self, point: Point) {
@@ -122,6 +126,12 @@ impl InputSource for Finger {
     fn has_left_right_keys(&self) -> bool {
         false
     }
+    fn has_keys(&self) -> bool {
+        true
+    }
+    fn has_touchscreen(&self) -> bool {
+        true
+    }
     fn tap(&self) -> Option<Point> {
         self.tapped.load(Ordering::Relaxed).then(|| self.point())
     }
@@ -132,7 +142,10 @@ impl InputSource for Finger {
         self.released.load(Ordering::Relaxed)
     }
     fn swipe(&self) -> SwipeDir {
-        SwipeDir::None
+        match self.swiped.load(Ordering::Relaxed) {
+            true => SwipeDir::Up,
+            false => SwipeDir::None,
+        }
     }
     fn was_back_gesture(&self) -> bool {
         self.back.load(Ordering::Relaxed)
@@ -164,7 +177,7 @@ impl Drive for Finger {
     fn inject_swipe(&self, _direction: SwipeDir) {}
 }
 
-impl Canvas for Finger {
+impl Surface for Finger {
     fn screen_size(&self) -> Size {
         FAKE.screen_size()
     }
@@ -274,7 +287,7 @@ struct Blank;
 
 impl Screen for Blank {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         Text::new("")
     }
     fn update(&mut self, _message: ()) {}
@@ -313,11 +326,11 @@ struct Library {
 impl Screen for Library {
     type Message = Row;
 
-    fn body(&self) -> impl View<Row> {
+    fn body(&self) -> impl Element<Row> {
         // A hold-only region over a tappable label: the tap resolves to the
         // label inside, the hold to the region around it.
         vstack![0;
-            Tappable::new(Text::new("Middlemarch").on_tap(Row::Open), Row::Menu)
+            Text::new("Middlemarch").on_tap(Row::Open).on_tap(Row::Menu)
                 .accepting(InputMask::LONG_PRESS),
         ]
     }
@@ -393,7 +406,7 @@ fn on_long_press_answers_a_hold_as_well_as_a_tap() {
     }
     impl Screen for Single {
         type Message = Row;
-        fn body(&self) -> impl View<Row> {
+        fn body(&self) -> impl Element<Row> {
             vstack![0; Text::new("Middlemarch").on_long_press(Row::Menu)]
         }
         fn update(&mut self, message: Row) {
@@ -450,6 +463,82 @@ fn a_finger_that_slid_off_does_not_long_press() {
     assert!(log.borrow().is_empty());
 }
 
+/// A component of its own that answers a long press: its body asks for one,
+/// and that is all.
+struct OwnHold;
+
+impl xpui::View for OwnHold {
+    type Message = Row;
+
+    fn body(self) -> impl Element<Row> {
+        Text::new("Middlemarch")
+            .frame(100, 40)
+            .on_long_press(Row::Menu)
+    }
+}
+
+/// A screen of one view, built by `body`.
+struct Holding {
+    log: Log<Row>,
+    body: fn() -> xpui::AnyElement<'static, Row>,
+}
+
+impl Screen for Holding {
+    type Message = Row;
+    fn body(&self) -> impl Element<Row> {
+        vstack![0; (self.body)()]
+    }
+    fn update(&mut self, message: Row) {
+        self.log.borrow_mut().push(message);
+    }
+}
+
+/// `body` held at the top-left for 500 ms, and not lifted: what the screen
+/// was sent.
+fn held_on(body: fn() -> xpui::AnyElement<'static, Row>) -> Vec<Row> {
+    let log = Log::default();
+    let mut app = App::new(Holding {
+        log: log.clone(),
+        body,
+    });
+    app.render();
+    for millis in (1000..=1500).step_by(100) {
+        frame(&mut app, millis, held(ON_LABEL));
+    }
+    log.take()
+}
+
+/// A component of its own whose body asks for a long press is held like
+/// any `on_long_press`.
+#[test]
+fn a_component_of_its_own_that_asks_for_a_long_press_is_long_pressed() {
+    let _guard = finger();
+    assert_eq!(held_on(|| OwnHold.boxed()), [Row::Menu]);
+}
+
+/// A long press inside a mapped component reaches the screen: the parent
+/// watches for what its child watched for.
+#[test]
+fn a_long_press_inside_a_mapped_component_reaches_the_screen() {
+    let _guard = finger();
+    fn mapped() -> xpui::AnyElement<'static, Row> {
+        let inner = Text::new("Middlemarch").on_long_press(());
+        inner.map(|()| Row::Menu).boxed()
+    }
+    assert_eq!(held_on(mapped), [Row::Menu]);
+}
+
+/// A tree that declares no long press never times a hold: only a tap's
+/// release would act.
+#[test]
+fn a_hold_on_a_tree_with_no_long_press_is_not_a_long_press() {
+    let _guard = finger();
+    assert_eq!(
+        held_on(|| Text::new("Middlemarch").on_tap(Row::Open).boxed()),
+        []
+    );
+}
+
 // -- a tap outside a dialog ----------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -469,7 +558,7 @@ struct Picking {
 impl Screen for Picking {
     type Message = Pick;
 
-    fn body(&self) -> impl View<Pick> {
+    fn body(&self) -> impl Element<Pick> {
         let dialog = Modal::picker("Typeface", FACES).on_select(Pick::Chose);
         let dialog = if self.dismissable {
             dialog.on_dismiss(Pick::Dismiss)
@@ -548,7 +637,7 @@ struct Page {
 impl Screen for Page {
     type Message = ();
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         NavigationScreen::new(vstack![0; Text::new("page")])
     }
 
@@ -642,7 +731,7 @@ struct DropDown {
 impl Screen for DropDown {
     type Message = ();
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         Modifiers::<()>::frame(Text::new("Frontlight"), 0, 0)
     }
 
@@ -717,7 +806,7 @@ struct Pushed {
 impl Screen for Pushed {
     type Message = u8;
 
-    fn body(&self) -> impl View<u8> {
+    fn body(&self) -> impl Element<u8> {
         vstack![0; BackButton::new("Shelf")]
     }
 
@@ -741,4 +830,148 @@ fn a_tap_on_the_back_button_finishes_the_screen() {
 
     assert_eq!(app.depth(), 1, "the pushed screen is gone");
     assert!(log.borrow().is_empty());
+}
+
+// -- a tap on nothing ----------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Word;
+
+/// One word to tap, and a hint shown as `mode` says.
+struct Hinted {
+    mode: HintMode,
+    words: Log<Word>,
+}
+
+impl Screen for Hinted {
+    type Message = Word;
+
+    fn body(&self) -> impl Element<Word> {
+        NavigationScreen::new(vstack![0; Text::new("word").on_tap(Word)])
+            .hint("Tap a word")
+            .hint_mode(self.mode)
+    }
+
+    fn update(&mut self, message: Word) {
+        self.words.borrow_mut().push(message);
+    }
+}
+
+fn hinted(mode: HintMode) -> (App, Log<Word>) {
+    let words = Log::default();
+    let mut app = App::new(Hinted {
+        mode,
+        words: words.clone(),
+    });
+    app.render();
+    (app, words)
+}
+
+/// One frame: whether it repainted, and whether that paint drew the hint.
+fn painted(app: &mut App, millis: u32, input: impl FnOnce(&Finger)) -> (bool, bool) {
+    let before = testing::ops_log().len();
+    frame(app, millis, input);
+    let ops = testing::ops_log();
+    let new = &ops[before..];
+    let hint = new.iter().any(|op| op.to_line().contains("\"Tap a word\""));
+    (!new.is_empty(), hint)
+}
+
+/// Below the word and above the hint: nothing there.
+const NOWHERE: Point = Point { x: 240, y: 400 };
+/// On the word, the first line of the content.
+const ON_WORD: Point = Point { x: 20, y: 72 };
+
+const SHOWN: (bool, bool) = (true, true);
+const GONE: (bool, bool) = (true, false);
+const UNTOUCHED: (bool, bool) = (false, false);
+
+#[test]
+fn a_hint_shown_after_a_stray_tap_goes_at_the_next_tap() {
+    let _guard = finger();
+    let (mut app, words) = hinted(HintMode::AfterStrayTap);
+    let first = testing::ops_log();
+    assert!(!first.iter().any(|op| op.to_line().contains("Tap a word")));
+
+    assert_eq!(
+        painted(&mut app, 100, lifted(NOWHERE)),
+        SHOWN,
+        "a tap on nothing shows it"
+    );
+    assert_eq!(
+        painted(&mut app, 200, lifted(NOWHERE)),
+        UNTOUCHED,
+        "a second one repaints nothing"
+    );
+    assert_eq!(
+        painted(&mut app, 300, lifted(ON_WORD)),
+        GONE,
+        "the next real tap hides it"
+    );
+    assert_eq!(*words.borrow(), [Word]);
+}
+
+#[test]
+fn a_hint_shown_after_a_stray_tap_goes_at_the_next_key() {
+    let _guard = finger();
+    let (mut app, _) = hinted(HintMode::AfterStrayTap);
+    assert_eq!(painted(&mut app, 100, lifted(NOWHERE)), SHOWN);
+    let down = |finger: &Finger| finger.inject_press(Button::Down);
+    assert_eq!(
+        painted(&mut app, 200, down),
+        GONE,
+        "a key that moves nothing still hides it"
+    );
+}
+
+#[test]
+fn a_hint_shown_after_a_stray_tap_goes_at_the_next_swipe() {
+    let _guard = finger();
+    let (mut app, _) = hinted(HintMode::AfterStrayTap);
+    assert_eq!(painted(&mut app, 100, lifted(NOWHERE)), SHOWN);
+    let up = |finger: &Finger| finger.swiped.store(true, Ordering::Relaxed);
+    assert_eq!(painted(&mut app, 200, up), GONE);
+}
+
+/// A screen with no hint, pushed over one that waits for a stray tap.
+struct Plain;
+
+impl Screen for Plain {
+    type Message = Word;
+
+    fn body(&self) -> impl Element<Word> {
+        NavigationScreen::new(Text::new("plain"))
+    }
+
+    fn update(&mut self, _message: Word) {}
+}
+
+/// Only the screen that asked hears of a tap on nothing: not one it pushed,
+/// and again once it is back on top.
+#[test]
+fn a_stray_tap_is_noted_only_for_the_screen_that_asked() {
+    let _guard = finger();
+    let (mut app, _) = hinted(HintMode::AfterStrayTap);
+    app.push(Plain);
+    app.render();
+    assert_eq!(
+        painted(&mut app, 100, lifted(NOWHERE)),
+        UNTOUCHED,
+        "the pushed screen never asked"
+    );
+    let back = |finger: &Finger| finger.back.store(true, Ordering::Relaxed);
+    painted(&mut app, 200, back);
+    assert_eq!(painted(&mut app, 300, lifted(NOWHERE)), SHOWN);
+}
+
+/// A screen that did not ask is not repainted for a tap on nothing.
+#[test]
+fn a_stray_tap_costs_a_screen_that_did_not_ask_nothing() {
+    let _guard = finger();
+    let (mut app, _) = hinted(HintMode::Always);
+    assert_eq!(
+        painted(&mut app, 100, lifted(NOWHERE)),
+        UNTOUCHED,
+        "no repaint"
+    );
 }
