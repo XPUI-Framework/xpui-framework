@@ -9,7 +9,7 @@ in order; then what the crate holds. It is short because the design is small.
         your screen                xpui                    the firmware
    ┌───────────────────┐   ┌──────────────────┐   ┌──────────────────────┐
    │                   │   │                  │   │                      │
-   │  body()   ────────┼──▶│   view tree      ├──▶│  Canvas       paint  │
+   │  body()   ────────┼──▶│   view tree      ├──▶│  Surface      paint  │
    │                   │   │   measure        │   │  TextMetrics  sizes  │
    │                   │   │   render         │   │  Chrome       theme  │
    │  update(msg) ◀────┼───┤   routing        │◀──┤  InputSource  touch  │
@@ -100,13 +100,13 @@ A widget does not run your code. It carries a value you gave it, and hands that
 value back:
 
 ```rust
-# use xpui::{Screen, Stepper, View};
+# use xpui::{Screen, Stepper, Element};
 # #[derive(Clone, Copy)]
 # enum Msg { Set(i32) }
 # struct Brightness { level: i32 }
 # impl Screen for Brightness {
 #     type Message = Msg;
-#     fn body(&self) -> impl View<Msg> {
+#     fn body(&self) -> impl Element<Msg> {
 Stepper::new(self.level).on_change(Msg::Set)
 #     }
 #     fn update(&mut self, _message: Msg) {}
@@ -139,10 +139,17 @@ a finger is held down, so it cannot be dragged by accident; a slider asks for
 `DRAG` and does. The runtime handles focus, auto-repeat on a held button and the
 minimum touch target, because every control declares the same way.
 
+The two modules lean on each other on purpose. The runtime (`src/screen/runtime/`)
+reads the view tree's declarations, and a declaration in `src/view/` carries
+runtime code back: a value control's trigger holds the edit's `Rules`, and a
+scrolling view's `Interactions::set_viewport` stores the runtime's `Scrolls`.
+Both are function pointers set only where such a control is built, so an app
+with no slider, stepper or scroll view links none of that code.
+
 ## Where the backend fits
 
 The runtime never calls the backend directly. It goes through the five traits in
-[`src/host/`](../src/host/) — `Canvas`, `TextMetrics`, `Chrome`, `InputSource`,
+[`src/host/`](../src/host/) — `Surface`, `TextMetrics`, `Chrome`, `InputSource`,
 `Clock` — reached through small façades like `Renderer::fill_rect(..)`.
 
 A backend implements those five and installs the implementation once:

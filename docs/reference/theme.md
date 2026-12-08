@@ -33,7 +33,7 @@ traits a backend implements to answer them, listed on
 ## How a façade reaches the host
 
 **Every call goes to whatever was installed.** `Theme::metric` asks the
-installed `Chrome`, `Renderer::fill_rect` the installed `Canvas`, `millis` the
+installed `Chrome`, `Renderer::fill_rect` the installed `Surface`, `millis` the
 installed `Clock`. The façades hold nothing and cache nothing, so a theme the
 user changes between frames is the theme the next frame measures with.
 
@@ -64,19 +64,18 @@ changes when either the theme or the panel does.
 sub-header, a scroll indicator and an option popup are drawn by the host's
 `Chrome`, not by the framework, so a [Rust](https://rust-lang.org/) screen and a native one are the same
 pixels and follow the user's theme. The framework says where each goes and what
-it shows; the widgets on the other reference pages call these functions for
-you, and a custom widget calls them directly.
+it shows; the widgets on the other reference pages ask for them.
 
-| Member | Answers or draws |
+**Drawing is the engine's.** The `draw_*` functions are public only with the
+`engine` feature, for a primitive written outside XPUI; this reference, built
+without it, lists what the theme answers. An application shows a list, a
+slider or a progress bar through the component that draws it.
+
+| Member | Answers |
 |---|---|
 | [`metric`](#thememetric-1) | one [`ThemeMetric`](#thememetric), in pixels |
 | [`content_area`](#themecontent_area) | the rect between the header and the hints |
-| [`draw_sub_header`](#themedraw_sub_header) | a section heading |
-| [`draw_progress_bar`](#themedraw_progress_bar) | a progress bar |
-| [`draw_slider`](#themedraw_slider) | a slider track and knob |
-| [`draw_scroll_indicator`](#themedraw_scroll_indicator) | a scroll indicator |
-| [`draw_list`](#themedraw_list) | a list of rows |
-| [`draw_option_popup`](#themedraw_option_popup) · [`option_popup_row_rect`](#themeoption_popup_row_rect) | an option popup, and where its rows are |
+| [`option_popup_row_rect`](#themeoption_popup_row_rect) | where an option popup's rows are |
 
 **Example — laying out from the theme, not from pixels**
 
@@ -100,7 +99,9 @@ assert!(content.width() < Renderer::screen_size().width);
 **Example — a heading widget drawn by the theme**
 
 ```rust
-use xpui::{Point, Rect, Size, Theme, ThemeMetric, View, testing};
+# #[cfg(feature = "engine")] {
+use xpui::{Point, Rect, Size, Theme, ThemeMetric, Element, testing};
+use xpui::testing::Node;
 
 /// A section heading, as tall as the theme's heading line.
 struct Heading {
@@ -108,7 +109,7 @@ struct Heading {
     size: Size,
 }
 
-impl<M> View<M> for Heading {
+impl<M> Node<M> for Heading {
     fn measure(&mut self, available: Size) {
         let height = Theme::metric(ThemeMetric::SubHeaderHeight);
         self.size = Size::new(available.width, height);
@@ -128,13 +129,14 @@ testing::reset();
 
 let content = Theme::content_area();
 let mut heading = Heading { label: "Wi-Fi", size: Size::ZERO };
-View::<()>::measure(&mut heading, content.size);
-View::<()>::render(&heading, content.origin);
+Node::<()>::measure(&mut heading, content.size);
+Node::<()>::render(&heading, content.origin);
 
 let drawn = testing::drawn_sub_headers();
 assert_eq!(drawn[0].0.origin, content.origin);
 assert_eq!(drawn[0].0.height(), testing::SUB_HEADER_HEIGHT);
 assert_eq!(drawn[0].1, "Wi-Fi");
+# }
 ```
 
 ### Reading the theme's geometry
@@ -181,149 +183,7 @@ assert_eq!(content.bottom(), Theme::metric(ThemeMetric::ContentBottom));
 assert_eq!(content.right(), Renderer::screen_size().width - side);
 ```
 
-### Drawing themed controls
-
-These draw into a rect the caller has already laid out. The widgets that wrap
-them, [`Section`](lists.md#section), [`ProgressBar`](indicators.md#progressbar),
-[`Slider`](controls.md#slider) and [`ScrollView`](layout.md#scrollview), are
-what a screen normally uses.
-
-#### `Theme::draw_sub_header`
-
-See [`Chrome::draw_sub_header`](canvas-and-chrome.md#hostchromedraw_sub_header).
-
-```text
-pub fn draw_sub_header(rect: Rect, label: &str, right_label: Option<&str>)
-```
-
-| Parameter | Meaning |
-|---|---|
-| `rect` | Where the heading goes. Give it `SubHeaderHeight`, not a list row's height: the theme draws the label top-aligned. |
-| `label` | The heading, at the leading edge. |
-| `right_label` | A value at the trailing edge, or `None`. |
-
-#### `Theme::draw_progress_bar`
-
-See [`Chrome::draw_progress_bar`](canvas-and-chrome.md#hostchromedraw_progress_bar).
-
-```text
-pub fn draw_progress_bar(rect: Rect, current: u32, total: u32)
-```
-
-**Example — a bar at the foot of the content area**
-
-```rust
-use xpui::{Rect, Theme, ThemeMetric, testing};
-
-testing::install();
-testing::reset();
-
-let content = Theme::content_area();
-let height = Theme::metric(ThemeMetric::ProgressBarHeight);
-let bar = Rect::new(content.x(), content.bottom() - height, content.width(), height);
-
-Theme::draw_progress_bar(bar, 3, 10);
-assert_eq!(testing::drawn_progress_bars(), vec![(bar, 3, 10)]);
-```
-
-#### `Theme::draw_slider`
-
-See [`Chrome::draw_slider`](canvas-and-chrome.md#hostchromedraw_slider).
-
-```text
-pub fn draw_slider(rect: Rect, value: i32, max: i32, state: ControlState)
-```
-
-| Parameter | Meaning |
-|---|---|
-| `rect` | The track's rect. The host draws the knob inside it, `SliderSideInset` in from each end. |
-| `value` | How far along, from `0` to `max`. |
-| `max` | The value at the right-hand end. |
-| `state` | What the keys will do to it next: see [`ControlState`](#controlstate). |
-
-#### `Theme::draw_scroll_indicator`
-
-See [`Chrome::draw_scroll_indicator`](canvas-and-chrome.md#hostchromedraw_scroll_indicator).
-
-```text
-pub fn draw_scroll_indicator(rect: Rect, content: i32, visible: i32, offset: i32)
-```
-
-| Parameter | Meaning |
-|---|---|
-| `rect` | The window the content scrolls in. |
-| `content` | The content's full height. |
-| `visible` | How much of it the window shows. |
-| `offset` | How far down the window sits. |
-
-The host draws nothing when `content` already fits in `visible`.
-
-### Drawing lists and popups
-
-#### `Theme::draw_list`
-
-The themed list — see [`Chrome::draw_list`](canvas-and-chrome.md#hostchromedraw_list).
-
-```text
-pub fn draw_list<'a>(
-    rect: Rect,
-    rows: usize,
-    selected: i32,
-    row: &dyn Fn(usize, RowField) -> Option<&'a str>,
-)
-```
-
-| Parameter | Meaning |
-|---|---|
-| `rect` | The space the rows fill. The host draws only rows that fit entirely. |
-| `rows` | How many rows there are. |
-| `selected` | The highlighted row, or `-1` for none. |
-| `row` | Called per visible row and field. `None` omits the field, which is how the host tells a one-line row from a two-line one. |
-
-[`List`](lists.md#list) calls this, and adds focus, taps and the height the
-rows need. `RowField` is in `xpui::host`.
-
-**Example — rows from a table**
-
-```rust
-use xpui::host::RowField;
-use xpui::{Theme, testing};
-
-testing::install();
-testing::reset();
-
-let rows = [("Wi-Fi", Some("Home")), ("Bluetooth", None)];
-Theme::draw_list(Theme::content_area(), rows.len(), 0, &|index, field| {
-    let (title, value) = rows.get(index)?;
-    match field {
-        RowField::Title => Some(*title),
-        RowField::Value => *value,
-        RowField::Subtitle => None,
-    }
-});
-
-assert_eq!(testing::drawn_lists(), vec![(2, 0)]);
-```
-
-#### `Theme::draw_option_popup`
-
-See [`Chrome::draw_option_popup`](canvas-and-chrome.md#hostchromedraw_option_popup).
-
-```text
-pub fn draw_option_popup<'a>(
-    title: &str,
-    options: &dyn Fn(usize) -> Option<&'a str>,
-    count: usize,
-    selected: i32,
-)
-```
-
-| Parameter | Meaning |
-|---|---|
-| `title` | The popup's heading. |
-| `options` | Called per row for its label. |
-| `count` | How many options there are. |
-| `selected` | The highlighted option. |
+### Finding a popup's rows
 
 #### `Theme::option_popup_row_rect`
 
@@ -338,8 +198,9 @@ pub fn option_popup_row_rect<'a>(
 ) -> Option<Rect>
 ```
 
-Pass the same `title`, `options` and `count` the popup was drawn with: the host
-lays the dialog out from them. `None` means the row is not on screen.
+Pass the same `title`, `options` and `count` the popup is drawn with: the host
+lays the dialog out from them, so the rect is the same whether or not it has
+been drawn yet. `None` means the row is not on screen.
 
 **Example — which option a tap landed on**
 
@@ -350,7 +211,6 @@ testing::install();
 
 let options = ["Off", "5 min", "15 min"];
 let label = |index: usize| options.get(index).copied();
-Theme::draw_option_popup("Sleep after", &label, options.len(), 0);
 
 // A tap somewhere inside the third row.
 let third = Theme::option_popup_row_rect("Sleep after", &label, options.len(), 2).unwrap();
@@ -413,7 +273,8 @@ crosses the C ABI, which is why the numbers are not in declaration order:
 **Example — the height a list of rows needs**
 
 ```rust
-use xpui::{List, ListRow, Size, Theme, ThemeMetric, View, testing};
+use xpui::{List, ListRow, Size, Theme, ThemeMetric, Element, testing};
+use xpui::testing::Node;
 
 testing::install();
 
@@ -455,7 +316,7 @@ pub enum ControlState
 ```
 
 **The framework decides the state and the host draws it.** The runtime passes
-one to [`Theme::draw_slider`](#themedraw_slider) on every paint, from what holds
+one to `Theme::draw_slider` on every paint, from what holds
 focus and whether a value is open; what each state looks like is the backend's
 choice. [The value mode](controls.md#the-value-mode) is what opens a control.
 
@@ -473,9 +334,10 @@ default is `Idle`.
 > inventing a second idiom, and draws `Editing` so that it is distinguishable
 > from `Focused` at a glance, or the mode is still invisible.
 
-**Example — a custom track drawn in each state**
+**Example — a primitive's own track drawn in each state** (`engine`)
 
 ```rust
+# #[cfg(feature = "engine")] {
 use xpui::{ControlState, Rect, Theme, ThemeMetric, testing};
 
 testing::install();
@@ -492,6 +354,7 @@ for state in [ControlState::Idle, ControlState::Focused, ControlState::Editing] 
 assert_eq!(testing::drawn_sliders().len(), 3);
 assert_eq!(ControlState::default(), ControlState::Idle);
 assert_eq!(ControlState::Editing as u8, 2);
+# }
 ```
 
-**See also:** [`Theme::draw_slider`](#themedraw_slider), [`Slider`](controls.md#slider), [`Stepper`](steppers.md#stepper)
+**See also:** [`Slider`](controls.md#slider), [`Stepper`](steppers.md#stepper)

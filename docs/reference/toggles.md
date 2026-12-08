@@ -53,7 +53,7 @@ To place the row in a list of your own instead, take it with
 **Example — a toggle standing alone**
 
 ```rust
-use xpui::{NavigationScreen, Screen, Toggle, View};
+use xpui::{NavigationScreen, Screen, Toggle, Element};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -67,7 +67,7 @@ struct Display {
 impl Screen for Display {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(
             Toggle::new("Frontlight", self.frontlight, "On", "Off").on_change(Msg::Frontlight),
         )
@@ -93,7 +93,8 @@ the screen now holds.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, Toggle, View, testing, vstack};
+use xpui::{Button, NavigationScreen, Screen, Toggle, Element, testing, vstack};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -109,7 +110,7 @@ struct Typesetting {
 impl Screen for Typesetting {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(vstack![16;
             Toggle::new("Hyphenation", self.hyphenation, "On", "Off").on_change(Msg::Hyphenation),
             Toggle::new("Justify", self.justify, "On", "Off").on_change(Msg::Justify),
@@ -148,7 +149,7 @@ assert!(runtime.screen().justify, "the other toggle was never touched");
 ![A Frontlight toggle standing alone, and below it a list of two rows, Hyphenation reading Off and Justify reading On, set closer together than the toggle is to them](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/controls_toggle_list.png)
 
 ```rust
-use xpui::{List, ListRow, NavigationScreen, Screen, Toggle, View, vstack};
+use xpui::{List, ListRow, NavigationScreen, Screen, Toggle, Element, vstack};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -166,7 +167,7 @@ struct Reading {
 impl Screen for Reading {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(vstack![24;
             // A view by itself: the next state is worked out for you.
             Toggle::new("Frontlight", self.frontlight, "On", "Off").on_change(Msg::Frontlight),
@@ -299,7 +300,7 @@ should be reachable by key, map a key to it in `Screen::on_key`. Without
 **Example — a frontlight button, also reachable by key**
 
 ```rust
-use xpui::{Button, IconRef, IconToggle, NavigationScreen, Screen, View};
+use xpui::{Button, IconRef, IconToggle, NavigationScreen, Screen, Element};
 
 /// What a backend publishes. The framework only ever sees the number.
 #[derive(Copy, Clone)]
@@ -325,7 +326,7 @@ struct Frontlight {
 impl Screen for Frontlight {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(IconToggle::new(Glyph::Sun, self.light).on_change(Msg::Light))
     }
 

@@ -41,6 +41,8 @@ repository, and what each is for:
 | [design.md](design.md) | the arguments behind choices the code states in one sentence |
 | [host.md](host.md) | the contract a backend implements |
 | [writing-a-backend.md](writing-a-backend.md) | implementing the five traits, and proving the result |
-| [writing-a-widget.md](writing-a-widget.md) | adding to the framework |
+| [writing-a-component.md](writing-a-component.md) | building a screen out of small components, each a `View` with a `body` |
+| [../skills/xpui-components/SKILL.md](../skills/xpui-components/SKILL.md) | the agent skill: the rules of `writing-a-component.md` as a checklist, for an agent writing UI on XPUI |
+| [writing-a-widget.md](writing-a-widget.md) | adding a primitive to the framework itself, with the `engine` feature |
 | [testing.md](testing.md) | the four layers, and driving a screen the way a person does |
 | [contributing.md](contributing.md) | building it, the gate, the five review steps, how a commit is written, and the traps |

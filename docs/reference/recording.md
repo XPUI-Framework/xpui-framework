@@ -81,7 +81,7 @@ process exits anyway.
 
 #### `testing::Recorder::inner`
 
-The host underneath, for anything this wrapper does not model — reading the framebuffer, say.
+The host underneath, for anything this wrapper does not model: the framebuffer, say.
 
 ```text
 pub fn inner(&self) -> &'static H
@@ -127,13 +127,14 @@ test can compare a whole frame.
 
 ```rust
 use xpui::testing::{self, DrawOp};
-use xpui::{App, NavigationScreen, Screen, Text, View, vstack};
+use xpui::{App, NavigationScreen, Screen, Text, Element, vstack};
+use xpui::testing::Node;
 
 struct Storage;
 
 impl Screen for Storage {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         NavigationScreen::new(vstack![0; Text::new("182 KB free")])
     }
     fn update(&mut self, _message: ()) {}
@@ -227,7 +228,8 @@ newline. Useful in a failure message, or to assert on a few lines without
 committing a golden.
 
 ```rust
-use xpui::{Point, Text, VStack, View, testing, vstack};
+use xpui::{Point, Text, VStack, Element, testing, vstack};
+use xpui::testing::Node;
 
 testing::install();
 testing::reset();
@@ -275,13 +277,14 @@ picture shows.
 `no_run`, because the first run writes a file:
 
 ```rust,no_run
-use xpui::{App, NavigationScreen, Screen, Text, View, testing, vstack};
+use xpui::{App, NavigationScreen, Screen, Text, Element, testing, vstack};
+use xpui::testing::Node;
 
 struct Settings;
 
 impl Screen for Settings {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         NavigationScreen::new(vstack![0; Text::new("Settings")])
     }
     fn update(&mut self, _message: ()) {}
@@ -319,13 +322,14 @@ a test can assert on the kind it cares about without matching `DrawOp` itself.
 **Example — asserting a screen's draw calls**
 
 ```rust
-use xpui::{App, List, ListRow, NavigationScreen, Screen, View, testing};
+use xpui::{App, List, ListRow, NavigationScreen, Screen, Element, testing};
+use xpui::testing::Node;
 
 struct Settings;
 
 impl Screen for Settings {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Wi-Fi").value("On"))
@@ -422,13 +426,16 @@ Only with the `inspect` feature. [`describe!`](renderer.md#describe) lists what
 each component reports.
 
 ```rust
-use xpui::{Point, Toggle, View, testing};
+# #[cfg(feature = "inspect")] {
+use xpui::{Point, Toggle, testing};
+use xpui::testing::Node;
 
 testing::install();
 testing::reset();
-let mut wifi: Toggle<()> = Toggle::new("Wi-Fi", true, "On", "Off");
+let mut wifi = testing::lower::<()>(Toggle::new("Wi-Fi", true, "On", "Off"));
 wifi.measure(testing::screen());
 wifi.render(Point::ORIGIN);
 let toggle = testing::reports().into_iter().find(|r| r.kind == "toggle").unwrap();
 assert_eq!((toggle.label.as_str(), toggle.prop("state")), ("Wi-Fi", Some("on")));
+# }
 ```

@@ -29,7 +29,7 @@ Before the list gets long, three things are not yours:
   Measurements come from the panel's size, and whoever wires your backend
   hands them over.
 
-## 1. `Canvas`, and the one thing everybody gets wrong
+## 1. `Surface`, and the one thing everybody gets wrong
 
 Twelve methods, and nothing paints without them. Sizes, rectangles, lines, a
 clip, an image, an icon — and text:
@@ -61,7 +61,7 @@ framework trusting it.
 
 ## 2. `TextMetrics`, which must agree with what you just drew
 
-Three methods, and the contract between them and `Canvas` is the whole point:
+Three methods, and the contract between them and `Surface` is the whole point:
 
 ```rust
 # use xpui::host::{FontId, FontRole, FontStyle};
@@ -93,10 +93,10 @@ fine — the framework only ever takes differences.
 
 ## 4. `InputSource`
 
-Twelve methods, and most of them answer from whatever your event loop last saw:
+Fourteen methods, and most of them answer from whatever your event loop last saw:
 which buttons were pressed, released, held; a tap; a swipe; the two gestures.
 
-One has no default **on purpose**:
+Three have no default **on purpose**:
 
 ```rust
 # struct MyInput;
@@ -113,6 +113,15 @@ fn has_left_right_keys(&self) -> bool {
 `false` is the safe direction, not the accurate one: a control told the keys are
 missing can still be entered and left, which costs a keystroke. Told they exist
 when they do not, it is unusable.
+
+The second is `has_keys`, whether the device has keys at all. Without them a
+screen starts with no focus and draws no ring until a key arrives (or, where
+a swipe moves the selection, a swipe); a touch-only device told it has keys
+shows a ring nothing can move.
+
+The third is `has_touchscreen`, whether the device has a touchscreen at all.
+Without one, what waits for a tap (a hint shown after a tap on nothing)
+shows at once; a buttons-only device told it has one waits forever.
 
 ## 5. Installing it
 
@@ -136,13 +145,14 @@ You do not need the panel to know the backend is right:
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{App, NavigationScreen, Text, View, testing, vstack};
+use xpui::{App, NavigationScreen, Text, Element, testing, vstack};
+use xpui::testing::Node;
 
 struct Sleep;
 
 impl Screen for Sleep {
     type Message = ();
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![14; Text::new("Sleep after")]).title("Sleep timer")
     }
     fn update(&mut self, _message: Self::Message) {}

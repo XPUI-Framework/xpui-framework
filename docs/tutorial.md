@@ -42,7 +42,7 @@ Two things: what it looks like, and how it changes. Nothing else.
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{NavigationScreen, Text, View, vstack};
+use xpui::{NavigationScreen, Text, Element, vstack};
 
 struct SleepTimer;
 
@@ -50,7 +50,7 @@ impl Screen for SleepTimer {
     /// Everything this screen can be told. Nothing yet.
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![14; Text::new("Sleep after")]).title("Sleep timer")
     }
 
@@ -138,7 +138,7 @@ them to `update` — the only place state changes.
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{NavigationScreen, Stepper, Text, View, vstack};
+use xpui::{NavigationScreen, Reading, Stepper, Text, Element, vstack};
 
 #[derive(Clone, Copy)]
 enum Message {
@@ -155,10 +155,10 @@ struct SleepTimer {
 impl Screen for SleepTimer {
     type Message = Message;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![14;
             Text::new("Sleep after"),
-            Stepper::ranged(self.minutes, 120)
+            Stepper::ranged(Reading { value: self.minutes, max: 120 })
                 .on_change(Message::SetMinutes)
                 .on_step(Message::StepMinutes),
         ])
@@ -202,13 +202,13 @@ behaviour needs no UI at all to test:
 
 ```rust
 # use xpui::screen::Screen;
-# use xpui::{NavigationScreen, Text, View, vstack};
+# use xpui::{NavigationScreen, Text, Element, vstack};
 # #[derive(Clone, Copy)]
 # enum Message { SetMinutes(i32), StepMinutes(i32) }
 # struct SleepTimer { minutes: i32 }
 # impl Screen for SleepTimer {
 #     type Message = Message;
-#     fn body(&self) -> impl View<Self::Message> {
+#     fn body(&self) -> impl Element<Self::Message> {
 #         NavigationScreen::new(vstack![14; Text::new("Sleep after")]).title("Sleep timer")
 #     }
 #     fn update(&mut self, message: Self::Message) {
@@ -232,13 +232,14 @@ so layout is checked on a laptop with no window and no hardware:
 
 ```rust
 use xpui::screen::{Driver, Runtime, Screen};
-use xpui::{NavigationScreen, Text, View, testing, vstack};
+use xpui::{NavigationScreen, Text, Element, testing, vstack};
+use xpui::testing::Node;
 
 struct Hello;
 
 impl Screen for Hello {
     type Message = ();
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![14; Text::new("Sleep after")]).title("Sleep timer")
     }
     fn update(&mut self, _message: Self::Message) {}
@@ -269,7 +270,7 @@ Your screen decides only whether the dialog is in `body()`.
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{List, ListRow, Modal, NavigationScreen, Scrim, View};
+use xpui::{List, ListRow, Modal, NavigationScreen, Scrim, Element};
 
 const PRESETS: [&str; 4] = ["5 minutes", "15 minutes", "30 minutes", "1 hour"];
 
@@ -288,7 +289,7 @@ struct SleepTimer {
 impl Screen for SleepTimer {
     type Message = Message;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(
             List::new().push(
                 ListRow::new("Presets")
@@ -343,7 +344,7 @@ Format when the value changes instead:
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{NavigationScreen, Text, View, vstack};
+use xpui::{NavigationScreen, Text, Element, vstack};
 
 #[derive(Clone, Copy)]
 enum Message {
@@ -360,7 +361,7 @@ struct SleepTimer {
 impl Screen for SleepTimer {
     type Message = Message;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         // `&self.label`, not `format!(..)`.
         NavigationScreen::new(vstack![14; Text::new(&self.label)]).title("Sleep timer")
     }
@@ -388,7 +389,7 @@ press, which looks like the button not working.
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{NavigationScreen, Toggle, View, vstack};
+use xpui::{NavigationScreen, Toggle, Element, vstack};
 
 #[derive(Clone, Copy)]
 enum Message {
@@ -402,7 +403,7 @@ struct SleepTimer {
 impl Screen for SleepTimer {
     type Message = Message;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![14;
             Toggle::new("Sleep when closed", self.sleep_on_close, "Yes", "No")
                 .on_change(Message::SetSleepOnClose),
@@ -437,14 +438,14 @@ called, and permission to leave.
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{NavigationScreen, Text, View, vstack};
+use xpui::{NavigationScreen, Text, Element, vstack};
 
 struct SleepTimer;
 
 impl Screen for SleepTimer {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(vstack![14; Text::new("Sleep after")]).title("Sleep timer")
     }
 

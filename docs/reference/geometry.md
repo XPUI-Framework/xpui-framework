@@ -382,7 +382,7 @@ assert!(a.intersects(Rect::new(50, 50, 0, 0)));     // empty, but inside
 assert!(!Rect::new(50, 50, 0, 0).contains(Point::new(50, 50)));
 ```
 
-**See also:** [`Point`](#point), [`Size`](#size), [`Insets`](#insets), [`Renderer::clip`](renderer.md#rendererclip)
+**See also:** [`Point`](#point), [`Size`](#size), [`Insets`](#insets)
 
 ## `Insets`
 

@@ -20,7 +20,7 @@ it is offered, so a column or a grid of them lines up.
 A progress bar with its figure after it: "62%" unless told otherwise.
 
 ```text
-pub struct ProgressView
+pub struct ProgressView<M>
 ```
 
 #### `ProgressView::new`
@@ -47,12 +47,15 @@ Labels it `label` rather than with the percentage.
 pub fn label(mut self, label: impl Into<String>) -> Self
 ```
 
+An empty label leaves the bar alone: across the whole width, and only as tall
+as the bar, with no line kept for a figure.
+
 ## `LabeledContent`
 
 A title on the left and its value on the right, on one line: a setting's state, a statistic, a file's size.
 
 ```text
-pub struct LabeledContent
+pub struct LabeledContent<M>
 ```
 
 #### `LabeledContent::new`
@@ -76,7 +79,7 @@ pub fn value_style(mut self, style: impl FnOnce(Text) -> Text) -> Self
 A box with a small caption, holding a group of views: a chart and what it counts, a book and its progress.
 
 ```text
-pub struct GroupBox<M>
+pub struct GroupBox<'a, M>
 ```
 
 #### `GroupBox::new`
@@ -84,7 +87,7 @@ pub struct GroupBox<M>
 A box captioned `caption`, holding `content`.
 
 ```text
-pub fn new(caption: impl Into<String>, content: impl View<M> + 'static) -> Self
+pub fn new(caption: impl Into<String>, content: impl Element<M> + 'a) -> Self where M: 'static,
 ```
 
 
@@ -93,7 +96,7 @@ pub fn new(caption: impl Into<String>, content: impl View<M> + 'static) -> Self
 `view` at the right of the caption.
 
 ```text
-pub fn accessory(mut self, view: impl View<M> + 'static) -> Self
+pub fn accessory(self, view: impl Element<M> + 'a) -> Self where M: 'static,
 ```
 
 ## `StatTile`
@@ -101,7 +104,7 @@ pub fn accessory(mut self, view: impl View<M> + 'static) -> Self
 A statistic in a box: a small caption saying what it counts, and the figure under it in the display font.
 
 ```text
-pub struct StatTile
+pub struct StatTile<M>
 ```
 
 #### `StatTile::new`
@@ -117,7 +120,7 @@ pub fn new(caption: impl Into<String>, value: impl Into<String>) -> Self
 A number in seven-segment digits: a die's total, a puzzle's cell, a clock. Each digit is twice as tall as it is wide, a quarter of a digit apart.
 
 ```text
-pub struct SegmentDigits
+pub struct SegmentDigits<M>
 ```
 
 #### `SegmentDigits::new`
@@ -136,12 +139,28 @@ Each digit `width` pixels wide and twice that tall, whatever it is offered.
 pub fn digit_width(mut self, width: i32) -> Self
 ```
 
+#### `SegmentDigits::min_digits`
+
+Sized as if it had at least `count` digits, so the number keeps its size as it changes: a die's roll from 7 to 100, a score past 9. It is as wide as its own digits still. A [`digit_width`](#segmentdigitsdigit_width) fixes the size, and this then changes nothing.
+
+```text
+pub fn min_digits(mut self, count: u8) -> Self
+```
+
 #### `SegmentDigits::stroke`
 
-Strokes `stroke` pixels thick, rather than a fifth of the digit's width (at least 3).
+Strokes `stroke` pixels thick, rather than a fifth of the digit's width (at least 3, but at most a third, so a small digit's openings stay open).
 
 ```text
 pub fn stroke(mut self, stroke: i32) -> Self
+```
+
+#### `SegmentDigits::stroke_fraction`
+
+Strokes `part` / `whole` of the digit's width thick, so the weight keeps to the size: a heavy clue at a third, a light entry at a seventh, on every panel. At least 2 pixels, but at most a third of the width, so the openings stay open; `whole` of zero or less leaves the default.
+
+```text
+pub fn stroke_fraction(mut self, part: i32, whole: i32) -> Self
 ```
 
 #### `SegmentDigits::foreground`

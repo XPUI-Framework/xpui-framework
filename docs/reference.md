@@ -33,14 +33,14 @@ page says an item is, rustdoc says too.
 | Input | [input](reference/input.md) | `Button`, `SwipeDir`, `Input`: how input reaches a screen |
 | | [key rows](reference/key-rows.md) | `KeyRow`, `RowKey`: what the keys along the bottom edge mean |
 | | [interactions](reference/interactions.md) | `InputMask`, `Interaction`, `Interactions`: how a view declares where it can be touched |
-| | [triggers](reference/triggers.md) | `Trigger`, `value_at`: what an interaction produces when it fires |
+| | [triggers](reference/triggers.md) | `Trigger`, `Reading`, `value_at`: what an interaction produces when it fires |
 | Host | [theme](reference/theme.md) | `Theme`, `ThemeMetric`, `ControlState`: the theme's geometry and furniture |
 | | [drawing and repainting](reference/renderer.md) | `Renderer`, `ScreenChrome`, `millis`, `request_update`: the framebuffer, the header and hints, the clock and a repaint |
 | | [geometry](reference/geometry.md) | `Point`, `Size`, `Rect`, `Insets` |
 | | [the backend contract](reference/backend-contract.md) | `Host`, `InputSource`, `Clock`, and installing a host and a navigator |
-| | [canvas and chrome](reference/canvas-and-chrome.md) | `Canvas`, `TextMetrics`, `Chrome`, `RowField`: what a backend draws with |
+| | [canvas and chrome](reference/canvas-and-chrome.md) | `Surface`, `TextMetrics`, `Chrome`, `RowField`: what a backend draws with |
 | Testing | [testing](reference/testing.md) | `install`, `install_forced`, `TestHost`, `reset`, the counters and the metrics: the fake host |
-| | [driving a screen](reference/driving.md) | `Ui`, `Drive`, `press`, `hold`, `release`, `next_frame`, `set_swipe`, `set_millis`, `set_has_left_right_keys`, `set_swipe_moves_selection`: driving a screen in a test |
+| | [driving a screen](reference/driving.md) | `Ui`, `Drive`, `press`, `hold`, `release`, `next_frame`, `set_swipe`, `set_millis`, `set_has_left_right_keys`, `set_has_keys`, `set_has_touchscreen`, `set_swipe_moves_selection`: driving a screen in a test |
 | | [recording](reference/recording.md) | `Recorder`, `DrawOp` and snapshots: asserting what was drawn |
 
 Every `rust` block on those pages is compiled and run by

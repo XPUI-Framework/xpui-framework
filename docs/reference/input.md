@@ -41,7 +41,7 @@ anything.
 **Example — a screen that only names messages**
 
 ```rust
-use xpui::{IconRef, IconToggle, Screen, Stepper, View, vstack};
+use xpui::{IconRef, IconToggle, Screen, Stepper, Element, vstack};
 # #[derive(Copy, Clone)]
 # enum Glyph { Sun = 0 }
 # impl From<Glyph> for IconRef {
@@ -63,7 +63,7 @@ struct Panel {
 impl Screen for Panel {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         vstack![12;
             IconToggle::new(Glyph::Sun, self.on).on_change(Msg::Light),
             Stepper::new(self.brightness)
@@ -182,7 +182,8 @@ dialog or finishing the screen. It does not repeat.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, Text, View, testing};
+use xpui::{Button, NavigationScreen, Screen, Text, Element, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -196,7 +197,7 @@ struct Book {
 impl Screen for Book {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(Text::new("Chapter"))
     }
 
@@ -234,7 +235,8 @@ to `ScreenDown = 14`, so a backend can pass it across a C boundary.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, SwipeDir, Text, View, testing};
+use xpui::{Button, NavigationScreen, Screen, SwipeDir, Text, Element, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -248,7 +250,7 @@ struct Reader {
 impl Screen for Reader {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(Text::new("Chapter one"))
     }
 
@@ -330,7 +332,8 @@ vertical, and does nothing when it is horizontal:
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, List, ListRow, NavigationScreen, Screen, SwipeDir, View, testing};
+use xpui::{Button, List, ListRow, NavigationScreen, Screen, SwipeDir, Element, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -344,7 +347,7 @@ struct Library {
 impl Screen for Library {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Books").on_tap(Msg::Open(0)))
@@ -414,9 +417,12 @@ fact about the device.
 | [`was_back_gesture()`](#inputwas_back_gesture) / [`was_home_gesture()`](#inputwas_home_gesture) | the system gestures |
 | [`swipe_moves_selection()`](#inputswipe_moves_selection) | which way a vertical swipe walks focus |
 | [`has_left_right_keys()`](#inputhas_left_right_keys) | whether the device has a pair to nudge a value with |
+| [`has_keys()`](#inputhas_keys) | whether the device has keys at all |
+| [`has_touchscreen()`](#inputhas_touchscreen) | whether the device has a touchscreen at all |
 
-Every query but the last describes this frame. `has_left_right_keys` describes
-the device, and answers the same thing every time it is asked.
+Every query but the last three describes this frame. `has_left_right_keys`,
+`has_keys` and `has_touchscreen` describe the device, and answer the same
+thing every time they are asked.
 
 > [!WARNING]
 > With no host installed, every query panics. A build with the `testing`
@@ -445,14 +451,14 @@ assert!(!Input::is_pressed(Button::Down));
 **Example — a screen that asks what the device has**
 
 ```rust
-use xpui::{Input, NavigationScreen, Screen, Text, View, testing};
+use xpui::{Input, NavigationScreen, Screen, Text, Element, testing};
 
 struct Help;
 
 impl Screen for Help {
     type Message = ();
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         let how = if Input::has_left_right_keys() {
             "Left and Right change a value"
         } else {
@@ -612,6 +618,29 @@ pub fn has_left_right_keys() -> bool
 Whether the device has a Left/Right pair to nudge a value with. With the pair,
 Left and Right move a value where it stands. Without one, Confirm opens a
 value and Up and Down move it: see [the value mode](controls.md#the-value-mode).
+
+#### `Input::has_keys`
+
+See `InputSource::has_keys`.
+
+```text
+pub fn has_keys() -> bool
+```
+
+Whether the device has keys at all. Without them a screen starts with no
+focus and draws no focus ring; a key that arrives after all brings the focus
+in, on the first control, and presses nothing.
+
+#### `Input::has_touchscreen`
+
+See `InputSource::has_touchscreen`.
+
+```text
+pub fn has_touchscreen() -> bool
+```
+
+Whether the device has a touchscreen at all, whether or not a finger is on
+it now. A hint shown only after a tap on nothing shows at once without one.
 
 **See also:** [`Button`](#button), [`SwipeDir`](#swipedir),
 [`InputSource`](backend-contract.md#hostinputsource)

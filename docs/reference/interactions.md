@@ -52,7 +52,7 @@ What each asks of the runtime:
 | `TAP` | A completed tap. Held frames never arrive. |
 | `DRAG` | Every frame while a finger is down: a slider's track wants this. |
 | `FOCUS` | Joins the Up/Down focus order, and Confirm fires it. |
-| `LONG_PRESS` | A finger held for 500 ms: fires once, and its release fires nothing. `Modifiers::on_long_press` declares it. |
+| `LONG_PRESS` | A finger held for 500 ms: fires once, and its release fires nothing. `Modifiers::on_long_press` declares it. The runtime times a held finger only on a tree that declares it. |
 | `ADJUST` | Left and Right nudge it while it holds focus, Confirm declines to fire it, and on a device with no Left/Right pair Confirm opens it for editing instead. |
 | `SWIPE_UP`, `SWIPE_DOWN` | A swipe that way, wherever it lands: a swipe carries no position, so the first region declared with it takes it, after the screen's `on_swipe` declines. Unclaimed, a swipe moves focus. `PagedView` declares them. |
 | `DEFAULT` | `TAP` plus `FOCUS`. |
@@ -134,13 +134,27 @@ runtime.
 
 | Field | Meaning |
 |---|---|
-| `Interaction::rect` | The region, in screen pixels. |
+| `Interaction::rect` | The region, in screen pixels: what the control drew. |
 | `Interaction::mask` | Which kinds of input it accepts. |
 | `Interaction::trigger` | What it produces when it fires. |
 
 When two regions under a touch accept it, the one declared **last** wins, so a
 container that declares its own region before its children resolves to the
-innermost control.
+innermost control. A touch inside what a control drew is always that
+control's; a finger's [reach](#interactionreach) beyond it catches only a
+touch that lands inside no region.
+
+#### `Interaction::reach`
+
+Where a touch reaches this control.
+
+```text
+pub fn reach(&self) -> Rect
+```
+
+`rect`, or for a control that asked for a finger's reach, as a
+[`Tappable`](modifiers.md#tappable) does, the theme's minimum touch target
+centred on it.
 
 **See also:** [`Interactions`](#interactions), [`InputMask`](#inputmask),
 [`Trigger`](triggers.md#trigger)
@@ -169,7 +183,9 @@ calls `declare`, and a value widget reads
 **Example — a widget that declares one region**
 
 ```rust
-use xpui::{InputMask, Interactions, Point, Rect, Size, Trigger, View};
+# #[cfg(feature = "engine")] {
+use xpui::{InputMask, Interactions, Point, Rect, Size, Trigger, Element};
+use xpui::testing::Node;
 
 struct Chip<M> {
     size: Size,
@@ -177,7 +193,7 @@ struct Chip<M> {
     focused: bool,
 }
 
-impl<M: Clone> View<M> for Chip<M> {
+impl<M: Clone> Node<M> for Chip<M> {
     fn measure(&mut self, available: Size) {
         self.size = Size::new(available.width, 40);
     }
@@ -208,6 +224,7 @@ let item = &out.items()[0];
 assert_eq!(item.rect, Rect::new(16, 100, 200, 40));
 assert!(item.mask.contains(InputMask::TAP));
 assert_eq!(item.trigger.resolve(item.rect, 20), Some("open"));
+# }
 ```
 
 **Example — one focus stop, a smaller touch target**
@@ -216,7 +233,7 @@ The pattern `Slider` uses: the whole control is the focus stop, so scrolling
 to it brings its label along, and only the track takes a finger.
 
 ```rust
-use xpui::{InputMask, Interactions, Rect, Trigger};
+use xpui::{InputMask, Interactions, Rect, Reading, Trigger};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -230,12 +247,12 @@ let mut out = Interactions::new(0);
 let focused = out.declare(
     whole,
     InputMask::FOCUS | InputMask::ADJUST,
-    Trigger::Value { make: Msg::Warmth, max: 100, value: 25 },
+    Trigger::value(Msg::Warmth, Reading { value: 25, max: 100 }),
 );
 out.declare(
     track,
     InputMask::TAP | InputMask::DRAG,
-    Trigger::Value { make: Msg::Warmth, max: 100, value: 25 },
+    Trigger::value(Msg::Warmth, Reading { value: 25, max: 100 }),
 );
 
 assert!(focused);
@@ -298,7 +315,9 @@ pub fn declare(&mut self, rect: Rect, mask: InputMask, trigger: Trigger<M>) -> b
 | `trigger` | What it sends. |
 
 Returns `false` for a region without `FOCUS`, and for every region declared
-during a capturing pass before `capture`.
+during a capturing pass before `capture`. A mask with `LONG_PRESS` also has
+the runtime time a held finger on this tree; a tree that declares none
+carries none of that timing.
 
 #### `Interactions::capture`
 
@@ -576,6 +595,37 @@ is `Some`. `None` there means Back does nothing and a tap outside goes to
 
 **See also:** [`Interaction`](#interaction), [`View::interactions`](views.md#viewinteractions),
 [writing a widget](../writing-a-widget.md#responding-to-touch)
+
+### A tap on nothing
+
+#### `Interactions::stray_tap`
+
+Whether the last input was a tap that landed on nothing, and nothing has happened since: no other tap, key or swipe that did something.
+
+```text
+pub fn stray_tap(&self) -> bool
+```
+
+The runtime notes such a tap only for a screen whose tree asked, with
+[`watch_stray_taps`](#interactionswatch_stray_taps), only after the
+screen's [`on_background_tap`](screens.md#screenon_background_tap) declined
+it, and not while a dialog holds the input. It repaints then, and again
+when the next input clears it. A
+[`NavigationScreen`](navigation.md#navigationscreen) shows its hint this way
+with [`HintMode::AfterStrayTap`](navigation.md#hintmode).
+
+#### `Interactions::watch_stray_taps`
+
+Asks the runtime to note a tap that lands on nothing, and repaint, so this view can answer it through [`stray_tap`](Interactions::stray_tap).
+
+```text
+pub fn watch_stray_taps(&mut self)
+```
+
+Asked anew on every walk: a screen whose tree does not ask, one this screen
+pushed included, is never repainted for such a tap. Until a view asks, it
+costs the app nothing, not even the code that notes it. A view asks in
+`interactions`, reads `stray_tap` there, and keeps the answer for `render`.
 
 ### Reading focus from a wrapper
 

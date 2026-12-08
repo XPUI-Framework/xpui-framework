@@ -16,6 +16,7 @@ from `update`, and whoever owns the stack acts once the frame is over.
 | [`OverlayPanel`](#overlaypanel) | The root view for a panel that drops over whatever is already on screen. |
 | [`Hint`](#hint) | One button-hint slot. |
 | [`HintWord`](#hintword) | Which of a host's own words a hint slot is asking for. |
+| [`HintMode`](#hintmode) | When a `NavigationScreen`'s hint, the line under its content, shows. |
 | [`Navigator`](#navigator) | The navigation a screen sits inside. |
 
 ## A walkthrough: opening a second screen
@@ -29,7 +30,8 @@ step at a time.
 ![The Wi-Fi screen: three networks, Home reading Connected, Office reading Saved with the focus marker on it, and Library reading Not saved](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/navigation_walkthrough_list.png)
 
 ```rust
-use xpui::{App, Button, List, ListRow, NavigationScreen, Screen, View, present, testing};
+use xpui::{App, Button, List, ListRow, NavigationScreen, Screen, Element, present, testing};
+use xpui::testing::Node;
 
 /// Each network's name, and what the list says about it.
 const NETWORKS: [(&str, &str); 3] = [("Home", "Connected"), ("Office", "Saved"), ("Library", "Not saved")];
@@ -39,7 +41,7 @@ struct Networks;
 impl Screen for Networks {
     type Message = usize; // the index of the row selected
 
-    fn body(&self) -> impl View<usize> {
+    fn body(&self) -> impl Element<usize> {
         NavigationScreen::new(List::new().extend(NETWORKS.iter().enumerate().map(
             |(index, (name, status))| ListRow::new(*name).value(*status).on_tap(index),
         )))
@@ -61,7 +63,7 @@ struct Network {
 impl Screen for Network {
     type Message = ();
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         let (_, status) = NETWORKS[self.index];
         NavigationScreen::new(
             List::new()
@@ -157,13 +159,13 @@ asking is still running.
 **Example — opening a detail screen**
 
 ```rust
-use xpui::{NavigationScreen, Screen, Text, View, finish_screen, present, vstack};
+use xpui::{NavigationScreen, Screen, Text, Element, finish_screen, present, vstack};
 
 struct Details;
 
 impl Screen for Details {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         NavigationScreen::new(vstack![0; Text::new("Details")])
     }
     fn update(&mut self, _message: ()) {}
@@ -180,7 +182,7 @@ struct Summary;
 impl Screen for Summary {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(vstack![0; Text::new("Summary")])
     }
 
@@ -220,7 +222,7 @@ With no navigator installed it does nothing, and a debug build says so.
 The root view for a screen pushed onto the activity stack.
 
 ```text
-pub struct NavigationScreen<M>
+pub struct NavigationScreen<'a, M>
 ```
 
 The backend draws the title band and the button hints, and lays the content out
@@ -265,7 +267,7 @@ let screen: NavigationScreen<()> = NavigationScreen::new(vstack![20;
 A page holding `content` between the header and the button hints.
 
 ```text
-pub fn new(content: impl View<M> + 'static) -> Self
+pub fn new(content: impl Element<M> + 'a) -> Self
 ```
 
 ### Header and hints
@@ -371,28 +373,160 @@ Draws the rule under the bar, or not. On by default, on every screen: on a 1-bit
 pub fn bar_rule(self, shown: bool) -> Self
 ```
 
+#### `NavigationScreen::bar_title`
+
+Shows the title in the bar, or not. On by default. Off, the bar keeps the rest (the way back, the rule, the toolbar) and the detail, or the page, stands where the title would: a launcher's bar, say, that shows only the time.
+
+```text
+pub fn bar_title(self, shown: bool) -> Self
+```
+
+The screen keeps its [`title`](screens.md#screentitle) for a host that lists
+screens, and a [`title`](#navigationscreentitle) given before or after this;
+only the bar leaves it out. With no title the detail starts where the title
+would and has its room, gap included; on a pushed screen the way back is the
+arrow alone. The bar reports `title=hidden` and an empty label, so a walk
+checks it with `check bar is title=hidden`.
+
+```rust
+# use xpui::{NavigationScreen, Text};
+# xpui::testing::install();
+# let _: NavigationScreen<()> =
+NavigationScreen::new(Text::new("Shelf"))
+    .detail("4:00 PM  72%")
+    .bar_title(false)
+# ;
+```
+
 #### `NavigationScreen::toolbar`
 
 Puts `buttons` on the right of the bar, in order: at most three, `?` last. Any past the third are dropped.
 
 ```text
-pub fn toolbar(self, buttons: impl IntoIterator<Item = PushButton<M>>) -> Self where M: Clone,
+pub fn toolbar(self, buttons: impl IntoIterator<Item = PushButton<'a, M>>) -> Self where M: Clone,
 ```
 
 #### `NavigationScreen::footer`
 
-`view` as the one line under the content, centred.
+`view` as the one line under the content, centred, always shown: it takes the place of any [`hint`](Self::hint).
 
 ```text
-pub fn footer(self, view: impl View<M> + 'static) -> Self
+pub fn footer(self, view: impl Element<M> + 'a) -> Self
+```
+
+#### `NavigationScreen::content_size`
+
+The size the content of a screen with the bar and its rule is given, as the screen will measure it: for content laid out before the screen is built, such as how many rows a page holds.
+
+```text
+pub fn content_size() -> Size
+```
+
+```rust
+use xpui::{NavigationScreen, Size};
+
+# xpui::testing::install();
+// Rows 120 px tall, as many as fit, with no footer.
+let room: Size = NavigationScreen::<()>::content_size();
+let rows = (room.height / 120).max(1);
+# assert!(rows >= 1);
+```
+
+#### `NavigationScreen::content_size_over`
+
+[`content_size`](#navigationscreencontent_size) over `footer`, measured as the screen will measure it.
+
+```text
+pub fn content_size_over(footer: impl Element<M>) -> Size
+```
+
+```rust
+use xpui::{Modifiers, NavigationScreen, Size, Text};
+
+# xpui::testing::install();
+let tabs = Text::new("Books   Stats").frame(0, 75);
+let room: Size = NavigationScreen::<()>::content_size_over(tabs);
+assert!(room.height < NavigationScreen::<()>::content_size().height);
 ```
 
 #### `NavigationScreen::hint`
 
-The most useful next thing to do, as the footer: centred small text.
+The most useful next thing to do, as the line under the content: centred text, small unless [`hint_font`](Self::hint_font) says otherwise, shown as [`hint_mode`](Self::hint_mode) says.
 
 ```text
 pub fn hint(self, text: impl Into<String>) -> Self
+```
+
+The hint, its font and its mode can be given in any order, and again: the
+last of each counts, so a `body` can switch them with the screen's state.
+
+#### `NavigationScreen::hint_font`
+
+The hint in `font`, for a screen where the small face gets lost: [`Font::ui`] or [`Font::title`].
+
+```text
+pub fn hint_font(self, font: Font) -> Self
+```
+
+The content gives the bigger line its room.
+
+#### `NavigationScreen::hint_mode`
+
+When the hint shows: always unless this says otherwise. A [`footer`](Self::footer) always shows.
+
+```text
+pub fn hint_mode(self, mode: HintMode) -> Self
+```
+
+Each screen says its own: nothing app-wide decides it. With
+[`HintMode::AfterStrayTap`](#hintmode) the line is kept free and the hint
+appears after a tap that lands on nothing, until the next tap, key or swipe
+that does something; on a device without a touchscreen it shows always.
+With `HintMode::Hidden` no line is kept at all. A hint waiting for a stray
+tap reports kind `hint` with `mode=after-stray-tap` and `shown=yes|no`; a
+hint that always shows is a text like any other, as before.
+
+A tap on nothing and [`Screen::on_background_tap`](screens.md#screenon_background_tap)
+are not two ways to one thing. `on_background_tap` is for a screen that
+does something with such a tap: closes a panel, moves a cursor. The hint
+after a stray tap is for one that does nothing with it and only answers a
+reader who seems lost; it is shown only when `on_background_tap` declines.
+
+```rust
+# use xpui::{Font, HintMode, NavigationScreen, Text};
+# xpui::testing::install();
+# let _: NavigationScreen<()> =
+NavigationScreen::new(Text::new("Recents"))
+    .hint("Tap a book to open it.")
+    .hint_font(Font::ui())
+    .hint_mode(HintMode::AfterStrayTap)
+# ;
+```
+
+#### `NavigationScreen::keep_button_room`
+
+Keeps the line under the content at least a button tall, the hint at its bottom, so a hint that gives way to a button's [`footer`](Self::footer) as the state changes moves nothing.
+
+```text
+pub fn keep_button_room(mut self) -> Self
+```
+
+A game whose hint becomes a Next Level button once solved calls it in
+every state: the content is measured into the same room, so a board as
+large as the height allows keeps its size and place when the button
+comes. The hint is drawn where it would be without it.
+
+```rust
+# use xpui::{NavigationScreen, PushButton, Text};
+# xpui::testing::install();
+# let solved = false;
+let screen: NavigationScreen<u8> = NavigationScreen::new(Text::new("Board"));
+let _ = if solved {
+    screen.footer(PushButton::new("Next Level", 1))
+} else {
+    screen.hint("Turn every square white.")
+}
+.keep_button_room();
 ```
 
 ### Covers
@@ -402,7 +536,7 @@ pub fn hint(self, text: impl Into<String>) -> Self
 `view` over the whole screen, bar, content and hints alike: a dialog, typically.
 
 ```text
-pub fn cover(mut self, view: impl View<M> + 'static) -> Self
+pub fn cover(self, view: impl Element<M> + 'a) -> Self
 ```
 
 The cover is measured against the whole panel rather than the content band,
@@ -423,7 +557,7 @@ captures input discard every touch target the content declared.
 [`cover`](#navigationscreencover), only when `when` holds.
 
 ```text
-pub fn cover_if(self, when: bool, view: impl View<M> + 'static) -> Self
+pub fn cover_if(self, when: bool, view: impl Element<M> + 'a) -> Self
 ```
 
 Saves a screen an `if` in `body`, where both branches would otherwise have to
@@ -436,7 +570,7 @@ name the same type.
 The root view for a panel that drops over whatever is already on screen.
 
 ```text
-pub struct OverlayPanel<M>
+pub struct OverlayPanel<'a, M>
 ```
 
 ![A panel titled Frontlight, holding a Brightness slider at 40%, dropped over a settings list whose visible rows and hints are dimmed](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/navigation_overlay_panel.png)
@@ -444,7 +578,11 @@ pub struct OverlayPanel<M>
 Unlike [`NavigationScreen`](#navigationscreen), a panel leaves the panel
 contents below it intact: the screen it opened over stays visible, and a tap
 down there can close it. It sizes itself to its content, paints only its own
-band, and rules its bottom edge.
+band, and rules its bottom edge. Its width is what it is offered, and its band
+is never taller than that: content that does not fit runs off the bottom,
+nothing scrolls it back, and a control down there still takes the key focus
+with nothing of it showing, so keep a panel to what fits. The strip below
+dismisses exactly where it shows; with no strip left, nothing does.
 
 > [!IMPORTANT]
 > The screen that uses one must return `true` from `Screen::is_overlay`, so the
@@ -460,7 +598,7 @@ band, and rules its bottom edge.
 **Example — a frontlight drop-down**
 
 ```rust
-use xpui::{OverlayPanel, Screen, Scrim, Slider, View, finish_screen};
+use xpui::{OverlayPanel, Reading, Screen, Scrim, Slider, Element, finish_screen};
 
 #[derive(Clone, Copy)]
 enum Msg { Brightness(i32), Dismiss }
@@ -472,9 +610,9 @@ struct Frontlight {
 impl Screen for Frontlight {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         OverlayPanel::new(
-            Slider::new(self.brightness, 100)
+            Slider::new(Reading { value: self.brightness, max: 100 })
                 .on_change(Msg::Brightness)
                 .title("Brightness")
                 .readout("%"),
@@ -508,7 +646,7 @@ impl Screen for Frontlight {
 A panel holding `content`, dropping down over the screen beneath.
 
 ```text
-pub fn new(content: impl View<M> + 'static) -> Self
+pub fn new(content: impl Element<M> + 'a) -> Self
 ```
 
 ### Dismissing and dimming
@@ -637,6 +775,29 @@ chosen by what the framework is *doing*, which no key implies. The type is
 | `HintWord::Cancel` | "Leave it as you found it" — over Back while a value is open, where Back would otherwise leave the screen. |
 
 `Standard` is 0, `Edit` 1, `Done` 2 and `Cancel` 3.
+
+## `HintMode`
+
+When a [`NavigationScreen`]'s [`hint`](NavigationScreen::hint), the line under its content, shows.
+
+```text
+pub enum HintMode
+```
+
+Set per screen with [`hint_mode`](#navigationscreenhint_mode), before or
+after the hint: a root screen can go without a standing hint and still
+answer a reader who taps and hits nothing. The runtime notices such a tap
+through
+[`Interactions::watch_stray_taps`](interactions.md#interactionswatch_stray_taps),
+which any view can ask for, for its own screen only, only after the
+screen's [`on_background_tap`](screens.md#screenon_background_tap) declined
+it, and not while a dialog holds the input.
+
+| Variant | |
+|---|---|
+| `HintMode::Always` | Always. The default. |
+| `HintMode::AfterStrayTap` | Only after a tap that lands on nothing, until the next tap, key or swipe that does something. Its line is kept free meanwhile, so nothing moves when it comes and goes. On a device without a touchscreen, always. |
+| `HintMode::Hidden` | Never, and no line is kept for it. |
 
 ## `Navigator`
 

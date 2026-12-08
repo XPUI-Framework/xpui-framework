@@ -32,7 +32,10 @@ page at work. Installing the fake host, and the numbers it answers with, is
 | [`testing::set_swipe`](#testingset_swipe) | Reports one swipe to the next frame the runtime reads input, so navigation can be tested without a finger. |
 | [`testing::set_millis`](#testingset_millis) | Moves the fake clock, so repeat timing is deterministic. |
 | [`testing::set_can_go_back`](#testingset_can_go_back) | Makes the fake navigator report a screen to go back to, or none, until the next `reset`. |
+| [`testing::set_metric`](#testingset_metric) | Makes the fake theme answer `value` for `metric` until the next `reset`. |
 | [`testing::set_has_left_right_keys`](#testingset_has_left_right_keys) | Says whether the device the fake stands for has a Left/Right pair, so a control that branches on it can be tested both ways. |
+| [`testing::set_has_keys`](#testingset_has_keys) | Says whether the device the fake stands for has keys at all, so a screen can be tested on a touch-only device. |
+| [`testing::set_has_touchscreen`](#testingset_has_touchscreen) | Says whether the device the fake stands for has a touchscreen, so a screen can be tested on a buttons-only device. |
 | [`testing::set_home_gesture`](#testingset_home_gesture) | Says whether the input reports a home gesture, frame after frame, until set back. |
 | [`testing::set_swipe_moves_selection`](#testingset_swipe_moves_selection) | Chooses which way a swipe moves focus, so both readings can be tested. |
 
@@ -75,13 +78,13 @@ backend in.
 ```rust
 use xpui::host::Host;
 use xpui::testing::{Drive, Ui};
-use xpui::{Button, NavigationScreen, Screen, Text, View, vstack};
+use xpui::{Button, NavigationScreen, Screen, Text, Element, vstack};
 
 struct Menu;
 
 impl Screen for Menu {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         NavigationScreen::new(vstack![0; Text::new("Lists")])
     }
     fn update(&mut self, _message: ()) {}
@@ -360,13 +363,14 @@ replaces it.
 **Example — moving the focus down a list**
 
 ```rust
-use xpui::{App, Button, List, ListRow, NavigationScreen, Screen, View, testing};
+use xpui::{App, Button, List, ListRow, NavigationScreen, Screen, Element, testing};
+use xpui::testing::Node;
 
 struct Networks;
 
 impl Screen for Networks {
     type Message = usize;
-    fn body(&self) -> impl View<usize> {
+    fn body(&self) -> impl Element<usize> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Home").on_tap(0))
@@ -471,6 +475,26 @@ pub fn set_has_left_right_keys(present: bool)
 
 `false` until set, and reset to `false` by [`reset`](testing.md#testingreset).
 
+## `testing::set_has_keys`
+
+Says whether the device the fake stands for has keys at all, so a screen can be tested on a touch-only device.
+
+```text
+pub fn set_has_keys(present: bool)
+```
+
+`true` until set, and reset to `true` by [`reset`](testing.md#testingreset).
+
+## `testing::set_has_touchscreen`
+
+Says whether the device the fake stands for has a touchscreen, so a screen can be tested on a buttons-only device.
+
+```text
+pub fn set_has_touchscreen(present: bool)
+```
+
+`true` until set, and reset to `true` by [`reset`](testing.md#testingreset).
+
 ## `testing::set_home_gesture`
 
 Says whether the input reports a home gesture, frame after frame, until
@@ -507,3 +531,14 @@ Makes the fake navigator report a screen to go back to, or none, until the next 
 ```text
 pub fn set_can_go_back(value: bool)
 ```
+
+## `testing::set_metric`
+
+Makes the fake theme answer `value` for `metric` until the next [`reset`](testing.md#testingreset).
+
+```text
+pub fn set_metric(metric: ThemeMetric, value: i32)
+```
+
+For a layout that must hold whatever the theme says. One metric at a
+time: a second call replaces the first.

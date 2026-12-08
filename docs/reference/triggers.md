@@ -14,6 +14,8 @@ belongs to. [Controls](controls.md) is how a slider uses these, and
 | | |
 |---|---|
 | [`Trigger`](#trigger) | What an interaction produces when it fires. |
+| [`Adjust`](#adjust) | A value control's trigger: what it reads, its range, and the messages that move it. |
+| [`Reading`](#reading) | What a value control reads, and the top of its range. |
 | [`value_at`](#value_at) | The value a touch at `x` represents within `track`, rounded to nearest. |
 
 ## `Trigger`
@@ -27,30 +29,32 @@ pub enum Trigger<M>
 A widget says what kind of thing it is, and the runtime turns one frame of
 input into the screen's own message. `Message` covers buttons, rows and
 toggles: the widget knows what it means, so it builds the message when the tree
-is built. `Value` is for controls whose message depends on **where** the touch
-landed: the framework converts the position and calls the constructor, so no
-screen re-derives slider geometry. For anything continuous, never send one
-message per pixel.
+is built. A value control, built with [`Trigger::value`](#triggervalue) or
+[`Trigger::step`](#triggerstep), is for controls whose message depends on
+**where** the touch landed or how far the keys moved it: the framework converts
+the position and calls the constructor, so no screen re-derives slider
+geometry. For anything continuous, never send one message per pixel.
 
 | Variant | Meaning |
 |---|---|
 | `Trigger::Message` | A message the widget built when the tree was built. |
-| `Trigger::Value` | An absolute value, converted from where the touch landed. |
-| `Trigger::Step` | A relative nudge: `-1` or `+1` from Left/Right, or from a `-`/`+` glyph. |
+| `Trigger::Adjust` | A value control: a slider, a stepper. Built with `Trigger::value` or `Trigger::step`. |
 | `Trigger::Located` | A message built from where the touch landed, measured from the control's top-left corner. |
-| `Trigger::MappedValue` | A value control seen through `ViewExt::map`. |
-| `Trigger::MappedStep` | A step control seen through `ViewExt::map`; see `Trigger::MappedValue`. |
 | `Trigger::Back` | The Back key, without a message: the runtime finishes the screen, or dismisses the dialog that is up, exactly as for the key. |
 
-`Value` and `Step` carry the same fields, and the mapped variants carry them
-boxed:
+A value control is absolute (`Trigger::value`: a touch sets a value) or
+relative (`Trigger::step`: the keys send a delta). Both are built from these
+parameters, kept in the private [`Adjust`](#adjust) the variant carries:
 
-| Field | In | Meaning |
-|---|---|---|
-| `make` | all four | Builds the message from the resolved value, or from the delta. A function pointer in `Value` and `Step`, a `Box<dyn Fn(i32) -> M>` in the mapped two. |
-| `max` | all four | The top of the control's range. The bottom is always 0. |
-| `value` | all four | What the control reads right now, rebuilt with the tree every frame. |
-| `set` | `Step`, `MappedStep` | The message that sets the control outright, when it has one. |
+| Parameter | Meaning |
+|---|---|
+| `make` | Builds the message from the resolved value, or from the delta. |
+| `reading.max` | The top of the control's range. The bottom is always 0. |
+| `reading.value` | What the control reads right now, rebuilt with the tree every frame. |
+| `set` | A relative control's message that sets it outright, when it has one. |
+
+The two numbers come as one [`Reading`](#reading), whose fields are named at
+the call, so a value and a range cannot trade places unseen.
 
 **`value` is what the control reads right now.** An absolute control needs it to
 be nudged, since one step of an absolute value is `value + delta`; without it,
@@ -59,8 +63,8 @@ control needs it for an edit to open on.
 
 **`set` is what makes a relative control editable.** A nudge is worth whatever
 the screen decides, so it cannot express "the value is this now", the one
-message an open edit commits. A `Step` without a setter can be nudged but never
-opened.
+message an open edit commits. A relative control without a setter can be
+nudged but never opened.
 
 **`max` bounds the value while the framework holds it.** Outside an edit a
 screen clamps; inside one the framework owns the copy, and an unbounded copy
@@ -75,17 +79,16 @@ the layout it divides; [`CellGrid`](boards.md#cellgrid) is the one in xpui.
 Confirm would reach it at its centre, so declare it without `InputMask::FOCUS`
 and let the screen's keys move a cursor instead.
 
-`Step` is distinct from `Value` because the screen adds the delta to whatever it
-currently holds, rather than being handed an absolute. The mapped variants
-exist because composing two function pointers is not a function pointer: a
-component that wraps a value control, seen through
-[`ViewExt::map`](views.md#viewextmap), costs one small allocation per touch
-frame.
+A relative control is distinct from an absolute one because the screen adds
+the delta to whatever it currently holds, rather than being handed an absolute.
+Composing two function pointers is not a function pointer, so a component that
+wraps a value control, seen through [`ViewExt::map`](views.md#viewextmap),
+costs one small allocation per touch frame.
 
 **Example — what each kind sends**
 
 ```rust
-use xpui::{Rect, Trigger, testing};
+use xpui::{Rect, Reading, Trigger, testing};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Msg {
@@ -102,15 +105,52 @@ assert_eq!(row.resolve(track, 120), Some(Msg::Open));
 assert_eq!(row.resolve_step(1), None);
 
 // Absolute: a touch becomes a value, and a nudge is held inside 0..=max.
-let slider = Trigger::Value { make: Msg::Set, max: 100, value: 40 };
+let slider = Trigger::value(Msg::Set, Reading { value: 40, max: 100 });
 assert_eq!(slider.resolve(track, 100), Some(Msg::Set(50)));
 assert_eq!(slider.resolve_step(1), Some(Msg::Set(41)));
 assert_eq!(slider.resolve_step(500), Some(Msg::Set(100)));
 
 // Relative: the screen gets the delta and does the adding.
-let stepper = Trigger::Step { make: Msg::Nudge, set: Some(Msg::Set), max: 100, value: 40 };
+let stepper = Trigger::step(Msg::Nudge, Some(Msg::Set), Reading { value: 40, max: 100 });
 assert_eq!(stepper.resolve_step(-1), Some(Msg::Nudge(-1)));
 ```
+
+### Building a value control
+
+#### `Trigger::value`
+
+An absolute value control: a touch is converted into a value in `0..=reading.max`, and Left/Right resolve `value ± 1`.
+
+```text
+pub fn value(make: fn(i32) -> M, reading: Reading) -> Self
+```
+
+| Parameter | Meaning |
+|---|---|
+| `make` | Builds the message from the value. |
+| `reading` | What the control reads right now, and the top of its range (the bottom is 0). |
+
+`reading.value` is rebuilt with the tree every frame, so it is the screen's own
+reading. What a [`Slider`](controls.md#slider) declares, and a
+[`Stepper`](steppers.md#stepper) given only `on_change`.
+
+#### `Trigger::step`
+
+A relative control: Left/Right, or a `-`/`+` glyph, send `-1` or `+1` through `make`, and the screen adds the delta to what it holds.
+
+```text
+pub fn step(make: fn(i32) -> M, set: Option<fn(i32) -> M>, reading: Reading) -> Self
+```
+
+| Parameter | Meaning |
+|---|---|
+| `make` | Builds the message from the delta. |
+| `set` | The message that sets the control outright, or `None`. |
+| `reading` | What the control reads right now, which an edit opens on, and the top of the range an open edit holds the copy in. |
+
+`set` is what makes it editable: a nudge cannot say "the value is this now",
+the one message an open edit commits. What a `Stepper` given `on_step`
+declares.
 
 ### Resolving input
 
@@ -127,9 +167,9 @@ pub fn resolve(&self, rect: Rect, x: i32) -> Option<M>
 | `rect` | The region the interaction declared. |
 | `x` | The touch position, ignored by controls that do not depend on it. |
 
-`Value` and `MappedValue` convert `x` through [`value_at`](#value_at). A
-`Step` resolves to `make(0)`, which Confirm never asks for, because it declines
-anything carrying `InputMask::ADJUST`. Public so a test can assert what a
+An absolute value control converts `x` through [`value_at`](#value_at). A
+relative one resolves to `make(0)`, which Confirm never asks for, because it
+declines anything carrying `InputMask::ADJUST`. Public so a test can assert what a
 control would send without driving the whole runtime.
 
 #### `Trigger::resolve_at`
@@ -161,12 +201,12 @@ framework must not need to know which it got.
 
 ### Editing a value
 
-#### `Trigger::reading`
+#### `Trigger::current_value`
 
 What the control reads now, for an editor to open on.
 
 ```text
-pub fn reading(&self) -> Option<i32>
+pub fn current_value(&self) -> Option<i32>
 ```
 
 Read once, on the frame an edit opens, to seed the copy the framework then
@@ -182,8 +222,8 @@ pub fn is_editable(&self) -> bool
 ```
 
 It needs a reading to open on and a way to be **set outright**, because that is
-what Confirm dispatches. `Value` and `MappedValue` always are; a `Step` is when
-it has `set`; a `Message` never is.
+what Confirm dispatches. An absolute value control always is; a relative one is
+when it has `set`; a `Message` never is.
 
 #### `Trigger::stepped`
 
@@ -199,7 +239,8 @@ pub fn stepped(&self, from: i32, delta: i32) -> Option<i32>
 | `delta` | `-1` or `+1`. |
 
 For a value the framework is holding, not one the screen owns. A step is one
-unit of the range, including for a `Step` whose `make` the screen scales: that
+unit of the range, including for a relative control whose `make` the screen
+scales: that
 scale is what a nudge is worth to a screen, and inside an edit the framework
 holds the value. `None` for a `Message`; a `max` that is not positive answers
 `0`.
@@ -213,12 +254,12 @@ pub fn set_to(&self, value: i32) -> Option<M>
 ```
 
 What Confirm sends when it closes an edit. Absolute controls always have one;
-a `Step` has one only if it was given `set`.
+a relative control has one only if it was given `set`.
 
 **Example — an edit on a stepper, and one that cannot open**
 
 ```rust
-use xpui::Trigger;
+use xpui::{Reading, Trigger};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Msg {
@@ -226,21 +267,62 @@ enum Msg {
     Nudge(i32),
 }
 
-let editable = Trigger::Step { make: Msg::Nudge, set: Some(Msg::Set), max: 100, value: 98 };
+let near_the_top = Reading { value: 98, max: 100 };
+let editable = Trigger::step(Msg::Nudge, Some(Msg::Set), near_the_top);
 assert!(editable.is_editable());
-let start = editable.reading().unwrap();
+let start = editable.current_value().unwrap();
 let moved = editable.stepped(start, 1).and_then(|v| editable.stepped(v, 1));
 let moved = moved.and_then(|v| editable.stepped(v, 1));
 assert_eq!(moved, Some(100), "held inside 0..=max");
 assert_eq!(editable.set_to(100), Some(Msg::Set(100)));
 
-let nudge_only = Trigger::Step { make: Msg::Nudge, set: None, max: 100, value: 98 };
+let nudge_only = Trigger::step(Msg::Nudge, None, near_the_top);
 assert!(!nudge_only.is_editable());
 assert_eq!(nudge_only.set_to(100), None);
 ```
 
 **See also:** [`value_at`](#value_at), [`Interactions::declare`](interactions.md#interactionsdeclare),
 [reporting a value](../writing-a-widget.md#reporting-a-value)
+
+## `Adjust`
+
+A value control's trigger: what it reads, its range, and the messages that move it.
+
+```text
+pub struct Adjust<M>
+```
+
+What `Trigger::Adjust` carries. Its fields are private: build one with
+[`Trigger::value`](#triggervalue) or [`Trigger::step`](#triggerstep), and read
+it through `Trigger`'s methods.
+
+It also carries the rules a value control is driven by: converting a touch,
+and the edit an open control takes the keys for. Only those two constructors
+name the rules, so an app with no value control links none of that code: about
+800 bytes of every dessen app that has no slider or stepper.
+
+**See also:** [`Trigger`](#trigger), [`Reading`](#reading), [`Slider`](controls.md#slider),
+[`Stepper`](steppers.md#stepper)
+
+## `Reading`
+
+What a value control reads, and the top of its range.
+
+```text
+pub struct Reading
+```
+
+| Field or constant | Abstract |
+|---|---|
+| `Reading::value` | What the control reads right now. |
+| `Reading::max` | The top of the control's range; the bottom is 0. |
+
+What [`Trigger::value`](#triggervalue) and [`Trigger::step`](#triggerstep)
+take, rather than two numbers in a row: the fields are named where the trigger
+is built, so a value and a range cannot trade places unseen. `Copy`, and two
+registers wide, so it costs nothing over the two numbers.
+
+**See also:** [`Trigger`](#trigger), [`Adjust`](#adjust)
 
 ## `value_at`
 
@@ -264,7 +346,7 @@ theme, through `ThemeMetric::SliderSideInset` and
 knob, and a copy of its dimensions would convert touches against the old
 geometry the day the theme changed it.
 
-A widget rarely calls this: a `Trigger::Value` does, inside
+A widget rarely calls this: an absolute value control does, inside
 [`Trigger::resolve`](#triggerresolve). Call it directly for a control of your own
 whose track is drawn by the same theme.
 
@@ -287,4 +369,4 @@ assert_eq!(value_at(track, 185, 100), 100);
 assert_eq!(value_at(track, 480, 100), 100); // past the end clamps
 ```
 
-**See also:** [`Trigger::Value`](#trigger), [`Slider`](controls.md#slider)
+**See also:** [`Trigger::value`](#triggervalue), [`Slider`](controls.md#slider)

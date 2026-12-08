@@ -71,7 +71,7 @@ pub fn new() -> Self
 Surrounds a child with empty space.
 
 ```text
-pub struct Padding<M>
+pub struct Padding<'a, M>
 ```
 
 ![Sleep after 5 min between two rules, twelve pixels clear of each and of the left edge](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/layout_padding_all.png)
@@ -117,12 +117,13 @@ let group: VStack<()> = vstack![0;
 **Example — one edge at a time**
 
 ```rust
-use xpui::{Insets, Padding, Size, Text, View};
+use xpui::{Insets, Padding, Size, Text, Element};
+use xpui::testing::Node;
 
 # xpui::testing::install();
 let mut text = Text::new("Indented");
-View::<()>::measure(&mut text, Size::new(480, 800));
-let natural = View::<()>::size(&text);
+Node::<()>::measure(&mut text, Size::new(480, 800));
+let natural = Node::<()>::size(&text);
 
 let insets = Insets { top: 0, right: 0, bottom: 8, left: 24 };
 let mut padded: Padding<()> = Padding::new(Text::new("Indented"), insets);
@@ -137,7 +138,7 @@ assert_eq!(padded.size(), Size::new(natural.width + 24, natural.height + 8));
 The same inset on every edge.
 
 ```text
-pub fn all(child: impl View<M> + 'static, inset: i32) -> Self where M: 'static,
+pub fn all(child: impl Element<M> + 'a, inset: i32) -> Self where M: 'static,
 ```
 
 #### `Padding::symmetric`
@@ -145,7 +146,7 @@ pub fn all(child: impl View<M> + 'static, inset: i32) -> Self where M: 'static,
 Independent horizontal and vertical insets.
 
 ```text
-pub fn symmetric(child: impl View<M> + 'static, horizontal: i32, vertical: i32) -> Self where M: 'static,
+pub fn symmetric(child: impl Element<M> + 'a, horizontal: i32, vertical: i32) -> Self where M: 'static,
 ```
 
 | Parameter | Meaning |
@@ -158,7 +159,7 @@ pub fn symmetric(child: impl View<M> + 'static, horizontal: i32, vertical: i32) 
 `child` inset by `insets`.
 
 ```text
-pub fn new(child: impl View<M> + 'static, insets: Insets) -> Self where M: 'static,
+pub fn new(child: impl Element<M> + 'a, insets: Insets) -> Self where M: 'static,
 ```
 
 `Insets` has a public field for each edge, and `Insets::all` and
@@ -172,7 +173,7 @@ pub fn new(child: impl View<M> + 'static, insets: Insets) -> Self where M: 'stat
 Shows as much of its content as fits, and lets the rest be scrolled to.
 
 ```text
-pub struct ScrollView<M>
+pub struct ScrollView<'a, M>
 ```
 
 ![A screen titled Contents listing Chapter 1 to Chapter 15 with Chapter 16 cut off at the bottom of the band, the focus on Chapter 1, and a scroll indicator at the right edge](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/layout_scroll_top.png)
@@ -215,7 +216,7 @@ chrome, where a tap means something else.
 **Example — a long list that scrolls**
 
 ```rust
-use xpui::{List, ListRow, NavigationScreen, Screen, ScrollView, View};
+use xpui::{List, ListRow, NavigationScreen, Screen, ScrollView, Element};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -229,7 +230,7 @@ struct Contents {
 impl Screen for Contents {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(ScrollView::new(
             List::new().extend(
                 self.chapters
@@ -264,15 +265,16 @@ scrolled just far enough to show it:
 **Example — the band a scroll view occupies**
 
 ```rust
-use xpui::{List, ListRow, ScrollView, Size, View};
+use xpui::{List, ListRow, ScrollView, Size, Element};
+use xpui::testing::Node;
 
 xpui::testing::install();
 let rows = (0..40).map(|index| ListRow::new("Setting").on_tap(index));
 let mut scroll = ScrollView::new(List::new().extend(rows));
 
-View::<usize>::measure(&mut scroll, Size::new(480, 400));
+Node::<usize>::measure(&mut scroll, Size::new(480, 400));
 assert_eq!(
-    View::<usize>::size(&scroll),
+    Node::<usize>::size(&scroll),
     Size::new(480, 400),
     "the view occupies the band it was given, however tall its content is"
 );
@@ -285,7 +287,7 @@ assert_eq!(
 A scrolling window over `content`.
 
 ```text
-pub fn new(content: impl View<M> + 'static) -> Self
+pub fn new(content: impl Element<M> + 'a) -> Self
 ```
 
 The content may be any view: a [`List`](lists.md#list), or a
@@ -312,7 +314,8 @@ overflows: a panic in a debug build, and a *negative* height or a scroll offset
 of two billion in a release one.
 
 ```rust
-use xpui::{Size, Spacer, Text, UNBOUNDED, VStack, View, vstack};
+use xpui::{Size, Spacer, Text, UNBOUNDED, VStack, Element, vstack};
+use xpui::testing::Node;
 
 # xpui::testing::install();
 let mut column: VStack<()> = vstack![8; Text::new("Title"), Spacer::new(), Text::new("Footer")];

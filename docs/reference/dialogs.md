@@ -78,7 +78,8 @@ A settings row opens it. Focus opens on the face already chosen, a choice or a
 tap outside closes it, and Back closes it rather than leaving the screen.
 
 ```rust
-use xpui::{App, Button, List, ListRow, Modal, NavigationScreen, Screen, Scrim, View, testing};
+use xpui::{App, Button, List, ListRow, Modal, NavigationScreen, Screen, Scrim, Element, testing};
+use xpui::testing::Node;
 
 const FONTS: [&str; 3] = ["Serif", "Sans", "Mono"];
 
@@ -97,7 +98,7 @@ struct Typeface {
 impl Screen for Typeface {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(
             List::new().push(
                 ListRow::new("Typeface")
@@ -155,7 +156,8 @@ The runtime collects every region a frame declares. A dialog clears what came
 before it and asks for focus on its selected option.
 
 ```rust
-use xpui::{InputMask, Interactions, Modal, Point, Rect, Renderer, Trigger, View};
+use xpui::{InputMask, Interactions, Modal, Point, Rect, Renderer, Trigger, Element};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -259,7 +261,7 @@ The picture at the top of this page is this screen, asking about its second
 book.
 
 ```rust
-use xpui::{List, ListRow, Modal, NavigationScreen, Screen, Scrim, View};
+use xpui::{List, ListRow, Modal, NavigationScreen, Screen, Scrim, Element};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -275,7 +277,7 @@ struct Library {
 impl Screen for Library {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         let rows = self
             .books
             .iter()
@@ -375,7 +377,8 @@ screen as usual.
 **Example — Back closes the question, then the screen**
 
 ```rust
-use xpui::{App, Button, Modal, NavigationScreen, Screen, Text, View, testing, vstack};
+use xpui::{App, Button, Modal, NavigationScreen, Screen, Text, Element, testing, vstack};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -390,7 +393,7 @@ struct Book {
 impl Screen for Book {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(vstack![0; Text::new("Walden")]).cover_if(
             self.asking,
             Modal::confirm("Delete this book?", ["Delete", "Keep"])

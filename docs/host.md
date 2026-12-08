@@ -11,7 +11,7 @@ worth reading if you are changing one of those, or writing a new one.
 
 | Trait | You provide | File |
 |---|---|---|
-| `Canvas` | Fill and stroke rectangles, draw text, lines, bitmaps, icons | [canvas.rs](../src/host/canvas.rs) |
+| `Surface` | Fill and stroke rectangles, draw text, lines, bitmaps, icons | [canvas.rs](../src/host/canvas.rs) |
 | `TextMetrics` | Width and line height for a string in a font | [metrics.rs](../src/host/metrics.rs) |
 | `Chrome` | Header, button hints, list rows, dialogs, and "repaint please" — your theme | [chrome.rs](../src/host/chrome.rs) |
 | `InputSource` | Buttons, taps, drags and gestures for one frame — and what keys the device has at all | [input.rs](../src/host/input.rs) |
@@ -21,14 +21,14 @@ Implement all five on one type and it satisfies `Host` automatically:
 
 ```rust,no_run
 # use xpui::host::{
-#     Button, Canvas, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint, IconRef,
+#     Button, Surface, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint, IconRef,
 #     InputSource,
 #     RowField, SwipeDir, TextMetrics, ThemeMetric,
 # };
 # use xpui::{Point, Rect, Size};
 pub struct MyBackend;
 
-impl Canvas for MyBackend {
+impl Surface for MyBackend {
 #   fn screen_size(&self) -> Size { Size::new(480, 800) }
 #   fn clear(&self) {}
 #   fn draw_text(&self, _at: Point, _text: &str, _font: FontId, _style: FontStyle) {}
@@ -90,6 +90,8 @@ impl InputSource for MyBackend {
 #   fn was_released(&self, _button: Button) -> bool { false }
 #   fn has_touch(&self) -> bool { false }
 #   fn has_left_right_keys(&self) -> bool { false }
+#   fn has_keys(&self) -> bool { true }
+#   fn has_touchscreen(&self) -> bool { false }
 #   fn tap(&self) -> Option<Point> { None }
 #   fn touch_held(&self) -> Option<Point> { None }
 #   fn touch_released(&self) -> bool { false }
@@ -156,8 +158,8 @@ library, so a screen written here and a native one are the same pixels.
 
 That leaves a backend sitting on a *drawing* library with eight components to
 paint and no toolkit to paint them with. It does not have to write them: the
-`chrome` backend paints all eight from `Canvas` and `TextMetrics` alone, so
-such a backend implements `Canvas`, `TextMetrics`, `InputSource` and `Clock`,
+`chrome` backend paints all eight from `Surface` and `TextMetrics` alone, so
+such a backend implements `Surface`, `TextMetrics`, `InputSource` and `Clock`,
 and takes `Chrome` from there. Shared implementation, not a default — you still
 choose it explicitly.
 
@@ -165,7 +167,7 @@ choose it explicitly.
 actually paint with. If it does not, everything measures correctly and draws
 wrongly.
 
-**Icons are roles, not files.** `Canvas::draw_icon` receives an opaque number
+**Icons are roles, not files.** `Surface::draw_icon` receives an opaque number
 meaning "the thing you use for *sun*", and you choose the asset. That keeps
 asset names out of the framework.
 
@@ -197,9 +199,9 @@ they are deliberately different shapes:
 
 | Backend | Satisfies | How |
 |---|---|---|
-| `embedded_graphics` | all five | `Canvas` and `TextMetrics` over a `DrawTarget`; `InputSource` and `Clock` from what the frame loop feeds it, except the key question, which comes from the board; `Chrome` from `chrome` |
+| `embedded_graphics` | all five | `Surface` and `TextMetrics` over a `DrawTarget`; `InputSource` and `Clock` from what the frame loop feeds it, except the key question, which comes from the board; `Chrome` from `chrome` |
 | `fui` | all five | over an FFI boundary, into C++ FreeInkUI |
-| `chrome` | `Chrome` | from `Canvas` primitives, for backends that have no toolkit |
+| `chrome` | `Chrome` | from `Surface` primitives, for backends that have no toolkit |
 
 `xpui`'s own `unsafe` is confined to three places: installing and reading the
 host globals, the single-threaded cells `App` keeps for its navigator, and the

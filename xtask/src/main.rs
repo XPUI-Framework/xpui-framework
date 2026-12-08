@@ -124,6 +124,10 @@ const LINT_CRATES: [&str; 2] = ["-p", "xpui"];
 /// make for tests (`inspect`).
 const TEST_FEATURES: &str = "--features=testing,inspect";
 
+/// The test features with the engine open: what the examples that teach
+/// writing a primitive compile against. Without it they compile to nothing.
+const ENGINE_FEATURES: &str = "--features=testing,inspect,engine";
+
 fn main() -> ExitCode {
     // Every path in every check is relative to the repository root, so the
     // gate answers the same from anywhere it is invoked.
@@ -190,6 +194,10 @@ fn main() -> ExitCode {
         (
             "doctests",
             Box::new(|| cargo::cargo(&["test", "--workspace", TEST_FEATURES, "--doc"])),
+        ),
+        (
+            "doctests, the engine open",
+            Box::new(|| cargo::cargo(&["test", "--workspace", ENGINE_FEATURES, "--doc"])),
         ),
         (
             "README sections",

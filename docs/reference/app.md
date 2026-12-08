@@ -36,11 +36,11 @@ firmware whose activity manager owns the stack drives one
 A host calls two methods in a loop until the last screen finishes:
 
 ```rust,no_run
-# use xpui::{App, Screen, Text, View};
+# use xpui::{App, Screen, Text, Element};
 # struct MainMenu;
 # impl Screen for MainMenu {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { Text::new("Main menu") }
+#     fn body(&self) -> impl Element<()> { Text::new("Main menu") }
 #     fn update(&mut self, _message: ()) {}
 # }
 # xpui::testing::install();
@@ -64,50 +64,55 @@ second `present` in that frame returns `false`.
 **Example — a loop that ends**
 
 ```rust
-use xpui::{App, Screen, Text, View, finish_screen, testing};
+use xpui::{App, Element, Screen, Text, finish_screen, millis, testing};
+
+const SHOWN_MS: u32 = 1_000;
 
 struct Splash {
-    frames: u32,
+    shown_at: u32,
 }
 
 impl Screen for Splash {
     type Message = ();
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         Text::new("xpui")
     }
 
-    fn update(&mut self, _message: ()) {}
+    fn update(&mut self, _message: ()) {
+        finish_screen();
+    }
 
-    fn tick(&mut self) {
-        self.frames += 1;
-        if self.frames == 3 {
-            finish_screen();
-        }
+    fn tick(&self) -> Option<()> {
+        (millis().wrapping_sub(self.shown_at) >= SHOWN_MS).then_some(())
     }
 }
 
 testing::install();
-let mut app = App::new(Splash { frames: 0 });
+testing::set_millis(0);
+let mut app = App::new(Splash { shown_at: 0 });
 let mut paints = 0;
-while app.is_running() {
+for now in [0, 400, 800, 1_200] {
+    testing::set_millis(now);
     app.tick();
     if app.render_if_dirty() {
         paints += 1;
     }
 }
+assert!(!app.is_running(), "gone once its second was up");
 assert_eq!(paints, 1, "painted once, not once a frame");
 ```
 
 **Example — a screen the host opens**
 
 ```rust
-use xpui::{App, Screen, Text, View, testing};
+use xpui::{App, Screen, Text, Element, testing};
+use xpui::testing::Node;
 
 # struct Page(&'static str);
 # impl Screen for Page {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { Text::new(self.0) }
+#     fn body(&self) -> impl Element<()> { Text::new(self.0) }
 #     fn update(&mut self, _message: ()) {}
 # }
 testing::install();
@@ -152,12 +157,12 @@ is replaced as usual.
 **Example — a device's root screen**
 
 ```rust
-use xpui::{App, Button, Screen, Text, View, testing};
+use xpui::{App, Button, Screen, Text, Element, testing};
 
 # struct Menu;
 # impl Screen for Menu {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { Text::new("Menu") }
+#     fn body(&self) -> impl Element<()> { Text::new("Menu") }
 #     fn update(&mut self, _message: ()) {}
 # }
 testing::install();
@@ -177,7 +182,7 @@ assert!(!plain.is_running(), "without it, Back ends the app");
 Starts an app showing `view` while `build` makes its first screen: usually a `LoadingView`.
 
 ```text
-pub fn splash<S: Screen + 'static>(view: impl View<()> + 'static, build: impl FnOnce() -> S + 'static) -> Self
+pub fn splash<S: Screen + 'static>(view: impl Element<()> + 'static, build: impl FnOnce() -> S + 'static) -> Self
 ```
 
 #### `App::load`
@@ -262,11 +267,12 @@ pub fn invalidate(&mut self)
 ```
 
 ```rust
-# use xpui::{App, Screen, Text, View, testing};
+# use xpui::{App, Screen, Text, Element, testing};
+# use xpui::testing::Node;
 # struct Page(&'static str);
 # impl Screen for Page {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { Text::new(self.0) }
+#     fn body(&self) -> impl Element<()> { Text::new(self.0) }
 #     fn update(&mut self, _message: ()) {}
 # }
 testing::install();
@@ -346,14 +352,14 @@ and is handed back, so `present` returns `false` and the screen is dropped.
 
 ```rust
 use core::sync::atomic::{AtomicBool, Ordering};
-use xpui::{App, Button, Screen, Text, View, present, testing};
+use xpui::{App, Button, Screen, Text, Element, present, testing};
 
 static SECOND_TAKEN: AtomicBool = AtomicBool::new(true);
 
 # struct Page(&'static str);
 # impl Screen for Page {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { Text::new(self.0) }
+#     fn body(&self) -> impl Element<()> { Text::new(self.0) }
 #     fn update(&mut self, _message: ()) {}
 # }
 struct Launcher;
@@ -361,7 +367,7 @@ struct Launcher;
 impl Screen for Launcher {
     type Message = ();
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         Text::new("Launcher")
     }
 
@@ -406,12 +412,13 @@ screen never implements it.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Screen, Text, View, testing};
+use xpui::{Screen, Text, Element, testing};
+use xpui::testing::Node;
 
 # struct Page(&'static str);
 # impl Screen for Page {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { Text::new(self.0) }
+#     fn body(&self) -> impl Element<()> { Text::new(self.0) }
 #     fn update(&mut self, _message: ()) {}
 #     fn title(&self) -> Option<&'static str> { Some(self.0) }
 # }
@@ -440,6 +447,22 @@ fn on_enter(&mut self)
 ```
 
 Forwards to `Screen::on_enter`.
+
+#### `screen::Driver::on_cover`
+
+A screen pushed over this one hides it.
+
+```text
+fn on_cover(&mut self)
+```
+
+#### `screen::Driver::on_uncover`
+
+The screen hiding this one was popped, and this one shows again.
+
+```text
+fn on_uncover(&mut self)
+```
 
 #### `screen::Driver::loop_`
 
@@ -510,13 +533,15 @@ before drawing this one.
 Drives a [`Screen`](screens.md#screen): owns focus, input routing, repeat timing and the first-paint guard.
 
 ```text
-pub struct Runtime<S: Screen>
+pub struct Runtime<S: ?Sized>
 ```
 
 The state a screen never sees: which control holds focus, how far the scroll
 view is scrolled, a value open for editing, and the button being held. The view
 tree is rebuilt every frame and cannot remember any of it, so the runtime does.
-It is how a `Screen` becomes a [`screen::Driver`](#screendriver).
+It is how a `Screen` becomes a [`screen::Driver`](#screendriver). Its code
+works on the screen through a trait object, so it is built once per message
+type: an app's screens that send the same message share one copy.
 
 Each frame ticks the screen, then offers input in this order. The first step
 that produces a message, or moves the focus, ends the frame:
@@ -542,13 +567,13 @@ steps.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, List, ListRow, Screen, View, testing};
+use xpui::{Button, List, ListRow, Screen, Element, testing};
 
 struct Rows;
 
 impl Screen for Rows {
     type Message = usize;
-    fn body(&self) -> impl View<usize> {
+    fn body(&self) -> impl Element<usize> {
         List::new().extend(["Wi-Fi", "Bluetooth"].into_iter().enumerate().map(|(index, name)| ListRow::new(name).on_tap(index)))
     }
     fn update(&mut self, _message: usize) {}
@@ -569,7 +594,7 @@ assert_eq!(testing::drawn_lists(), [(2, 0)], "and it has not repainted yet");
 
 #### `screen::Runtime::new`
 
-A runtime driving `screen`, focus on its first control.
+A runtime driving `screen`, focus on its first control; on a device with no keys ([`Input::has_keys`]), no focus, and so no ring, until a key arrives or a swipe that moves the selection brings it in.
 
 ```text
 pub fn new(screen: S) -> Self

@@ -37,7 +37,7 @@ as the last example does.
 **Example — reading progress**
 
 ```rust
-use xpui::{NavigationScreen, ProgressBar, Screen, Text, View, vstack};
+use xpui::{NavigationScreen, ProgressBar, Screen, Text, Element, vstack};
 
 struct Chapter {
     page: u32,
@@ -54,7 +54,7 @@ enum Msg {
 impl Screen for Chapter {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(vstack![16;
             Text::new(self.label.clone()),
             ProgressBar::new(self.page, self.pages),
@@ -99,12 +99,13 @@ let status: VStack<Msg> = vstack![8;
 **Example — a heavier bar**
 
 ```rust
-use xpui::{ProgressBar, Size, View};
+use xpui::{ProgressBar, Size, Element};
+use xpui::testing::Node;
 
 xpui::testing::install();
 let mut bar = ProgressBar::percent(72).height(16);
-View::<()>::measure(&mut bar, Size::new(480, 800));
-assert_eq!(View::<()>::size(&bar), Size::new(480, 16));
+Node::<()>::measure(&mut bar, Size::new(480, 800));
+assert_eq!(Node::<()>::size(&bar), Size::new(480, 16));
 ```
 
 ### Creating a bar

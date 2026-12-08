@@ -48,12 +48,12 @@ testing, focus, scrolling and dispatch, exactly as a thumb does.
 ```rust
 # use xpui::host::Host;
 # use xpui::testing::{Drive, Ui};
-# use xpui::{NavigationScreen, Screen, Text, View, vstack};
+# use xpui::{NavigationScreen, Screen, Text, Element, vstack};
 # struct Menu;
 # impl Menu { fn new() -> Menu { Menu } }
 # impl Screen for Menu {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { NavigationScreen::new(vstack![0; Text::new("Lists")]) }
+#     fn body(&self) -> impl Element<()> { NavigationScreen::new(vstack![0; Text::new("Lists")]) }
 #     fn update(&mut self, _message: ()) {}
 # }
 fn opens_the_list_screen<H: Host + Drive + 'static>(backend: &'static H) {
@@ -87,12 +87,12 @@ lifecycle, and the state a widget was drawn in. A golden small enough to read
 in a diff is a golden somebody reviews.
 
 ```rust
-# use xpui::{Screen, Text, View};
+# use xpui::{Screen, Text, Element};
 # struct Settings;
 # impl Settings { fn new() -> Settings { Settings } }
 # impl Screen for Settings {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { Text::new("Settings") }
+#     fn body(&self) -> impl Element<()> { Text::new("Settings") }
 #     fn update(&mut self, _message: ()) {}
 # }
 # fn main() {

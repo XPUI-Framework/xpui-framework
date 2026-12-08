@@ -23,7 +23,7 @@ for. Screens belong in an application, devices in `xpui-boards`, painting in
 ```
 
 ```text
-format · the framework names no product · file sizes · crates are tested · READMEs warn · prose is compiled · documented paths resolve · rustdoc links resolve · the reference mirrors rustdoc · documented commands resolve · lint · tests · doctests · README sections · AGENTS.md · published crates deny missing_docs · comment blocks · comment narration
+format · the framework names no product · file sizes · crates are tested · READMEs warn · prose is compiled · documented paths resolve · rustdoc links resolve · the reference mirrors rustdoc · documented commands resolve · lint · tests · doctests · doctests, the engine open · README sections · AGENTS.md · published crates deny missing_docs · comment blocks · comment narration
 ```
 
 There is no `all` mode; this list is the whole of it, and a last stage,
@@ -70,7 +70,9 @@ reads `src/`, so the README's genericity is not checked.
 | [`docs/tutorial.md`](docs/tutorial.md), [`docs/a-second-screen.md`](docs/a-second-screen.md) | doctests, mounted by `src/lib.rs` |
 | [`docs/architecture.md`](docs/architecture.md), [`docs/host.md`](docs/host.md) | doctests, mounted by `src/lib.rs` |
 | [`docs/design.md`](docs/design.md) | mounted by `src/lib.rs`, but it carries no `rust` fence; its paths are checked like any page's |
-| [`docs/writing-a-backend.md`](docs/writing-a-backend.md), [`docs/writing-a-widget.md`](docs/writing-a-widget.md), [`docs/testing.md`](docs/testing.md) | doctests, mounted by `src/lib.rs` |
+| [`docs/writing-a-component.md`](docs/writing-a-component.md), [`docs/writing-a-backend.md`](docs/writing-a-backend.md), [`docs/testing.md`](docs/testing.md) | doctests, mounted by `src/lib.rs` |
+| [`skills/xpui-components/SKILL.md`](skills/xpui-components/SKILL.md) | the agent skill for writing UI on XPUI, built from `writing-a-component.md`; doctests, mounted by `src/lib.rs`. Applications symlink the folder into their `.claude/skills/` |
+| [`docs/writing-a-widget.md`](docs/writing-a-widget.md) | doctests with the engine open (`doctests, the engine open`), mounted by `src/lib.rs` |
 | [`docs/orientation.md`](docs/orientation.md) | every relative path resolves (`documented paths resolve`); its organisation links are `xpui-dev`'s to check |
 | [`docs/contributing.md`](docs/contributing.md) | every path and command it gives resolves; the umbrella command is `xpui-dev`'s |
 | `AGENTS.md` | the stage list above is compared to what the gate runs |

@@ -1,7 +1,7 @@
-# Canvas and chrome
+# Surface and chrome
 
 How a host paints. Three of the five traits a backend implements are about
-pixels: [`host::Canvas`](#hostcanvas) is the framebuffer,
+pixels: [`host::Surface`](#hostsurface) is the framebuffer,
 [`host::TextMetrics`](#hosttextmetrics) finds and measures fonts, and
 [`host::Chrome`](#hostchrome) draws the header, the hints, lists, dialogs and
 bars on the framework's behalf, asking for a list row a piece at a time by
@@ -19,21 +19,21 @@ time. This page is each drawing trait, method by method.
 
 | | |
 |---|---|
-| [`host::Canvas`](#hostcanvas) | The framebuffer, as the framework sees it. |
+| [`host::Surface`](#hostsurface) | The framebuffer, as the framework sees it. |
 | [`host::TextMetrics`](#hosttextmetrics) | Font lookup and measurement. |
 | [`host::Chrome`](#hostchrome) | Chrome the host draws on the framework's behalf. |
 | [`host::RowField`](#hostrowfield) | Which piece of a list row is being asked for. |
-| [`host::raster::fill_shape`](#hostrasterfill_shape) | The default [`Canvas::fill_shape`](#hostcanvasfill_shape). |
-| [`host::raster::stroke_shape`](#hostrasterstroke_shape) | The default [`Canvas::stroke_shape`](#hostcanvasstroke_shape). |
-| [`host::raster::thick_line`](#hostrasterthick_line) | The default [`Canvas::draw_thick_line`](#hostcanvasdraw_thick_line). |
-| [`host::raster::fill_triangle`](#hostrasterfill_triangle) | The default [`Canvas::fill_triangle`](#hostcanvasfill_triangle). |
+| [`host::raster::fill_shape`](#hostrasterfill_shape) | The default [`Surface::fill_shape`](#hostsurfacefill_shape). |
+| [`host::raster::stroke_shape`](#hostrasterstroke_shape) | The default [`Surface::stroke_shape`](#hostsurfacestroke_shape). |
+| [`host::raster::thick_line`](#hostrasterthick_line) | The default [`Surface::draw_thick_line`](#hostsurfacedraw_thick_line). |
+| [`host::raster::fill_triangle`](#hostrasterfill_triangle) | The default [`Surface::fill_triangle`](#hostsurfacefill_triangle). |
 
-## `host::Canvas`
+## `host::Surface`
 
 The framebuffer, as the framework sees it.
 
 ```text
-pub trait Canvas
+pub trait Surface
 ```
 
 Twelve required primitives and five shapes built on them, in logical pixels, with the origin at the top-left of the
@@ -44,13 +44,13 @@ with a palette chooses what each means. A widget reaches these through
 than holding a host of its own.
 
 Every drawing call honours the clip set by
-[`host::Canvas::set_clip`](#hostcanvasset_clip). `xpui-embedded-graphics` makes
-one exception, [`host::Canvas::clear`](#hostcanvasclear), which is a
+[`host::Surface::set_clip`](#hostsurfaceset_clip). `xpui-embedded-graphics` makes
+one exception, [`host::Surface::clear`](#hostsurfaceclear), which is a
 whole-screen act.
 
 ### Required methods
 
-#### `host::Canvas::screen_size`
+#### `host::Surface::screen_size`
 
 The panel's size in logical pixels, in the current orientation.
 
@@ -60,7 +60,7 @@ fn screen_size(&self) -> Size
 
 A rotated panel reports its rotated size. Every screen is laid out against this.
 
-#### `host::Canvas::clear`
+#### `host::Surface::clear`
 
 Clears to background.
 
@@ -72,7 +72,7 @@ A screen painting over what is already there — an overlay — must not call th
 The runtime calls it at the start of each frame of a screen whose
 `Screen::is_overlay` is `false`, and skips it otherwise.
 
-#### `host::Canvas::draw_text`
+#### `host::Surface::draw_text`
 
 Draws `text` with its **top-left** corner at `origin`.
 
@@ -99,7 +99,7 @@ reserved to fit overruns the space it was given. A font this build does not
 ship, `FontId::UNAVAILABLE`, measures zero, and a `Text` in it never calls this.
 The fake host records nothing if something else does.
 
-#### `host::Canvas::fill_rect`
+#### `host::Surface::fill_rect`
 
 Fills `rect`; `black` false means background.
 
@@ -110,7 +110,7 @@ fn fill_rect(&self, rect: Rect, black: bool)
 `true` fills in ink, `false` in background, which is how a widget erases a
 region before drawing over it.
 
-#### `host::Canvas::stroke_rect`
+#### `host::Surface::stroke_rect`
 
 Outlines `rect` in ink, one pixel wide, inside its bounds.
 
@@ -121,7 +121,7 @@ fn stroke_rect(&self, rect: Rect)
 The outline never extends past `rect`, so a stroked and a filled rect of the
 same bounds cover the same pixels.
 
-#### `host::Canvas::draw_line`
+#### `host::Surface::draw_line`
 
 A one-pixel line in ink from `from` to `to`, both ends included.
 
@@ -129,7 +129,7 @@ A one-pixel line in ink from `from` to `to`, both ends included.
 fn draw_line(&self, from: Point, to: Point)
 ```
 
-#### `host::Canvas::fill_rect_dither`
+#### `host::Surface::fill_rect_dither`
 
 Fills `rect` with a 50% dither, which reads as grey on a 1-bit panel.
 
@@ -142,7 +142,7 @@ differ. It is a fill: whatever was behind goes, and the pattern is drawn on
 background. The shared chrome dithers a slider's track and a scroll indicator's
 track with it.
 
-#### `host::Canvas::scrim`
+#### `host::Surface::scrim`
 
 Darkens `rect` while leaving what is already drawn there legible.
 
@@ -150,12 +150,12 @@ Darkens `rect` while leaving what is already drawn there legible.
 fn scrim(&self, rect: Rect)
 ```
 
-Unlike [`host::Canvas::fill_rect_dither`](#hostcanvasfill_rect_dither), which
+Unlike [`host::Surface::fill_rect_dither`](#hostsurfacefill_rect_dither), which
 clears before it patterns, this only adds ink, on one checkerboard parity, so
 about half of what was behind survives. A `Modal` given `Scrim::Dim` pushes
 the screen behind it back with this, without repainting that screen.
 
-#### `host::Canvas::set_clip`
+#### `host::Surface::set_clip`
 
 Confines drawing to `rect`, or lifts the clip when it is `None`.
 
@@ -166,7 +166,7 @@ fn set_clip(&self, rect: Option<Rect>)
 A view taller than the space it was given - a scrolling one - relies on this to
 keep its overflow off the chrome around it. The host keeps one clip, not a
 stack: `Some` replaces whatever was set, and `None` lifts it entirely. Nesting
-is [`Renderer::clip`](renderer.md#rendererclip)'s job, which always passes the
+is `Renderer::clip` (the engine's)'s job, which always passes the
 whole clip in force, already intersected with every clip outside it, and
 passes the outer clip back when an inner one is cleared.
 
@@ -174,7 +174,7 @@ It must really clip. Nothing in the framework checks what a mis-measured widget
 paints outside its bounds; the clip is what keeps it off the header, the hints,
 and the simulator's drawn bezel.
 
-#### `host::Canvas::draw_image`
+#### `host::Surface::draw_image`
 
 Draws a 1-bpp bitmap of `size` with its top-left corner at `origin`.
 
@@ -196,7 +196,7 @@ fn draw_image(&self, origin: Point, data: &[u8], size: Size)
 `xpui-embedded-graphics` refuses a buffer shorter than `size` needs and draws
 nothing, rather than a fragment that reads as a corrupt asset.
 
-#### `host::Canvas::draw_icon`
+#### `host::Surface::draw_icon`
 
 Draws `icon` with its top-left corner at `origin`, at the size `icon_size` answers.
 
@@ -209,7 +209,7 @@ thing you use for this", and the host chooses the asset. A backend with no
 assets draws them from lines and rectangles; `xpui-embedded-graphics` takes
 `xpui_chrome::draw_icon`.
 
-#### `host::Canvas::icon_size`
+#### `host::Surface::icon_size`
 
 Edge length the host would actually draw, or 0 if it ships nothing for this icon.
 
@@ -229,7 +229,7 @@ overrides none of them still draws every shape. A backend with native rounded
 rectangles, wide lines or inverted text should override them: the defaults
 cost one call per pixel row of a curve.
 
-#### `host::Canvas::fill_shape`
+#### `host::Surface::fill_shape`
 
 Fills `shape` inside `rect` with `ink`.
 
@@ -241,7 +241,7 @@ The default draws one-pixel rows with `fill_rect` and `fill_rect_dither`, so
 every backend has it; one with rounded rectangles of its own should override
 it.
 
-#### `host::Canvas::stroke_shape`
+#### `host::Surface::stroke_shape`
 
 Outlines `shape` inside `rect`, `width` pixels wide, in `ink`.
 
@@ -252,7 +252,7 @@ fn stroke_shape(&self, rect: Rect, shape: Shape, width: i32, ink: Ink)
 The stroke lies inside `rect`, as `stroke_rect` does. A width of half the
 shorter side or more fills the shape.
 
-#### `host::Canvas::draw_thick_line`
+#### `host::Surface::draw_thick_line`
 
 A line in `ink`, `width` pixels wide, centred on the line from `from` to `to`.
 
@@ -262,7 +262,7 @@ fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink)
 
 The default lays `width` one-pixel lines side by side.
 
-#### `host::Canvas::fill_triangle`
+#### `host::Surface::fill_triangle`
 
 Fills the triangle with corners `a`, `b` and `c`, edges included.
 
@@ -270,7 +270,7 @@ Fills the triangle with corners `a`, `b` and `c`, edges included.
 fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink)
 ```
 
-#### `host::Canvas::draw_text_ink`
+#### `host::Surface::draw_text_ink`
 
 `draw_text` in `ink`: `Ink::White` is light text on a dark fill.
 
@@ -288,7 +288,7 @@ fn draw_text_ink(
 The default can only draw ink, so a backend that leaves it alone shows white
 text as black. Override it.
 
-#### `host::Canvas::describe`
+#### `host::Surface::describe`
 
 Reports what a component is, for tests: its `kind`, the `rect` it drew in, its
 `label` and its state as `key=value` pairs.
@@ -315,7 +315,7 @@ pub trait TextMetrics
 
 The framework never estimates a glyph's size. An estimate drifts from what is
 painted and pushes content off the panel, so every width and height is asked of
-the same font engine [`host::Canvas::draw_text`](#hostcanvasdraw_text) paints
+the same font engine [`host::Surface::draw_text`](#hostsurfacedraw_text) paints
 with. A widget reaches these through [`Font`](text.md#font), which
 also answers zero for a font this build lacks without asking the host.
 
@@ -385,7 +385,7 @@ It is asked without a style, so it must hold the tallest style the face is
 drawn in: `xpui-embedded-graphics` answers with the band of the face's
 tallest style, so a bold taller than its regular stays inside it.
 
-**See also:** [`host::Canvas::draw_text`](#hostcanvasdraw_text), [`Font`](text.md#font)
+**See also:** [`host::Surface::draw_text`](#hostsurfacedraw_text), [`Font`](text.md#font)
 
 ## `host::Chrome`
 
@@ -400,7 +400,7 @@ them out and the host paints them, so a [Rust](https://rust-lang.org/) screen an
 same pixels, and both follow the user's theme without the framework knowing
 what a theme is. A host sitting on a component library answers by calling it.
 One sitting on a drawing library takes all eleven painting methods from
-`xpui-chrome`'s `plain_chrome!`, which paints them with its own `Canvas`.
+`xpui-chrome`'s `plain_chrome!`, which paints them with its own `Surface`.
 
 A screen reaches these through [`Theme`](theme.md#theme) and
 [`ScreenChrome`](renderer.md#screenchrome), never through the trait.
@@ -443,6 +443,7 @@ null one across the ABI.
 **Example — what `None` paints**
 
 ```rust
+# #[cfg(feature = "engine")] {
 use xpui::host::Chrome;
 use xpui::testing::{self, TestHost};
 
@@ -453,6 +454,7 @@ TestHost.draw_header(None, Some("12:04"));     // the band, with no title
 xpui::ScreenChrome::draw_screen_header();      // the screen's own, fetched first
 
 assert_eq!(testing::drawn_headers(), [None, Some("Test".to_string())]);
+# }
 ```
 
 #### `host::Chrome::draw_sub_header`
@@ -652,10 +654,10 @@ assert_eq!(row_height(&row, 1), 40);
 
 ## `host::raster::fill_shape`
 
-The default [`Canvas::fill_shape`](#hostcanvasfill_shape).
+The default [`Surface::fill_shape`](#hostsurfacefill_shape).
 
 ```text
-pub fn fill_shape<C: Canvas + ?Sized>(canvas: &C, rect: Rect, shape: Shape, ink: Ink)
+pub fn fill_shape<C: Surface + ?Sized>(canvas: &C, rect: Rect, shape: Shape, ink: Ink)
 ```
 
 A backend that overrides a shape call with a native primitive calls these
@@ -666,24 +668,24 @@ fallback cannot recurse. The fui backend draws every grey shape this way.
 
 ## `host::raster::stroke_shape`
 
-The default [`Canvas::stroke_shape`](#hostcanvasstroke_shape).
+The default [`Surface::stroke_shape`](#hostsurfacestroke_shape).
 
 ```text
-pub fn stroke_shape<C: Canvas + ?Sized>(canvas: &C, rect: Rect, shape: Shape, width: i32, ink: Ink)
+pub fn stroke_shape<C: Surface + ?Sized>(canvas: &C, rect: Rect, shape: Shape, width: i32, ink: Ink)
 ```
 
 ## `host::raster::thick_line`
 
-The default [`Canvas::draw_thick_line`](#hostcanvasdraw_thick_line).
+The default [`Surface::draw_thick_line`](#hostsurfacedraw_thick_line).
 
 ```text
-pub fn thick_line<C: Canvas + ?Sized>(canvas: &C, from: Point, to: Point, width: i32, ink: Ink)
+pub fn thick_line<C: Surface + ?Sized>(canvas: &C, from: Point, to: Point, width: i32, ink: Ink)
 ```
 
 ## `host::raster::fill_triangle`
 
-The default [`Canvas::fill_triangle`](#hostcanvasfill_triangle).
+The default [`Surface::fill_triangle`](#hostsurfacefill_triangle).
 
 ```text
-pub fn fill_triangle<C: Canvas + ?Sized>(canvas: &C, a: Point, b: Point, c: Point, ink: Ink)
+pub fn fill_triangle<C: Surface + ?Sized>(canvas: &C, a: Point, b: Point, c: Point, ink: Ink)
 ```

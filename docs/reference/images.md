@@ -9,7 +9,7 @@ guessed.
 ![A book row: a book icon in outline beside Middlemarch in bold over George Eliot in the small interface face, and a bookmark ribbon at the far edge](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/text_overview.png)
 
 [Text and fonts](text.md) is the other half of what puts something on the
-panel. [Canvas and chrome](canvas-and-chrome.md) is how a host draws the bitmaps
+panel. [Surface and chrome](canvas-and-chrome.md) is how a host draws the bitmaps
 and icons these name. This page is what each piece does.
 
 ## Topics
@@ -93,13 +93,14 @@ let row: HStack<()> =
 **Example — a buffer too short for its size**
 
 ```rust
-use xpui::{Image, Size, View};
+use xpui::{Image, Size, Element};
+use xpui::testing::Node;
 
 static SHORT: [u8; 4] = [0; 4];
 
 let mut image = Image::new(&SHORT, 16, 16); // needs 32 bytes
-View::<()>::measure(&mut image, Size::new(480, 800));
-assert_eq!(View::<()>::size(&image), Size::ZERO);
+Node::<()>::measure(&mut image, Size::new(480, 800));
+assert_eq!(Node::<()>::size(&image), Size::ZERO);
 ```
 
 ### Creating an image
@@ -296,7 +297,7 @@ pub fn new(kind: u16) -> Self
 The arrow back: a shaft and two head strokes, pointing left.
 
 ```text
-pub struct BackArrow
+pub struct BackArrow<M>
 ```
 
 Drawn from the shared primitives rather than asked of the host's icon set,
@@ -342,21 +343,22 @@ pub fn size(self, edge: i32) -> Self
 
 #### `BackArrow::draw`
 
-Draws the arrow in the square at the top left of `rect`, its edge the shorter of `rect`'s sides.
+Draws the arrow on `canvas`, in the square at the top left of `rect`, its edge the shorter of `rect`'s sides.
 
 ```text
-pub fn draw(rect: Rect)
+pub fn draw<C: Surface + ?Sized>(canvas: &C, rect: Rect)
 ```
 
 For a host's icon set that wants the same glyph under its own name: the
-chrome's `Icon::Back` is this. An edge under 8 pixels draws nothing.
+chrome's `Icon::Back` is this, drawn on the backend whose icon it is. An edge
+under 8 pixels draws nothing.
 
 #### `BackArrow::draw_facing`
 
 [`draw`](#backarrowdraw), pointing right when `right`.
 
 ```text
-pub fn draw_facing(rect: Rect, right: bool)
+pub fn draw_facing<C: Surface + ?Sized>(canvas: &C, rect: Rect, right: bool)
 ```
 
 #### `BackArrow::stroke_width`

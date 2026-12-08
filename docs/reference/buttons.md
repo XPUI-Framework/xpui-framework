@@ -20,7 +20,7 @@ badge are as tall as what they show.
 A button: a label in a capsule as tall as the screen's bar, that sends a message when tapped or confirmed.
 
 ```text
-pub struct PushButton<M>
+pub struct PushButton<'a, M>
 ```
 
 #### `PushButton::new`
@@ -36,7 +36,7 @@ pub fn new(title: impl Into<String>, message: M) -> Self
 A button showing `view` rather than a title, that sends `message`.
 
 ```text
-pub fn label(view: impl View<M> + 'static, message: M) -> Self
+pub fn label(view: impl Element<M> + 'a, message: M) -> Self where M: 'static,
 ```
 
 #### `PushButton::style`
@@ -66,7 +66,7 @@ pub enum ButtonStyle
 An icon and a title, as one view.
 
 ```text
-pub struct Label
+pub struct Label<M>
 ```
 
 #### `Label::new`
@@ -137,8 +137,10 @@ pub fn on_tap(self, message: M) -> Self
 
 A short label on a rounded plaque, its state shown by the plaque itself rather than described in a sentence: a row's clue, a count, a tag.
 
+A to-do or wrong badge paints paper inside its outline: it is opaque, never see-through, over whatever lies under it.
+
 ```text
-pub struct Badge
+pub struct Badge<M>
 ```
 
 #### `Badge::new`
@@ -147,6 +149,14 @@ A badge showing `text`, to do.
 
 ```text
 pub fn new(text: impl Into<String>) -> Self
+```
+
+#### `Badge::font`
+
+Sets its text in `font`, bold: the small face (`Font::ui_small()`) for clues beside cells too small for a badge in the body's.
+
+```text
+pub fn font(self, font: Font) -> Self
 ```
 
 #### `Badge::state`

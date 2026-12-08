@@ -62,7 +62,7 @@ and [`App`](app.md#app) keeps a stack of them.
 **Example — the minimal screen**
 
 ```rust
-use xpui::{NavigationScreen, Screen, Stepper, Text, View, vstack};
+use xpui::{NavigationScreen, Screen, Stepper, Text, Element, vstack};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -77,7 +77,7 @@ struct Brightness {
 impl Screen for Brightness {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(vstack![12;
             Text::new("Brightness"),
             Stepper::new(self.level).on_change(Msg::Set).on_step(Msg::Step),
@@ -105,9 +105,14 @@ assert_eq!(screen.level, 39);
 **Example — a timeout in `tick`**
 
 ```rust
-use xpui::{App, Screen, Text, View, millis, request_update, testing};
+use xpui::{App, Element, Screen, Text, millis, testing};
 
 const IDLE_MS: u32 = 30_000;
+
+#[derive(Clone, Copy)]
+enum Msg {
+    Idle,
+}
 
 struct Reader {
     last_touched: u32,
@@ -115,21 +120,23 @@ struct Reader {
 }
 
 impl Screen for Reader {
-    type Message = ();
+    type Message = Msg;
 
-    fn tick(&mut self) {
+    fn tick(&self) -> Option<Msg> {
         // Nothing ever arrives to say a screen has been left alone.
-        if !self.dimmed && millis().wrapping_sub(self.last_touched) > IDLE_MS {
-            self.dimmed = true;
-            request_update();
-        }
+        let idle = millis().wrapping_sub(self.last_touched) > IDLE_MS;
+        (!self.dimmed && idle).then_some(Msg::Idle)
     }
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<Msg> {
         Text::new(if self.dimmed { "Dimmed" } else { "Chapter 1" })
     }
 
-    fn update(&mut self, _message: ()) {}
+    fn update(&mut self, message: Msg) {
+        match message {
+            Msg::Idle => self.dimmed = true,
+        }
+    }
 }
 
 testing::install();
@@ -138,13 +145,13 @@ app.render();
 
 testing::set_millis(31_000);
 app.tick(); // no input arrived, and `tick` ran anyway
-assert!(app.is_dirty(), "the screen asked for a repaint");
+assert!(app.is_dirty(), "its message was applied, and the panel follows");
 ```
 
 **Example — claiming keys and swipes**
 
 ```rust
-use xpui::{App, Button, Screen, SwipeDir, Text, View, testing};
+use xpui::{App, Button, Screen, SwipeDir, Text, Element, testing};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -158,7 +165,7 @@ struct Book {
 impl Screen for Book {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         Text::new("It was a dark and stormy night.")
     }
 
@@ -200,7 +207,7 @@ assert!(!app.is_running());
 **Example — closing on a tap outside**
 
 ```rust
-use xpui::{Point, Screen, Text, View, finish_screen};
+use xpui::{Point, Screen, Text, Element, finish_screen};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -212,7 +219,7 @@ struct Saved;
 impl Screen for Saved {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         Text::new("Saved")
     }
 
@@ -239,7 +246,7 @@ assert!(Saved.on_background_tap(Point::new(10, 700)).is_some());
 
 ```rust
 use core::sync::atomic::{AtomicBool, Ordering};
-use xpui::{App, Button, Screen, Text, View, testing};
+use xpui::{App, Button, Screen, Text, Element, testing};
 
 static SCANNING: AtomicBool = AtomicBool::new(false);
 
@@ -247,7 +254,7 @@ struct Home;
 
 impl Screen for Home {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         Text::new("Home")
     }
     fn update(&mut self, _message: ()) {}
@@ -258,7 +265,7 @@ struct Networks;
 impl Screen for Networks {
     type Message = ();
 
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         Text::new("Scanning")
     }
 
@@ -287,13 +294,14 @@ assert_eq!(app.depth(), 1);
 **Example — an overlay**
 
 ```rust
-use xpui::{App, NavigationScreen, OverlayPanel, Screen, Text, View, testing, vstack};
+use xpui::{App, NavigationScreen, OverlayPanel, Screen, Text, Element, testing, vstack};
+use xpui::testing::Node;
 
 struct Library;
 
 impl Screen for Library {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         NavigationScreen::new(vstack![12; Text::new("Dune"), Text::new("Emma"), Text::new("Ivanhoe")])
     }
     fn update(&mut self, _message: ()) {}
@@ -306,7 +314,7 @@ struct Sort;
 
 impl Screen for Sort {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         OverlayPanel::new(vstack![0; Text::new("By title")])
     }
     fn update(&mut self, _message: ()) {}
@@ -338,13 +346,13 @@ host reports none, so this calls `App::home_gesture`, as a host with a home key
 of its own would.
 
 ```rust
-use xpui::{App, Screen, Text, View, finish_screen, testing};
+use xpui::{App, Screen, Text, Element, finish_screen, testing};
 
 struct Page(&'static str);
 
 impl Screen for Page {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         Text::new(self.0)
     }
     fn update(&mut self, _message: ()) {}
@@ -354,7 +362,7 @@ struct Frontlight;
 
 impl Screen for Frontlight {
     type Message = ();
-    fn body(&self) -> impl View<()> {
+    fn body(&self) -> impl Element<()> {
         Text::new("Frontlight")
     }
     fn update(&mut self, _message: ()) {}
@@ -400,12 +408,22 @@ flip, so a message applied twice does no harm.
 Describes the screen.
 
 ```text
-fn body(&self) -> impl View<Self::Message>
+fn body(&self) -> impl Element<Self::Message>
 ```
 
-A pure function of `self`: no device writes, no state changes. The tree it
-returns is measured, walked and dropped, and the next frame builds another, so
-there is no stored tree to disagree with the screen's fields. Return a
+What a screen shows is a function of its state alone. State changes only in
+[`update`](#screenupdate) and the lifecycle hooks
+([`on_enter`](#screenon_enter), [`on_cover`](#screenon_cover),
+[`on_uncover`](#screenon_uncover)), so a body reads its fields and nothing
+else: no clock, no file, no device, and no device writes. Time reaches a
+screen as a message from [`tick`](#screentick): read
+[`millis`](renderer.md#millis) there or in `update`, never in a body. A `Cell`
+or `RefCell` the body writes through `&self` breaks the rule by the side door:
+what it would hold is a field that `update` sets.
+
+The tree a body returns is measured, walked and dropped, and the next frame
+builds another, so there is no stored tree to disagree with the screen's
+fields. Return a
 [`NavigationScreen`](navigation.md#navigationscreen) for an ordinary page, or
 an [`OverlayPanel`](navigation.md#overlaypanel) from an overlay.
 
@@ -502,25 +520,27 @@ instead. An `OverlayPanel` usually wants `None`.
 
 #### `Screen::tick`
 
-A frame happened.
+A frame happened: return a message if something the screen waits on arrived.
 
 ```text
-fn tick(&mut self)
+fn tick(&self) -> Option<Self::Message>
 ```
 
 Called once per frame on the screen on top, **before any input is considered,
 and on frames where none arrived**. Every other method fires because something
 arrived; this one fires because nothing did, so it is where a countdown, a
-timeout or an auto-refresh notices a deadline has passed. A screen further down
-the stack does not tick.
+timeout, an auto-refresh or a reply the screen is waiting on is noticed. A
+screen further down the stack does not tick.
 
 It takes no argument on purpose. A screen that wants the time asks
-`millis()` and compares. The runtime does not assume a tick changed anything,
-so a screen that changes what it shows calls `request_update`.
+`millis()` and compares. It changes nothing itself: it returns a message, which
+goes to `update` like a tap's, and the runtime repaints. Return `None` on the
+frames where nothing happened, or the panel is repainted every frame.
 
 #### `Screen::on_enter`
 
-The screen was pushed, before its first frame.
+The screen was pushed, before its first frame. A pop that shows it again calls
+`on_uncover` instead.
 
 ```text
 fn on_enter(&mut self)
@@ -529,9 +549,30 @@ fn on_enter(&mut self)
 A screen uncovered by a pop is not told. Calling `present` from here is
 allowed, and lands at the end of the next frame.
 
+#### `Screen::on_cover`
+
+A screen pushed over this one hides it: let go of what can be built again, such
+as a feed's page, so a stack many screens deep need not hold them all. An
+overlay hides nothing and does not cover; a screen replacing the one above
+changes nothing beneath. On a firmware that owns the stack itself (fui), only
+the firmware can say, and it does not.
+
+```text
+fn on_cover(&mut self)
+```
+
+#### `Screen::on_uncover`
+
+The screen over this one was popped and this one shows again: build what
+`on_cover` let go, before the next frame.
+
+```text
+fn on_uncover(&mut self)
+```
+
 #### `Screen::on_exit`
 
-The screen is being popped.
+The screen is being popped. A push that hides it calls `on_cover` instead.
 
 ```text
 fn on_exit(&mut self)

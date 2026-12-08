@@ -22,7 +22,8 @@ a row in a screen somebody else wrote are the same row:
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{App, List, ListRow, NavigationScreen, View, testing};
+use xpui::{App, List, ListRow, NavigationScreen, Element, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Message {
@@ -34,7 +35,7 @@ struct Settings;
 impl Screen for Settings {
     type Message = Message;
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Wi-Fi").value("Off").on_tap(Message::Open(0)))
@@ -81,12 +82,12 @@ application to `present` another, and the application owns the stack:
 
 ```rust
 # use xpui::screen::Screen;
-# use xpui::{List, ListRow, NavigationScreen, Text, View, present, vstack};
+# use xpui::{List, ListRow, NavigationScreen, Text, Element, present, vstack};
 # #[derive(Clone, Copy)] enum Message { Open }
 struct Detail;
 # impl Screen for Detail {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> {
+#     fn body(&self) -> impl Element<()> {
 #         NavigationScreen::new(vstack![0; Text::new("Wi-Fi")]).title("Wi-Fi")
 #     }
 #     fn update(&mut self, _: ()) {}
@@ -95,7 +96,7 @@ struct Detail;
 # struct Settings;
 # impl Screen for Settings {
 #     type Message = Message;
-#     fn body(&self) -> impl View<Message> {
+#     fn body(&self) -> impl Element<Message> {
 #         NavigationScreen::new(List::new().push(ListRow::new("Wi-Fi").on_tap(Message::Open)))
 #     }
 fn update(&mut self, message: Message) {
@@ -132,11 +133,11 @@ The answer is one call, and it is not discoverable from the reference:
 
 ```rust
 # use xpui::screen::Screen;
-# use xpui::{App, Button, NavigationScreen, Text, View, testing, vstack};
+# use xpui::{App, Button, NavigationScreen, Text, Element, testing, vstack};
 # struct Menu;
 # impl Screen for Menu {
 #     type Message = ();
-#     fn body(&self) -> impl View<()> { NavigationScreen::new(vstack![0; Text::new("Menu")]) }
+#     fn body(&self) -> impl Element<()> { NavigationScreen::new(vstack![0; Text::new("Menu")]) }
 #     fn update(&mut self, _: ()) {}
 # }
 # testing::install();
@@ -164,7 +165,8 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use xpui::screen::Screen;
-use xpui::{App, NavigationScreen, ScrollView, Text, View, testing, vstack};
+use xpui::{App, NavigationScreen, ScrollView, Text, Element, testing, vstack};
+use xpui::testing::Node;
 
 struct About {
     lines: Vec<String>,
@@ -180,7 +182,7 @@ impl About {
 impl Screen for About {
     type Message = ();
 
-    fn body(&self) -> impl View<Self::Message> {
+    fn body(&self) -> impl Element<Self::Message> {
         let mut lines = vstack![10];
         // Taller than the panel on purpose. Content that fits scrolls no
         // further than content with no ScrollView around it, so a test built
@@ -217,13 +219,13 @@ were offered and three of them added together must not wrap into a negative.
 That is why layout arithmetic here saturates, and it is worth knowing before
 you write a view that reports its own height.
 
-## 4. Your own widget
+## 4. Your own component
 
 When a `List`, a `Stepper`, a `Toggle` and a `Modal` are not the thing you
-need, write a `View`. That is a trait with three required
-methods — `measure`, `size` and `render` — and
-[`writing-a-widget.md`](writing-a-widget.md) is the walk through them,
-including the one about tap targets that a stack-depth test cannot catch.
+need, write a `View`: a struct holding what it shows, with one required
+method, `body`, that composes stacks, text, shapes and modifiers.
+[`writing-a-component.md`](writing-a-component.md) is the walk through one,
+from the struct to its test.
 
 Before you do, one rule that bites hardest here:
 
@@ -236,7 +238,7 @@ the `String` in `update`, when the value actually changes. `Slider` and
 ## Where next
 
 - [`reference.md`](reference.md) — every widget, modifier and host trait
-- [`writing-a-widget.md`](writing-a-widget.md) — adding to the framework
+- [`writing-a-component.md`](writing-a-component.md) — your own components
 - [`testing.md`](testing.md) — the four layers, and eight tests this repository
   shipped that could not fail
 - [`architecture.md`](architecture.md) — how one frame actually runs

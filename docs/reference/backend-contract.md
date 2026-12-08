@@ -2,21 +2,21 @@
 
 What `xpui` needs from whatever hosts it, as five traits and the functions that
 install them. The framework never talks to a backend directly: a host
-implements [`host::Canvas`](canvas-and-chrome.md#hostcanvas),
+implements [`host::Surface`](canvas-and-chrome.md#hostsurface),
 [`host::TextMetrics`](canvas-and-chrome.md#hosttextmetrics),
 [`host::Chrome`](canvas-and-chrome.md#hostchrome),
 [`host::InputSource`](#hostinputsource) and
 [`host::Clock`](#hostclock) on one type, which makes it a
 [`host::Host`](#hosthost), and hands a `'static` reference to
 [`host::install`](#hostinstall) before the first frame. None of these names is
-re-exported at the crate root, so a backend writes `xpui::host::Canvas`, and a
+re-exported at the crate root, so a backend writes `xpui::host::Surface`, and a
 screen never has a reason to.
 
 [The host contract](../host.md) explains what each trait owes the framework and
 what is easy to get wrong. [Writing a backend](../writing-a-backend.md) walks
 through building one, a trait at a time. This page is the `Host` object, input,
 the clock and installation, method by method; the three drawing traits are
-[Canvas and chrome](canvas-and-chrome.md). The navigation trait a shell
+[Surface and chrome](canvas-and-chrome.md). The navigation trait a shell
 installs beside the host is [`Navigator`](navigation.md#navigator).
 
 ## Topics
@@ -33,9 +33,9 @@ installs beside the host is [`Navigator`](navigation.md#navigator).
 
 ## Who implements what
 
-| Implementation | Canvas, TextMetrics, InputSource, Clock | Chrome |
+| Implementation | Surface, TextMetrics, InputSource, Clock | Chrome |
 |---|---|---|
-| `xpui-embedded-graphics` | by hand, over a `DrawTarget` | from `xpui_chrome::plain_chrome!`, painted with its own `Canvas` |
+| `xpui-embedded-graphics` | by hand, over a `DrawTarget` | from `xpui_chrome::plain_chrome!`, painted with its own `Surface` |
 | `xpui-fui` | by hand, across a C ABI into [FreeInkUI](https://github.com/Free-Ink/freeink-sdk/tree/main/libs/ui/FreeInkUI) | by hand, the same way |
 | the fake host, `xpui::testing::TestHost` | by hand, recording every call | by hand, recording every call |
 
@@ -48,7 +48,7 @@ it behind interior mutability, and the whole type must be `Sync`.
 Everything a backend must provide, as one object implementing all five traits.
 
 ```text
-pub trait Host: Canvas + TextMetrics + Chrome + InputSource + Clock + Sync
+pub trait Host: Surface + TextMetrics + Chrome + InputSource + Clock + Sync
 ```
 
 A host installs a single value and the framework keeps one pointer. Nothing
@@ -70,14 +70,14 @@ goes nowhere. It is the shape a new backend starts from, and it installs.
 
 ```rust
 use xpui::host::{
-    self, Button, Canvas, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint,
+    self, Button, Surface, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint,
     IconRef, InputSource, RowField, TextMetrics, ThemeMetric,
 };
 use xpui::{Point, Rect, Size, SwipeDir};
 
 struct Skeleton;
 
-impl Canvas for Skeleton {
+impl Surface for Skeleton {
     fn screen_size(&self) -> Size { Size::new(480, 800) }
     fn clear(&self) {}
     fn draw_text(&self, _origin: Point, _text: &str, _font: FontId, _style: FontStyle) {}
@@ -140,6 +140,8 @@ impl InputSource for Skeleton {
     fn was_released(&self, _button: Button) -> bool { false }
     fn has_touch(&self) -> bool { false }
     fn has_left_right_keys(&self) -> bool { false }
+    fn has_keys(&self) -> bool { true }
+    fn has_touchscreen(&self) -> bool { false }
     fn tap(&self) -> Option<Point> { None }
     fn touch_held(&self) -> Option<Point> { None }
     fn touch_released(&self) -> bool { false }
@@ -182,9 +184,11 @@ the framework may ask the same question more than once per frame. A host
 latches what its event loop saw at the top of a frame, and answers from that
 until the next one.
 
-One method is not about a frame at all:
-[`host::InputSource::has_left_right_keys`](#hostinputsourcehas_left_right_keys)
-describes the device, and answers the same every time. A screen reaches the
+Three methods are not about a frame at all:
+[`host::InputSource::has_left_right_keys`](#hostinputsourcehas_left_right_keys),
+[`host::InputSource::has_keys`](#hostinputsourcehas_keys) and
+[`host::InputSource::has_touchscreen`](#hostinputsourcehas_touchscreen)
+describe the device, and answer the same every time. A screen reaches the
 rest through [`Input`](input.md#input-1).
 
 ### Required methods
@@ -250,6 +254,38 @@ its behalf.
 > whichever behaviour a default picked, with nothing to notice. When unsure,
 > `false` is the safe answer: a control told the keys are missing costs a
 > keystroke, and one told they exist when they do not cannot be changed at all.
+
+#### `host::InputSource::has_keys`
+
+Whether the device has keys at all: any of the `Button`s.
+
+```text
+fn has_keys(&self) -> bool
+```
+
+Without keys only a swipe that moves the selection can move the focus, so a
+screen starts with none and draws no focus ring until a key arrives after all,
+or such a swipe brings it in (on the first control going forward, the last
+going back).
+
+> [!IMPORTANT]
+> **Deliberately not defaulted**, like `has_left_right_keys`: a touch-only
+> device that inherited `true` would show a ring no one can move.
+
+#### `host::InputSource::has_touchscreen`
+
+Whether the device has a touchscreen at all, whether or not a finger is on it now.
+
+```text
+fn has_touchscreen(&self) -> bool
+```
+
+What waits for a tap, such as a hint shown only after a tap on nothing,
+shows at once on a device without one, where no tap comes.
+
+> [!IMPORTANT]
+> **Deliberately not defaulted**, like `has_keys`: a buttons-only device that
+> inherited `true` would wait for a tap forever.
 
 #### `host::InputSource::tap`
 

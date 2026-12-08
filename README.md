@@ -59,7 +59,7 @@ Nothing is on [crates.io](https://crates.io/) yet, which is why the dependency a
 screen is a struct that says what it looks like and how it changes:
 
 ```rust
-use xpui::{vstack, NavigationScreen, Screen, Stepper, Text, View};
+use xpui::{vstack, NavigationScreen, Screen, Stepper, Text, Element};
 
 struct Brightness {
     level: i32,
@@ -81,7 +81,7 @@ impl Screen for Brightness {
         Some("Brightness")
     }
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(vstack![12;
             Text::new(&self.label),
             Stepper::new(self.level)

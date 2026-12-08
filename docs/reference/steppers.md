@@ -60,7 +60,8 @@ glyphs and no focus stop.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, Stepper, View, testing};
+use xpui::{Button, NavigationScreen, Reading, Screen, Stepper, Element, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -74,8 +75,8 @@ struct Contrast {
 impl Screen for Contrast {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
-        NavigationScreen::new(Stepper::ranged(self.level, 10).on_change(Msg::Contrast).title("Contrast"))
+    fn body(&self) -> impl Element<Msg> {
+        NavigationScreen::new(Stepper::ranged(Reading { value: self.level, max: 10 }).on_change(Msg::Contrast).title("Contrast"))
     }
 
     fn update(&mut self, message: Msg) {
@@ -109,7 +110,7 @@ A stepper has no `without_focus`: it is the larger control that owns the stop.
 **Example — a brightness setting**
 
 ```rust
-use xpui::{NavigationScreen, Screen, Stepper, View};
+use xpui::{NavigationScreen, Screen, Stepper, Element};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -124,7 +125,7 @@ struct Display {
 impl Screen for Display {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(
             Stepper::new(self.brightness)
                 .on_change(Msg::Brightness)
@@ -183,21 +184,21 @@ pub fn new(value: i32) -> Self
 
 #### `Stepper::ranged`
 
-A stepper over 0..=`max`.
+A stepper at `reading.value`, over 0..=`reading.max`.
 
 ```text
-pub fn ranged(value: i32, max: i32) -> Self
+pub fn ranged(reading: Reading) -> Self
 ```
 
 | Parameter | Meaning |
 |---|---|
-| `value` | What it reads now. |
-| `max` | The top of the range, which an open edit is held inside. The bottom is always 0. |
+| `reading.value` | What it reads now. |
+| `reading.max` | The top of the range, which an open edit is held inside. The bottom is always 0. |
 
 **Example — minutes up to two hours**
 
 ```rust
-use xpui::{NavigationScreen, Screen, Stepper, View};
+use xpui::{NavigationScreen, Reading, Screen, Stepper, Element};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -212,9 +213,9 @@ struct SleepTimer {
 impl Screen for SleepTimer {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(
-            Stepper::ranged(self.minutes, 120)
+            Stepper::ranged(Reading { value: self.minutes, max: 120 })
                 .on_change(Msg::SetMinutes)
                 .on_step(Msg::StepMinutes)
                 .title("Sleep after")
@@ -261,7 +262,8 @@ keys, and `on_change` keeps the track and the edit.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, Stepper, View, testing};
+use xpui::{Button, NavigationScreen, Screen, Stepper, Element, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -276,7 +278,7 @@ struct Frontlight {
 impl Screen for Frontlight {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(Stepper::new(self.level).on_change(Msg::Set).on_step(Msg::Step))
     }
 

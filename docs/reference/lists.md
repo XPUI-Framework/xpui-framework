@@ -53,7 +53,7 @@ not fit are neither drawn nor focusable. Put a list longer than the panel in a
 **Example — a settings screen**
 
 ```rust
-use xpui::{List, ListRow, NavigationScreen, Screen, View};
+use xpui::{List, ListRow, NavigationScreen, Screen, Element};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -68,7 +68,7 @@ struct Settings {
 impl Screen for Settings {
     type Message = Msg;
 
-    fn body(&self) -> impl View<Msg> {
+    fn body(&self) -> impl Element<Msg> {
         NavigationScreen::new(
             List::new()
                 .push(
@@ -335,7 +335,7 @@ assert_eq!(list.len(), 2);
 A heading with content beneath it, for splitting a screen into groups.
 
 ```text
-pub struct Section<M>
+pub struct Section<'a, M>
 ```
 
 ![Two sections, Display and Power, each a heading with a rule and a one-row list beneath it](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/lists_section.png)
@@ -373,7 +373,7 @@ let screen: VStack<Msg> = vstack![16;
 `content` under a heading reading `title`.
 
 ```text
-pub fn new(title: impl Into<String>, content: impl View<M> + 'static) -> Self
+pub fn new(title: impl Into<String>, content: impl Element<M> + 'a) -> Self
 ```
 
 ## `Divider`
@@ -381,13 +381,14 @@ pub fn new(title: impl Into<String>, content: impl View<M> + 'static) -> Self
 A line spanning the width it is given, for separating sections.
 
 ```text
-pub struct Divider
+pub struct Divider<M>
 ```
 
 ![Wi-Fi and Bluetooth separated by a one-pixel rule](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/lists_divider.png)
 
-A divider is one pixel tall and as wide as its parent offers. It carries no
-message type of its own, so it sits in any stack, and it is `Default`.
+A divider is one pixel tall and as wide as its parent offers. It takes its
+message type from the stack it sits in, and it is `Default`. It keeps to the
+frame it is given: the rule under a screen's bar is the screen's.
 
 ```rust
 use xpui::{Divider, Text, VStack, vstack};
@@ -434,10 +435,3 @@ The rule's ink; `Ink::Grey` is a dithered rule.
 pub fn ink(mut self, ink: Ink) -> Self
 ```
 
-#### `Divider::full_bleed`
-
-Runs the rule across the whole panel, past the margins its parent keeps; a vertical rule is unaffected.
-
-```text
-pub fn full_bleed(mut self) -> Self
-```
