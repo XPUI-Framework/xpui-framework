@@ -7,10 +7,11 @@
 //! Free of the message type, so every screen shares one copy of the code.
 
 use crate::geometry::{Point, Rect, Size};
-use crate::host::text_layout::draw_truncated;
-use crate::host::{Font, Ink, Renderer};
+use alloc::string::String;
+
+use crate::host::{Font, Ink, Renderer, ScreenChrome, Theme, ThemeMetric};
 use crate::layout::{RING_REACH, touch_area};
-use crate::widgets::BackArrow;
+use crate::widgets::{BackArrow, Paging};
 
 /// What draws the way back, once something in the app can push a screen.
 ///
@@ -27,7 +28,7 @@ static mut ARROW: Option<fn(Rect)> = None;
 pub(crate) fn link_back_arrow() {
     // Safety: frames run on one thread, and nothing holds a reference to the
     // static: it is written and read by value.
-    unsafe { ARROW = Some(BackArrow::draw) }
+    unsafe { ARROW = Some(arrow_on_host) }
 }
 
 /// Tests run on many threads and draw pushed screens without pushing them:
@@ -43,31 +44,60 @@ fn back_arrow() -> Option<fn(Rect)> {
 
 #[cfg(any(test, feature = "testing"))]
 fn back_arrow() -> Option<fn(Rect)> {
-    Some(BackArrow::draw)
+    Some(arrow_on_host)
 }
 
-/// Between the arrow and the title, and between the title and the detail
-/// or the toolbar.
+/// The arrow the bar draws, on the installed host.
+fn arrow_on_host(rect: Rect) {
+    BackArrow::draw_on_host(rect, false);
+}
+
+/// Between the arrow and the title, and before the toolbar.
+///
+/// This gap, the [`detail_gap`], the arrow's size (a line tall) and its
+/// three 3-px strokes come from the screen standards (dessen's
+/// `docs/writing-apps.md`), not from the theme. The bar's height and top do
+/// come from the theme: a preset with a
+/// `TopPadding` of 0 puts a toolbar button's focus ring partly above the
+/// screen, where it is cut.
 pub(super) const GAP: i32 = 8;
+
+/// Between a title `title` wide and the detail (or the page) after it: two
+/// spaces of the bar's face, as the screen standards write a bar
+/// (`Shelf 1  3 of 7 plants`), so the two read as two parts, not one run of
+/// words and digits. None after no title, so a bar without one starts its
+/// detail where the title would.
+fn detail_gap(title: i32, ui: Font) -> i32 {
+    if title > 0 { ui.text_width("  ") } else { 0 }
+}
+
+/// How wide a title `title` wide is drawn in `room`, before a detail
+/// `detail` wide: whole when both fit; else never past the room, and never
+/// so wide that it leaves the detail less than half of it. The screen
+/// standards write a bar as a bold label and its detail, so beside a toolbar
+/// a long title is cut and the detail kept.
+fn fit_title(title: i32, detail: Option<i32>, room: i32, ui: Font) -> i32 {
+    let fitted = title.min(room).max(0);
+    match detail {
+        Some(detail) => {
+            let beside = room - detail - detail_gap(fitted, ui);
+            fitted.min(beside.max(room / 2))
+        }
+        None => fitted,
+    }
+}
 
 /// Clear space between the rule under the bar and anything drawn beside it:
 /// the bar's own controls above, the content's below. Nothing touches it.
 pub(super) const RULE_GAP: i32 = 2;
 
-/// Where a screen's parts go.
-#[derive(Default)]
-pub(super) struct Places {
-    pub(super) content: Rect,
-    pub(super) footer: Option<Point>,
-    pub(super) toolbar: Option<Point>,
-}
-
-/// The bar, measured into `band`.
+/// The bar, measured into a band `band` in size, drawn where the band's
+/// layer places it.
 pub(super) struct Bar {
-    pub(super) band: Rect,
-    /// Where the content, the footer and the toolbar go: worked out once,
-    /// when measured.
-    pub(super) places: Places,
+    pub(super) band: Size,
+    /// How wide the title and the detail may be together, with the way
+    /// back: the band, less a toolbar and its gap.
+    room: i32,
     /// Leads with the way back.
     pushed: bool,
     /// Has the rule underneath.
@@ -78,9 +108,10 @@ pub(super) struct Bar {
 }
 
 impl Bar {
-    /// The bar for `title` and `detail` in the theme's band, around a
-    /// toolbar `trailing` wide, `ruled` underneath or not. A pushed bar
-    /// shows no detail.
+    /// The bar for `title` and `detail` in the theme's band, in `room` of
+    /// it, `ruled` underneath or not. A pushed bar
+    /// shows no detail. An empty title, as a hidden one is, leaves the
+    /// detail where the title would be.
     ///
     /// Out of line: inlined into each screen type's runtime it costs more.
     #[inline(never)]
@@ -89,25 +120,21 @@ impl Bar {
         ruled: bool,
         title: &str,
         detail: Option<&str>,
-        trailing: i32,
+        room: i32,
     ) -> Bar {
         let band = super::band();
         let ui = Font::ui();
-        let room = band.width() - if trailing > 0 { trailing + GAP } else { 0 };
         let arrow = if pushed { ui.line_height() + GAP } else { 0 };
-        let title = ui.bold().text_width(title).min(room - arrow).max(0);
-        let detail = match detail {
-            Some(detail) if !pushed => ui.text_width(detail).min(room - title - GAP),
-            _ => 0,
-        };
-        let toolbar = (trailing > 0).then(|| Point::new(band.right() - trailing, band.y()));
+        let detail = detail
+            .filter(|_| !pushed)
+            .map(|detail| ui.text_width(detail));
+        let title = fit_title(ui.bold().text_width(title), detail, room - arrow, ui);
+        let detail = detail.map_or(0, |detail| {
+            detail.min(room - arrow - title - detail_gap(title, ui))
+        });
         Bar {
-            band,
-            places: Places {
-                content: super::content_area(ruled),
-                footer: None,
-                toolbar,
-            },
+            band: band.size,
+            room,
             pushed,
             ruled,
             title,
@@ -116,19 +143,38 @@ impl Bar {
     }
 
     /// Draws the bar, with the same strings it was measured with.
-    pub(super) fn render(&self, title: &str, detail: Option<&str>) {
+    pub(super) fn render(&self, at: Point, title: &str, detail: Option<&str>) {
         let detail = detail.filter(|_| !self.pushed);
-        crate::describe!("bar", self.band, title, "pushed" => crate::host::inspect::yes(self.pushed),
-            "detail" => detail.unwrap_or(""));
-        self.draw(title, self.title, detail, self.detail);
+        self.describe(at, title, detail.unwrap_or(""));
+        self.draw(at, title, self.title, detail, self.detail);
     }
 
-    /// Draws the bar with `page` where the detail goes, pushed or not, the
-    /// title cut short of room for it, beside a toolbar `trailing` wide.
-    pub(super) fn render_page(&self, title: &str, page: &str, trailing: i32) {
-        crate::describe!("bar", self.band, title, "pushed" => crate::host::inspect::yes(self.pushed), "detail" => page);
+    /// The band, its top-left corner at `at`.
+    fn band(&self, at: Point) -> Rect {
+        Rect {
+            origin: at,
+            size: self.band,
+        }
+    }
+
+    /// Reports the bar: its title, empty when hidden, whether it is pushed,
+    /// and its detail or page.
+    #[cfg(feature = "inspect")]
+    fn describe(&self, at: Point, title: &str, detail: &str) {
+        crate::describe!("bar", self.band(at), title,
+            "pushed" => crate::host::inspect::yes(self.pushed), "detail" => detail,
+            "title" => if title.is_empty() { "hidden" } else { "shown" });
+    }
+
+    #[cfg(not(feature = "inspect"))]
+    fn describe(&self, _: Point, _: &str, _: &str) {}
+
+    /// Makes room for `page` where the detail goes, pushed or not: the
+    /// title is cut short of it, and so is the way back, which ends where
+    /// the title does.
+    pub(super) fn fit_page(&mut self, page: &str) {
         let ui = Font::ui();
-        let room = self.band.width() - if trailing > 0 { trailing + GAP } else { 0 };
+        let room = self.room;
         let arrow = if self.pushed {
             ui.line_height() + GAP
         } else {
@@ -136,18 +182,41 @@ impl Bar {
         };
         // Never past the toolbar, however narrow the band.
         let width = ui.text_width(page).min(room - arrow).max(0);
-        let cut = self.title.min(room - arrow - width - GAP).max(0);
-        self.draw(title, cut, Some(page), width);
+        self.title = self
+            .title
+            .min(room - arrow - width - detail_gap(self.title, ui))
+            .max(0);
+        self.detail = width;
+    }
+
+    /// Draws the bar with `page` where the detail goes, in the room
+    /// [`fit_page`](Self::fit_page) made for it.
+    pub(super) fn render_page(&self, at: Point, title: &str, page: &str) {
+        self.describe(at, title, page);
+        self.draw(at, title, self.title, Some(page), self.detail);
     }
 
     /// Draws the arrow when pushed, the rule when ruled, `title` `title_width` wide and
     /// `detail` `detail_width` wide after it.
-    fn draw(&self, title: &str, title_width: i32, detail: Option<&str>, detail_width: i32) {
+    fn draw(
+        &self,
+        at: Point,
+        title: &str,
+        title_width: i32,
+        detail: Option<&str>,
+        detail_width: i32,
+    ) {
         let ui = Font::ui();
         let line = ui.line_height();
-        let y = self.band.y() + (self.band.height() - line) / 2;
-        let mut x = self.band.x();
+        let band = self.band(at);
+        let y = band.y() + (band.height() - line) / 2;
+        let mut x = band.x();
         if self.pushed {
+            // The arrow and the title are one way back, reported as the
+            // button a `BackButton` is.
+            crate::describe!("button",
+                Rect::new(x, band.y(), line + GAP + title_width, band.height()),
+                title, "role" => "back");
             if let Some(draw) = back_arrow() {
                 draw(Rect::new(x, y, line, line));
             }
@@ -155,33 +224,49 @@ impl Bar {
         }
         if self.ruled {
             // The rule under the bar, edge to edge, clear of the toolbar.
-            let width = Renderer::screen_size().width;
-            Renderer::fill_rect(Rect::new(0, rule_y(self.band), width, 1), true);
+            let rule = Rect::new(0, rule_y(band), Renderer::screen_size().width, 1);
+            crate::describe!("rule", rule, "", "vertical" => "no", "full" => "yes");
+            Renderer::fill_rect(rule, true);
         }
-        draw_truncated(Point::new(x, y), title, ui.bold(), title_width, Ink::Black);
+        Renderer::draw_truncated(Point::new(x, y), title, ui.bold(), title_width, Ink::Black);
         if let Some(detail) = detail {
-            let at = Point::new(x + title_width + GAP, y);
-            draw_truncated(at, detail, ui, detail_width, Ink::Black);
+            let at = Point::new(x + title_width + detail_gap(title_width, ui), y);
+            Renderer::draw_truncated(at, detail, ui, detail_width, Ink::Black);
         }
-    }
-
-    /// Makes room for a footer `footer` big under the content, and returns
-    /// the size left for the content.
-    pub(super) fn place_footer(&mut self, footer: Option<Size>) -> Size {
-        let (content, at) = super::areas(self.places.content, footer);
-        self.places.content = content;
-        self.places.footer = at;
-        content.size
     }
 
     /// Where a finger reaches the way back, on a pushed screen: the arrow
     /// and the title, as one target.
-    pub(super) fn back_area(&self) -> Option<Rect> {
+    pub(super) fn back_area(&self, at: Point) -> Option<Rect> {
         let line = Font::ui().line_height();
-        let (x, y) = (self.band.x(), self.band.y());
         let width = line + GAP + self.title;
         self.pushed
-            .then(|| touch_area(Rect::new(x, y, width, self.band.height())))
+            .then(|| touch_area(Rect::new(at.x, at.y, width, self.band.height)))
+    }
+}
+
+/// Draws a bar that shows the page a [`Paging`] is on: see [`show_page`].
+pub(super) type ShowPage = fn(&Paging, &Bar, Point, &str);
+
+/// Makes room in a bar for the page a [`Paging`] is on: see [`fit_page`].
+pub(super) type FitPage = fn(&Paging, &mut Bar);
+
+/// Draws `bar` with `title` and the page `paging` is on, as "2/5", where
+/// [`fit_page`] made room for it; with one page, the title alone.
+pub(super) fn show_page(paging: &Paging, bar: &Bar, at: Point, title: &str) {
+    let (page, count) = paging.state();
+    match count > 1 {
+        true => bar.render_page(at, title, &crate::join!(page + 1, "/", count)),
+        false => bar.render(at, title, None),
+    }
+}
+
+/// Cuts `bar`'s title short of room for the page `paging` is on, when there
+/// is more than one page.
+pub(super) fn fit_page(paging: &Paging, bar: &mut Bar) {
+    let (page, count) = paging.state();
+    if count > 1 {
+        bar.fit_page(&crate::join!(page + 1, "/", count));
     }
 }
 
@@ -189,4 +274,30 @@ impl Bar {
 /// focus ring of a toolbar button, which reaches out of the band.
 pub(super) fn rule_y(band: Rect) -> i32 {
     band.bottom() + RING_REACH + RULE_GAP
+}
+
+#[cfg(test)]
+mod tests;
+
+/// The bar's title: `title`, or the screen's own; none unless `titled`.
+/// Free of the message type, so every screen shares one copy.
+#[inline(never)]
+pub(super) fn shown_title(title: &Option<String>, titled: bool) -> &str {
+    match title {
+        _ if !titled => "",
+        Some(title) => title,
+        None => ScreenChrome::screen_title(),
+    }
+}
+
+/// The band the bar sits in: across the content's width, under the top
+/// padding, as tall as the theme's header.
+pub(super) fn band() -> Rect {
+    let content = Theme::content_area();
+    Rect::new(
+        content.x(),
+        Theme::metric(ThemeMetric::TopPadding),
+        content.width(),
+        Theme::metric(ThemeMetric::HeaderHeight),
+    )
 }

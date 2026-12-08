@@ -3,12 +3,12 @@
 //! ```rust
 //! # use xpui::host::Host;
 //! # use xpui::testing::{Drive, Ui};
-//! # use xpui::{NavigationScreen, Screen, Text, View, vstack};
+//! # use xpui::{NavigationScreen, Screen, Text, Element, vstack};
 //! # struct Menu;
 //! # impl Menu { fn new() -> Menu { Menu } }
 //! # impl Screen for Menu {
 //! #     type Message = ();
-//! #     fn body(&self) -> impl View<()> { NavigationScreen::new(vstack![0; Text::new("Lists")]) }
+//! #     fn body(&self) -> impl Element<()> { NavigationScreen::new(vstack![0; Text::new("Lists")]) }
 //! #     fn update(&mut self, _message: ()) {}
 //! # }
 //! /// `backend` is whatever host the test drives — see [`Drive`].

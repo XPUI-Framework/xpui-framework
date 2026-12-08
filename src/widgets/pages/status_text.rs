@@ -1,12 +1,11 @@
 //! The clock and the battery, as a line of text.
 
 use alloc::string::String;
+use core::marker::PhantomData;
 
-use crate::geometry::{Point, Size};
-use crate::host::text_layout::draw_truncated;
-use crate::host::{Font, Ink};
-use crate::view::View;
-use crate::widgets::Padded;
+use crate::layout::{HStack, Modifiers, Report};
+use crate::view::{Either, Element, View};
+use crate::widgets::{Padded, Text};
 
 /// How a clock shows the hour: the reader's choice, which the app passes in.
 ///
@@ -30,27 +29,27 @@ pub enum ClockFormat {
 /// ```rust
 /// # use xpui::{ClockFormat, StatusText};
 /// # xpui::testing::install();
-/// let status = StatusText::new()
+/// let status = StatusText::<()>::new()
 ///     .clock(21, 41, ClockFormat::TwelveHour)
 ///     .middle("Wi-Fi")
 ///     .battery(87);
 /// assert_eq!(status.text(), "9:41 PM  Wi-Fi  87%");
 /// ```
-pub struct StatusText {
+pub struct StatusText<M> {
     clock: Option<(u8, u8, ClockFormat)>,
     middle: Option<String>,
     battery: Option<u8>,
     line: String,
-    measured: Size,
+    message: PhantomData<fn() -> M>,
 }
 
-impl Default for StatusText {
+impl<M> Default for StatusText<M> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl StatusText {
+impl<M> StatusText<M> {
     /// A status line with nothing on it yet.
     pub fn new() -> Self {
         StatusText {
@@ -58,7 +57,7 @@ impl StatusText {
             middle: None,
             battery: None,
             line: String::new(),
-            measured: Size::ZERO,
+            message: PhantomData,
         }
     }
 
@@ -123,30 +122,18 @@ impl StatusText {
     }
 }
 
-impl<M> View<M> for StatusText {
-    fn measure(&mut self, available: Size) {
-        let font = Font::ui();
-        let width = font.text_width(&self.line).min(available.width.max(0));
-        let height = if self.line.is_empty() {
-            0
-        } else {
-            font.line_height()
-        };
-        self.measured = Size::new(width, height);
-    }
+impl<M: 'static> View for StatusText<M> {
+    type Message = M;
 
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn render(&self, origin: Point) {
-        crate::describe!("text", crate::Rect { origin, size: self.measured }, &self.line, "role" => "status");
-        draw_truncated(
-            origin,
-            &self.line,
-            Font::ui(),
-            self.measured.width,
-            Ink::Black,
-        );
+    /// The line in interface text, cut to the width it is offered; nothing
+    /// known is a line of no size, still one child in a stack.
+    fn body(self) -> impl Element<M> {
+        if self.line.is_empty() {
+            return Either::First(HStack::new(0));
+        }
+        let report = Report::new("text", &self.line)
+            .state("role", "status")
+            .whole();
+        Either::Second(Text::new(self.line).report(report))
     }
 }

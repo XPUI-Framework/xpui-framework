@@ -1,0 +1,69 @@
+//! The input and the clock a [`Recorder`] passes through untouched.
+
+use super::Recorder;
+use crate::geometry::Point;
+use crate::host::{Button, Clock, Host, InputSource, SwipeDir};
+
+impl<H: Host + 'static> InputSource for Recorder<H> {
+    fn was_pressed(&self, button: Button) -> bool {
+        self.inner.was_pressed(button)
+    }
+
+    fn is_pressed(&self, button: Button) -> bool {
+        self.inner.is_pressed(button)
+    }
+
+    fn was_released(&self, button: Button) -> bool {
+        self.inner.was_released(button)
+    }
+
+    fn has_touch(&self) -> bool {
+        self.inner.has_touch()
+    }
+
+    fn tap(&self) -> Option<Point> {
+        self.inner.tap()
+    }
+
+    fn touch_held(&self) -> Option<Point> {
+        self.inner.touch_held()
+    }
+
+    fn touch_released(&self) -> bool {
+        self.inner.touch_released()
+    }
+
+    fn swipe(&self) -> SwipeDir {
+        self.inner.swipe()
+    }
+
+    fn was_back_gesture(&self) -> bool {
+        self.inner.was_back_gesture()
+    }
+
+    fn was_home_gesture(&self) -> bool {
+        self.inner.was_home_gesture()
+    }
+
+    fn has_left_right_keys(&self) -> bool {
+        self.inner.has_left_right_keys()
+    }
+
+    fn has_keys(&self) -> bool {
+        self.inner.has_keys()
+    }
+
+    fn has_touchscreen(&self) -> bool {
+        self.inner.has_touchscreen()
+    }
+
+    fn swipe_moves_selection(&self) -> bool {
+        self.inner.swipe_moves_selection()
+    }
+}
+
+impl<H: Host + 'static> Clock for Recorder<H> {
+    fn millis(&self) -> u32 {
+        self.inner.millis()
+    }
+}

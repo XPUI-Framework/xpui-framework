@@ -1,9 +1,12 @@
 //! A value slider.
 
-use crate::geometry::{Point, Rect, Size};
+use crate::geometry::{Point, Size};
 use crate::host::{ControlState, Theme, ThemeMetric};
-use crate::view::{InputMask, Interactions, Trigger, View};
-use crate::widgets::readout::Header;
+use crate::layout::{Adjustable, Modifiers, Report};
+use crate::view::{Either, Element, InputMask, Interactions, Node, Reading, Trigger, View};
+use crate::vstack;
+use crate::widgets::header_line::HeaderLine;
+use crate::widgets::readout::Readout;
 use alloc::string::String;
 
 /// A horizontal slider showing `value` out of `max`.
@@ -13,13 +16,13 @@ use alloc::string::String;
 /// [`update`](crate::Screen::update).
 ///
 /// ```rust
-/// # use xpui::Slider;
+/// # use xpui::{Reading, Slider};
 /// # xpui::testing::install();
 /// # const MIN: i32 = 5;
 /// # const MAX: i32 = 60;
 /// # let minutes = 15;
 /// # let _: Slider<()> =
-/// Slider::new(minutes - MIN, MAX - MIN)
+/// Slider::new(Reading { value: minutes - MIN, max: MAX - MIN })
 /// # ;
 /// ```
 ///
@@ -39,40 +42,35 @@ pub struct Slider<M> {
     /// Set when this slider is the track of a larger control, which then owns
     /// the focus stop. See [`Slider::without_focus`].
     embedded: bool,
-    /// What the keys will do to it next, learned during the interactions walk
-    /// and read back by `render` — the same way a `List` learns which of its
-    /// rows holds focus. A view is rebuilt every frame, so this is never stale
-    /// by more than the frame it was measured in.
-    state: ControlState,
     /// The unit shown after the number, when this slider draws one at all.
     /// `Some("")` is a bare number; `None` is no readout.
     readout: Option<&'static str>,
     /// The name on the header line, when this slider carries its own.
     title: Option<String>,
-    measured: Size,
 }
 
 impl<M> Slider<M> {
-    /// A slider at `value` of `max`.
+    /// A slider at `reading.value` of `reading.max`.
     ///
     /// A `max` of zero or less draws no track rather than dividing by zero; a
     /// title and a readout still draw.
-    pub fn new(value: i32, max: i32) -> Self {
+    pub fn new(reading: Reading) -> Self {
         Slider {
-            value,
-            max,
+            value: reading.value,
+            max: reading.max,
             make: None,
             embedded: false,
-            state: ControlState::Idle,
             readout: None,
             title: None,
-            measured: Size::ZERO,
         }
     }
 
     /// A slider at `percent` of the way along.
     pub fn percent(percent: i32) -> Self {
-        Slider::new(percent.clamp(0, 100), 100)
+        Slider::new(Reading {
+            value: percent.clamp(0, 100),
+            max: 100,
+        })
     }
 
     /// Reports drags, taps and key nudges by building a message from the new
@@ -82,12 +80,12 @@ impl<M> Slider<M> {
     /// geometry:
     ///
     /// ```rust
-    /// # use xpui::Slider;
+    /// # use xpui::{Reading, Slider};
     /// # #[derive(Clone, Copy)]
     /// # enum Msg { Brightness(i32) }
     /// # xpui::testing::install();
     /// # let brightness = 40;
-    /// Slider::new(brightness, 100).on_change(Msg::Brightness);
+    /// Slider::new(Reading { value: brightness, max: 100 }).on_change(Msg::Brightness);
     /// ```
     pub fn on_change(mut self, make: fn(i32) -> M) -> Self {
         self.make = Some(make);
@@ -106,12 +104,12 @@ impl<M> Slider<M> {
     /// `&'static` because it is copied into a fixed buffer beside the digits.
     ///
     /// ```rust
-    /// # use xpui::Slider;
+    /// # use xpui::{Reading, Slider};
     /// # #[derive(Clone, Copy)]
     /// # enum Msg { Warmth(i32) }
     /// # xpui::testing::install();
     /// # let warmth = 25;
-    /// Slider::new(warmth, 100).on_change(Msg::Warmth).readout("%");
+    /// Slider::new(Reading { value: warmth, max: 100 }).on_change(Msg::Warmth).readout("%");
     /// ```
     pub fn readout(mut self, suffix: &'static str) -> Self {
         self.readout = Some(suffix);
@@ -140,38 +138,74 @@ impl<M> Slider<M> {
     }
 }
 
-impl<M> Slider<M> {
-    fn header(&self) -> Header<'_> {
-        Header {
-            title: self.title.as_deref(),
-            value: self.readout.map(|suffix| (self.value, suffix)),
-        }
-    }
+impl<M: 'static> View for Slider<M> {
+    type Message = M;
 
-    /// The track alone: the control's rect less whatever the header took.
-    ///
-    /// **Used for the touch region as well as the paint.** A drag is converted
-    /// to a value against this rect, so a track laid out anywhere but here
-    /// would put the knob where the finger was not.
-    fn track_bounds(&self, origin: Point) -> Rect {
-        let rect = self.bounds(origin);
-        let top = self.header().height();
-        Rect::new(
-            rect.x(),
-            rect.y() + top,
-            rect.width(),
-            (rect.height() - top).max(0),
-        )
+    /// The header line over the host-drawn track, as one stop the keys
+    /// adjust unless a larger control owns it.
+    fn body(self) -> impl Element<M> {
+        let reading = Reading {
+            value: self.value,
+            max: self.max,
+        };
+        let title = self.title.as_deref().unwrap_or("");
+        let report = Report::new("slider", title);
+        // A slider nothing can change reads the screen's value, idle,
+        // whatever holds the keys around it.
+        let report = match self.make {
+            Some(_) => report.value(reading.value, reading.max).control_state(),
+            None => report
+                .state("value", Readout::new(reading.value, "").as_str())
+                .state("max", Readout::new(reading.max, "").as_str())
+                .state("state", "idle"),
+        };
+        let header = HeaderLine::new(self.title, self.readout, reading);
+        let control = vstack![0; header, Track::new(reading, self.make)];
+        // **Two rects, because a focus stop is not a touch target.** The
+        // stop covers the header too, so scrolling to it shows the name and
+        // number; touch stays on the track, where a finger sets a value.
+        match (self.make, self.embedded) {
+            (Some(_), true) => Either::First(control),
+            (Some(make), false) => {
+                Either::Second(Adjustable::new(Element::lower(control), make, reading))
+            }
+            (None, _) => Either::Second(Adjustable::inert(Element::lower(control))),
+        }
+        .report(report)
     }
 }
 
-impl<M> View<M> for Slider<M> {
+/// The track, drawn by the host: one themed row tall, as wide as it is
+/// offered, taking drags and taps when the slider has a message to send.
+struct Track<M> {
+    reading: Reading,
+    make: Option<fn(i32) -> M>,
+    /// What the keys will do to it next, learned during the interactions
+    /// walk and read back by `render`.
+    state: ControlState,
+    measured: Size,
+}
+
+impl<M> Track<M> {
+    fn new(reading: Reading, make: Option<fn(i32) -> M>) -> Self {
+        Track {
+            reading,
+            make,
+            state: ControlState::Idle,
+            measured: Size::ZERO,
+        }
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for Track<M> {}
+impl<M> Node<M> for Track<M> {
     fn measure(&mut self, available: Size) {
         // One themed row tall, so a slider lines up with list rows beside it —
         // but never shorter than the knob the host will draw.
         let row = Theme::metric(ThemeMetric::ListRowHeight)
             .max(Theme::metric(ThemeMetric::SliderKnobHeight));
-        self.measured = Size::new(available.width, row + self.header().height());
+        self.measured = Size::new(available.width, row);
     }
 
     fn size(&self) -> Size {
@@ -180,48 +214,25 @@ impl<M> View<M> for Slider<M> {
 
     fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
         let Some(make) = self.make else { return };
-
         // DRAG so held frames come here and nowhere else, TAP so a jab on the
-        // track jumps to that value; FOCUS and ADJUST unless something larger
-        // owns the stop, or no key can reach it.
-        //
-        // **Two rects, because a focus stop is not a touch target.** The
-        // declared rect is what `Runtime` scrolls into view, so a stop covering
-        // only the track would leave the name and number clipped above it
-        // while the keys move the value. Touch stays on the track: a finger on
-        // the name would set a value nobody asked for.
-        let trigger = || Trigger::Value {
-            make,
-            max: self.max,
-            value: self.value,
-        };
-        let focused = !self.embedded
-            && out.declare(
-                self.bounds(origin),
-                InputMask::FOCUS.union(InputMask::ADJUST),
-                trigger(),
-            );
+        // track jumps to that value. **Used for the touch region as well as
+        // the paint**: a drag is converted against this rect, so a track
+        // drawn anywhere else would put the knob where the finger was not.
+        let trigger = Trigger::value(make, self.reading);
         out.declare(
-            self.track_bounds(origin),
+            self.bounds(origin),
             InputMask::TAP.union(InputMask::DRAG),
-            trigger(),
+            trigger,
         );
-
-        // An embedded track declares no focus of its own, so it asks the
-        // control that owns the stop instead.
-        let holds_focus = if self.embedded {
-            out.parent_focused()
-        } else {
-            focused
-        };
+        // The stop is the slider's, or the larger control's it is part of.
+        let holds_focus = out.parent_focused();
         // An open edit holds the value; the screen's has not moved and will
         // not until Confirm, so the knob paints from the edit's copy. Safe
         // after declaring: there is one focus, so a control that holds it
         // while an edit is open is the one the edit is on.
         if holds_focus && let Some(value) = out.editing_value() {
-            self.value = value;
+            self.reading.value = value;
         }
-
         self.state = match (holds_focus, out.is_editing()) {
             (true, true) => ControlState::Editing,
             (true, false) => ControlState::Focused,
@@ -230,28 +241,22 @@ impl<M> View<M> for Slider<M> {
     }
 
     fn render(&self, origin: Point) {
-        if self.measured.is_empty() {
-            return;
-        }
-
-        // Drawn before the range is checked: a control with nothing to choose
-        // between still has a name and a reading, and `measure` reserved the
-        // line for them either way.
-        crate::describe!("slider", self.bounds(origin), self.title.as_deref().unwrap_or(""),
-        "value" => crate::host::inspect::Num::new(self.value).as_str(), "max" => crate::host::inspect::Num::new(self.max).as_str(),
-        "state" => match self.state {
-            crate::host::ControlState::Idle => "idle",
-            crate::host::ControlState::Focused => "focused",
-            crate::host::ControlState::Editing => "editing",
-        });
-        self.header().render(self.bounds(origin));
-        if self.max <= 0 {
-            return;
-        }
-
         // The host draws the track, the fill and the knob. It already owns that
         // geometry for its own screens, and deriving it again here is how the
         // two drift apart.
-        Theme::draw_slider(self.track_bounds(origin), self.value, self.max, self.state);
+        if self.measured.is_empty() || self.reading.max <= 0 {
+            return;
+        }
+        let Reading { value, max } = self.reading;
+        Theme::draw_slider(self.bounds(origin), value, max, self.state);
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for Track<M> {}
+impl<M> Element<M> for Track<M> {
+    #[inline(always)]
+    fn lower(self) -> impl Node<M> {
+        self
     }
 }

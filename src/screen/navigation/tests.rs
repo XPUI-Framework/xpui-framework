@@ -4,11 +4,15 @@ use super::NavigationScreen;
 use crate::geometry::{Point, Rect};
 use crate::layout::Modifiers;
 use crate::testing::{self, CONTENT_BOTTOM, CONTENT_TOP, SCREEN_WIDTH, SIDE_PADDING};
-use crate::view::{InputMask, Interactions, Trigger, View};
+use crate::view::{InputMask, Interactions, Node, Trigger};
 use crate::widgets::{PushButton, Text};
 
+mod probe;
+pub(super) use probe::{placed, probe};
+
 /// Lays `screen` out over the whole panel; the draw log and what it declared.
-fn shown(mut screen: NavigationScreen<u8>) -> (Vec<String>, Interactions<u8>) {
+fn shown(screen: NavigationScreen<u8>) -> (Vec<String>, Interactions<u8>) {
+    let mut screen = testing::lower(screen);
     screen.measure(testing::screen());
     let mut out = Interactions::new(0);
     screen.interactions(Point::ORIGIN, &mut out);
@@ -38,9 +42,9 @@ fn a_root_bar_is_a_bold_title_and_a_detail_over_a_rule() {
         lines.contains(&"text        (16,19) \"Test\" font=1003 bold".into()),
         "{lines:?}"
     );
-    // "Test" is 24 wide, then the gap.
+    // "Test" is 24 wide, then two spaces.
     assert!(
-        lines.contains(&"text        (48,19) \"3 of 8\" font=1003 regular".into()),
+        lines.contains(&"text        (52,19) \"3 of 8\" font=1003 regular".into()),
         "{lines:?}"
     );
     assert!(lines.contains(&RULE.into()), "ruled by default");
@@ -51,19 +55,53 @@ fn a_root_bar_is_a_bold_title_and_a_detail_over_a_rule() {
     );
 }
 
+/// The screen standards write a bar as `Shelf 1  3 of 7 plants`: the detail,
+/// and a page in its place, stand two spaces of the bar's face after the
+/// title (12 px in the fake's 6-px face), not the 8-px gap the arrow and the
+/// toolbar keep.
+#[test]
+fn the_detail_and_the_page_stand_two_spaces_after_the_title() {
+    fresh();
+    let two_spaces = crate::host::Font::ui().text_width("  ");
+    assert_eq!(two_spaces, 12);
+    // "Test" is 24 wide.
+    let after_title = SIDE_PADDING + 24 + two_spaces;
+    let (lines, _) = shown(NavigationScreen::new(Text::new("x")).detail("3 of 8"));
+    let detail = crate::join!("text        (", after_title, ",19) \"3 of 8\"");
+    assert!(
+        lines.iter().any(|line| line.starts_with(detail.as_str())),
+        "{lines:?}"
+    );
+
+    fresh();
+    let paging = crate::Paging::new();
+    let rows = (0..200).map(|n| Text::new(crate::join!("Row ", n)));
+    let paged = crate::PagedView::new(paging.clone(), 4, rows);
+    let (lines, _) = shown(NavigationScreen::new(paged).paging(paging.clone()));
+    let page = crate::join!(
+        "text        (",
+        after_title,
+        ",19) \"1/",
+        paging.count(),
+        "\""
+    );
+    assert!(
+        lines.iter().any(|line| line.starts_with(page.as_str())),
+        "{lines:?}"
+    );
+}
+
 #[test]
 fn a_bar_can_go_without_its_rule_and_the_content_moves_up() {
     fresh();
-    let mut ruled: NavigationScreen<u8> = NavigationScreen::new(Text::new("x"));
-    ruled.measure(testing::screen());
-    assert_eq!(ruled.places().0.y(), RULED_TOP);
+    shown(NavigationScreen::new(probe(Text::new("x"))));
+    assert_eq!(placed().y(), RULED_TOP);
 
     fresh();
     let (lines, _) = shown(NavigationScreen::new(Text::new("x")).bar_rule(false));
     assert!(!lines.contains(&RULE.into()), "{lines:?}");
-    let mut bare: NavigationScreen<u8> = NavigationScreen::new(Text::new("x")).bar_rule(false);
-    bare.measure(testing::screen());
-    assert_eq!(bare.places().0.y(), CONTENT_TOP);
+    shown(NavigationScreen::new(probe(Text::new("x"))).bar_rule(false));
+    assert_eq!(placed().y(), CONTENT_TOP);
 
     fresh();
     testing::set_can_go_back(true);
@@ -145,10 +183,8 @@ fn a_hint_is_centred_under_the_content_which_gives_it_room() {
     assert!(lines.contains(&at), "{lines:?}");
 
     fresh();
-    let mut screen: NavigationScreen<u8> =
-        NavigationScreen::new(crate::widgets::Rectangle::new()).hint("Go");
-    screen.measure(testing::screen());
-    let (content, _, _) = screen.places();
+    shown(NavigationScreen::new(probe(crate::widgets::Rectangle::new())).hint("Go"));
+    let content = placed();
     assert_eq!(
         content,
         Rect::new(
@@ -231,8 +267,9 @@ fn nothing_touches_the_rule_not_even_a_focus_ring() {
     for focus in [0, 1] {
         fresh();
         testing::set_can_go_back(true);
-        let mut screen =
-            NavigationScreen::new(PushButton::new("Go", 1u8)).toolbar([PushButton::new("?", 2)]);
+        let mut screen = testing::lower(
+            NavigationScreen::new(PushButton::new("Go", 1u8)).toolbar([PushButton::new("?", 2)]),
+        );
         screen.measure(testing::screen());
         let mut out = Interactions::new(focus);
         screen.interactions(Point::ORIGIN, &mut out);
@@ -253,7 +290,8 @@ fn nothing_touches_the_rule_not_even_a_focus_ring() {
 #[test]
 fn a_button_in_the_footer_keeps_its_ring_clear_of_the_hints_line() {
     fresh();
-    let mut screen = NavigationScreen::new(Text::new("x")).footer(PushButton::new("Done", 1u8));
+    let mut screen =
+        testing::lower(NavigationScreen::new(Text::new("x")).footer(PushButton::new("Done", 1u8)));
     screen.measure(testing::screen());
     let mut out = Interactions::new(0);
     screen.interactions(Point::ORIGIN, &mut out);
@@ -273,7 +311,7 @@ fn a_button_at_the_bottom_of_the_content_keeps_its_ring_clear_of_the_hints_line(
     let content = crate::layout::VStack::new(0)
         .push(crate::layout::Spacer::new())
         .push(PushButton::new("Last", 1u8));
-    let mut screen = NavigationScreen::new(content);
+    let mut screen = testing::lower(NavigationScreen::new(content));
     screen.measure(testing::screen());
     let mut out = Interactions::new(0);
     screen.interactions(Point::ORIGIN, &mut out);
@@ -283,4 +321,69 @@ fn a_button_at_the_bottom_of_the_content_keeps_its_ring_clear_of_the_hints_line(
     assert_eq!(rows.len(), 2, "the button and its ring: {lines:?}");
     let lowest = rows.iter().map(|&(_, bottom)| bottom).max().unwrap();
     assert_eq!(lowest, CONTENT_BOTTOM - 2, "2 px clear of the hints line");
+}
+
+#[test]
+fn under_paging_the_way_back_ends_where_the_cut_title_does() {
+    fresh();
+    testing::set_can_go_back(true);
+    let paging = crate::Paging::new();
+    let rows = (0..200).map(|n| Text::new(crate::join!("Row ", n)));
+    let screen = NavigationScreen::new(crate::PagedView::new(paging.clone(), 4, rows))
+        // 77 characters of 6 px: wider than the 448-px band.
+        .title("A title far too long to fit beside anything in the bar, on any panel at all")
+        .paging(paging.clone());
+    let (lines, out) = shown(screen);
+    assert!(paging.count() > 1, "pages to show");
+    let page = crate::join!("\"1/", paging.count(), "\"");
+    let page_x = testing::ops_log()
+        .iter()
+        .find(|op| op.to_line().contains(page.as_str()))
+        .and_then(|op| match op {
+            testing::DrawOp::Text { origin, .. } => Some(origin.x),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the page is drawn: {lines:?}"));
+    let back = out
+        .items()
+        .iter()
+        .find(|item| matches!(item.trigger, Trigger::Back))
+        .expect("the back button is declared");
+    // The title stops a gap short of the page; so does the way back.
+    assert!(
+        back.rect.right() <= page_x - super::bar::GAP,
+        "back {:?} reaches the page at {page_x}",
+        back.rect
+    );
+}
+
+/// A theme whose spacing is tighter than a focus ring's reach: the footer
+/// still stands a control's spacing under the content, so a ring on either
+/// stays clear of the other.
+#[test]
+fn a_footer_keeps_a_controls_spacing_under_a_tight_theme() {
+    fresh();
+    testing::set_metric(crate::host::ThemeMetric::VerticalSpacing, 4);
+    shown(NavigationScreen::new(probe(crate::widgets::Rectangle::new())).hint("Go"));
+    let content = placed();
+    // The hint is 14 high and ends 9 px above the content's bottom.
+    let gap = CONTENT_BOTTOM - 9 - 14 - content.bottom();
+    assert_eq!(gap, crate::CONTROL_SPACING, "not the theme's 4");
+}
+
+mod toolbar;
+
+/// The chrome round the content, the bar, the hints and what places them,
+/// is built again on every frame, so it is held inline rather than boxed:
+/// lowering a screen allocates nothing the screen did not already hold.
+#[test]
+fn lowering_a_screen_puts_nothing_of_its_own_on_the_heap() {
+    use crate::testing::allocations::allocations;
+    fresh();
+    let screen = NavigationScreen::new(Text::new("Body"))
+        .title("Title")
+        .detail("detail")
+        .toolbar([PushButton::new("Edit", 1u8)]);
+    let counted = allocations(|| drop(testing::lower(screen)));
+    assert_eq!(counted, 0, "the chrome must not box itself every frame");
 }

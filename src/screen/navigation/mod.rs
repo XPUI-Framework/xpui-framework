@@ -1,17 +1,22 @@
 //! A screen inside the navigation stack.
 
 mod bar;
+mod chrome;
+mod hint;
 
 use alloc::boxed::Box;
 use alloc::string::String;
 pub(crate) use bar::link_back_arrow;
+use hint::HintLine;
+pub use hint::HintMode;
 
-use self::bar::{Bar, RULE_GAP};
+use self::bar::{GAP, RULE_GAP, band, fit_page, show_page};
+use self::chrome::{BarLine, Hints};
 use crate::geometry::{Point, Rect, Size};
-use crate::host::{Font, Hint, ScreenChrome, Theme, ThemeMetric, ValueMode};
-use crate::layout::HStack;
-use crate::layout::{CONTROL_SPACING, RING_REACH};
-use crate::view::{InputMask, Interactions, Trigger, View};
+use crate::host::{Font, Hint, Theme, ThemeMetric};
+use crate::layout::layer::{Area, Behind, Footer, Over, Place, Trailing};
+use crate::layout::{CONTROL_SPACING, HStack, RING_REACH};
+use crate::view::{Element, Node};
 use crate::widgets::{Paging, PushButton, Text};
 
 /// The root view for a screen pushed onto the activity stack.
@@ -24,8 +29,9 @@ use crate::widgets::{Paging, PushButton, Text};
 /// that acts as the Back key. A rule under the bar, on every screen unless
 /// [`bar_rule`](NavigationScreen::bar_rule) turns it off, is touched by
 /// nothing, focus rings included. A [`toolbar`](NavigationScreen::toolbar) adds up to
-/// three buttons on its right. The content fills the content area, less the line under it:
-/// [`hint`](NavigationScreen::hint) or [`footer`](NavigationScreen::footer).
+/// three buttons on its right; [`bar_title`](NavigationScreen::bar_title) hides the title.
+/// The content fills the content area, less the line under it: [`hint`](NavigationScreen::hint)
+/// or [`footer`](NavigationScreen::footer), shown as [`hint_mode`](NavigationScreen::hint_mode) says.
 ///
 /// The backend draws the button hints, all four `Hint::Standard` by default.
 /// ```rust
@@ -39,52 +45,94 @@ use crate::widgets::{Paging, PushButton, Text};
 ///     .hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
 /// # ;
 /// ```
-pub struct NavigationScreen<M> {
-    content: Box<dyn View<M>>,
-    /// `None` defers to the activity's localized title.
-    title: Option<String>,
-    detail: Option<String>,
-    /// `None` asks the navigator.
-    back: Option<bool>,
-    /// Whether a rule separates the bar from the content.
-    ruled: bool,
-    /// The buttons, as one row: boxed, so a screen without a toolbar links
-    /// none of a button's code.
-    toolbar: Option<Box<dyn View<M>>>,
-    footer: Option<Box<dyn View<M>>>,
-    /// Built when measured: the title can come from the navigator.
-    bar: Option<Bar>,
-    /// Whose page the bar shows, and the function that writes it, which only
-    /// [`paging`](Self::paging) names, so a screen that never pages links
-    /// none of it.
-    paging: Option<(Paging, ShowPage)>,
-    /// Drawn over the content, outside any scrolling it does.
-    overlay: Option<Box<dyn View<M>>>,
-    hints: [Hint; 4],
+pub struct NavigationScreen<'a, M> {
+    /// The content, the bar and the settings they are laid out by, held as
+    /// the layers that place them, so a screen lowers to itself: nothing is
+    /// moved or boxed again on each frame.
+    layers: Layers<'a, M>,
+    /// What the screen was offered when last measured, which is its size.
     measured: Size,
+    /// The hint, until measured into the line under the content.
+    hint: Option<Box<Text>>,
+    /// The hint's font, for one given later: `None` for the small face.
+    hint_font: Option<Font>,
+    /// Makes the hint's line as its mode says: named only by
+    /// [`hint`](Self::hint) and [`hint_mode`](Self::hint_mode).
+    hint_line: Option<HintLine<M>>,
 }
 
-impl<M: 'static> NavigationScreen<M> {
+/// A view a screen holds, erased.
+type Child<'a, M> = Box<dyn Node<M> + 'a>;
+
+/// What a screen is laid out from, outermost first: the cover over
+/// everything; the button hints; and the bar, a toolbar on its right,
+/// behind the content, the line under it below.
+type Layers<'a, M> = Over<
+    Over<
+        Behind<
+            Place<ContentArea, Footer<Child<'a, M>, Child<'a, M>>>,
+            Place<Band, Trailing<BarLine, Child<'a, M>, GAP>>,
+        >,
+        Hints,
+    >,
+    Option<Child<'a, M>>,
+>;
+
+impl<'a, M: 'static> NavigationScreen<'a, M> {
     /// A page holding `content` between the header and the button hints.
-    pub fn new(content: impl View<M> + 'static) -> Self {
+    pub fn new(content: impl Element<M> + 'a) -> Self {
+        let line = Footer {
+            gap: 0,
+            tall: 0,
+            child: Box::new(Element::lower(content)) as Child<'a, M>,
+            second: None,
+            second_at: Point::ORIGIN,
+        };
+        let bar = Trailing {
+            child: BarLine {
+                back: None,
+                ruled: true,
+                titled: true,
+                title: None,
+                detail: None,
+                paging: None,
+                bar: None,
+            },
+            second: None,
+            second_x: 0,
+        };
+        let screen = Behind {
+            child: Place {
+                area: ContentArea { ruled: true },
+                child: line,
+                at: Point::ORIGIN,
+            },
+            second: Place {
+                area: Band,
+                child: bar,
+                at: Point::ORIGIN,
+            },
+        };
+        let hints = [
+            Hint::Standard,
+            Hint::Standard,
+            Hint::Standard,
+            Hint::Standard,
+        ];
         NavigationScreen {
-            content: Box::new(content),
-            title: None,
-            detail: None,
-            back: None,
-            ruled: true,
-            toolbar: None,
-            footer: None,
-            bar: None,
-            paging: None,
-            hints: [
-                Hint::Standard,
-                Hint::Standard,
-                Hint::Standard,
-                Hint::Standard,
-            ],
-            overlay: None,
+            layers: Over {
+                child: Over {
+                    child: screen,
+                    second: Hints(hints),
+                },
+                // Last, so it covers the content and the hints alike, and a
+                // dialog in it centres on the panel, not on the content band.
+                second: None,
+            },
             measured: Size::ZERO,
+            hint: None,
+            hint_font: None,
+            hint_line: None,
         }
     }
 
@@ -93,7 +141,7 @@ impl<M: 'static> NavigationScreen<M> {
     /// Prefer the activity's own title, which is already translated; this is
     /// for titles computed at run time, such as a file name.
     pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
+        self.bar().title = Some(title.into());
         self
     }
 
@@ -102,8 +150,9 @@ impl<M: 'static> NavigationScreen<M> {
     /// A pushed screen shows only its title. It and [`paging`](Self::paging)
     /// share a place: whichever is set last is shown.
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into());
-        self.paging = None;
+        let bar = self.bar();
+        bar.detail = Some(detail.into());
+        bar.paging = None;
         self
     }
 
@@ -111,14 +160,15 @@ impl<M: 'static> NavigationScreen<M> {
     /// pushed screen too; nothing while there is one page.
     ///
     /// Pass the [`Paging`] the content's [`PagedView`](crate::PagedView)
-    /// shares: the bar reads it as it paints, after the content is measured,
+    /// shares: the bar reads it once the content is measured,
     /// so the count is this frame's, and a long title is cut short of room
     /// for it. It and [`detail`](Self::detail) share a place: whichever is
     /// set last is shown.
     pub fn paging(mut self, paging: Paging) -> Self {
         // The page stands in for the detail.
-        self.detail = None;
-        self.paging = Some((paging, show_page));
+        let bar = self.bar();
+        bar.detail = None;
+        bar.paging = Some((paging, show_page, fit_page));
         self
     }
 
@@ -130,7 +180,7 @@ impl<M: 'static> NavigationScreen<M> {
         if shown {
             bar::link_back_arrow();
         }
-        self.back = Some(shown);
+        self.bar().back = Some(shown);
         self
     }
 
@@ -138,7 +188,21 @@ impl<M: 'static> NavigationScreen<M> {
     /// on a 1-bit panel a title with nothing under it does not read as a
     /// title. Off, the content starts a control's spacing below the bar.
     pub fn bar_rule(mut self, shown: bool) -> Self {
-        self.ruled = shown;
+        self.bar().ruled = shown;
+        self.layers.child.child.child.area.ruled = shown;
+        self
+    }
+
+    /// Shows the title in the bar, or not. On by default. Off, the bar keeps
+    /// the rest (the way back, the rule, the toolbar) and the detail, or the
+    /// page, stands where the title would: a launcher's bar, say, that shows
+    /// only the time.
+    ///
+    /// The screen keeps its [`title`](crate::Screen::title) for a host that
+    /// lists screens, and a [`title`](Self::title) given before or after
+    /// this; only the bar leaves it out.
+    pub fn bar_title(mut self, shown: bool) -> Self {
+        self.bar().titled = shown;
         self
     }
 
@@ -150,7 +214,7 @@ impl<M: 'static> NavigationScreen<M> {
     /// [`Prominent`](crate::ButtonStyle::Prominent) one is drawn
     /// [`Bordered`](crate::ButtonStyle::Bordered). The one primary step of a
     /// screen belongs under the content.
-    pub fn toolbar(mut self, buttons: impl IntoIterator<Item = PushButton<M>>) -> Self
+    pub fn toolbar(mut self, buttons: impl IntoIterator<Item = PushButton<'a, M>>) -> Self
     where
         M: Clone,
     {
@@ -159,22 +223,8 @@ impl<M: 'static> NavigationScreen<M> {
             .take(3)
             .map(PushButton::outlined)
             .fold(HStack::controls(), HStack::push);
-        self.toolbar = Some(Box::new(row));
+        self.layers.child.child.second.child.second = Some(Box::new(row));
         self
-    }
-
-    /// `view` as the one line under the content, centred.
-    ///
-    /// The content is given the content area less the footer's height and a
-    /// gap.
-    pub fn footer(mut self, view: impl View<M> + 'static) -> Self {
-        self.footer = Some(Box::new(view));
-        self
-    }
-
-    /// The most useful next thing to do, as the footer: centred small text.
-    pub fn hint(self, text: impl Into<String>) -> Self {
-        self.footer(Text::new(text).font(Font::ui_small()))
     }
 
     /// `view` over the whole screen, bar, content and hints alike: a dialog,
@@ -185,8 +235,8 @@ impl<M: 'static> NavigationScreen<M> {
     /// last, so a dialog that captures input leaves everything else on the
     /// screen dead while it is up. To lay a view over one view only, sized by
     /// it (a badge on an icon), use [`Modifiers::overlay`](crate::Modifiers::overlay).
-    pub fn cover(mut self, view: impl View<M> + 'static) -> Self {
-        self.overlay = Some(Box::new(view));
+    pub fn cover(mut self, view: impl Element<M> + 'a) -> Self {
+        self.layers.second = Some(Box::new(Element::lower(view)));
         self
     }
 
@@ -194,73 +244,41 @@ impl<M: 'static> NavigationScreen<M> {
     ///
     /// Saves a screen an `if` in `body`, where both branches would otherwise
     /// have to name the same type.
-    pub fn cover_if(self, when: bool, view: impl View<M> + 'static) -> Self {
+    pub fn cover_if(self, when: bool, view: impl Element<M> + 'a) -> Self {
         if when { self.cover(view) } else { self }
     }
 
     /// Sets the four hints, given by meaning rather than by screen position.
     pub fn hints(mut self, back: Hint, confirm: Hint, previous: Hint, next: Hint) -> Self {
-        self.hints = [back, confirm, previous, next];
+        self.layers.child.second = Hints([back, confirm, previous, next]);
         self
     }
-}
-
-impl<M: Clone + 'static> NavigationScreen<M> {
-    /// The bar's title: the one given, or the screen's own.
-    fn bar_title(&self) -> &str {
-        match &self.title {
-            Some(title) => title,
-            None => ScreenChrome::screen_title(),
-        }
-    }
-
-    /// Where the content, the footer and the toolbar go, as measured.
-    fn places(&self) -> (Rect, Option<Point>, Option<Point>) {
-        self.bar
-            .as_ref()
-            .map_or((Rect::default(), None, None), |bar| {
-                (bar.places.content, bar.places.footer, bar.places.toolbar)
-            })
-    }
-}
-
-/// Draws a bar that shows the page a [`Paging`] is on: see [`show_page`].
-type ShowPage = fn(&Paging, &Bar, &str, i32);
-
-/// Draws `bar` with `title` and the page `paging` is on, as "2/5", the title
-/// cut short of room for it beside a toolbar `trailing` wide; with one page,
-/// the title alone.
-fn show_page(paging: &Paging, bar: &Bar, title: &str, trailing: i32) {
-    let (page, count) = paging.state();
-    match count > 1 {
-        true => bar.render_page(title, &crate::join!(page + 1, "/", count), trailing),
-        false => bar.render(title, None),
-    }
-}
-
-/// The area left in `content` and the footer's origin, for a footer
-/// `footer` big: at the bottom of `content`, a control's spacing under what
-/// is left, so a focus ring on either stays clear of the other.
-fn areas(content: Rect, footer: Option<Size>) -> (Rect, Option<Point>) {
-    let Some(size) = footer else {
-        return (content, None);
-    };
-    let gap = Theme::metric(ThemeMetric::VerticalSpacing).max(CONTROL_SPACING);
-    let height = (content.height() - size.height - gap).max(0);
-    let at = Point::new(
-        content.x() + (content.width() - size.width) / 2,
-        content.bottom() - size.height,
-    );
-    (
-        Rect::new(content.x(), content.y(), content.width(), height),
-        Some(at),
-    )
 }
 
 /// The theme's content area, kept clear of what is round it: a focus ring
 /// on its last row stays [`RULE_GAP`] above the line over the button hints;
 /// on its first row, [`RULE_GAP`] below the rule under a `ruled` bar, or a
 /// control's spacing below a toolbar in an unruled one.
+/// The content area: under the bar, and under its rule when `ruled`.
+struct ContentArea {
+    ruled: bool,
+}
+
+impl Area for ContentArea {
+    fn rect(&self) -> Rect {
+        content_area(self.ruled)
+    }
+}
+
+/// The band the bar is drawn in.
+struct Band;
+
+impl Area for Band {
+    fn rect(&self) -> Rect {
+        band()
+    }
+}
+
 fn content_area(ruled: bool) -> Rect {
     let area = Theme::content_area();
     let band_bottom =
@@ -271,45 +289,40 @@ fn content_area(ruled: bool) -> Rect {
         false => band_bottom + CONTROL_SPACING,
     };
     let top = area.y().max(clear);
+    // Lifted on every screen, one with nothing focusable too: whether a ring
+    // will be drawn is not known here. The theme's ContentBottom may already
+    // leave a gap above the hints (fui's leaves its VerticalSpacing), so the
+    // space under the content differs between backends.
     let bottom = area.bottom() - RING_REACH - RULE_GAP;
     Rect::new(area.x(), top, area.width(), (bottom - top).max(0))
 }
 
-/// The band the bar sits in: across the content's width, under the top
-/// padding, as tall as the theme's header.
-fn band() -> Rect {
-    let content = Theme::content_area();
-    Rect::new(
-        content.x(),
-        Theme::metric(ThemeMetric::TopPadding),
-        content.width(),
-        Theme::metric(ThemeMetric::HeaderHeight),
-    )
+impl<'a, M> NavigationScreen<'a, M> {
+    /// The bar's settings.
+    fn bar(&mut self) -> &mut BarLine {
+        &mut self.layers.child.child.second.child.child
+    }
+
+    /// The content and the line under it.
+    fn line(&mut self) -> &mut Footer<Child<'a, M>, Child<'a, M>> {
+        &mut self.layers.child.child.child.child
+    }
 }
 
-impl<M: Clone + 'static> View<M> for NavigationScreen<M> {
+/// The content in the content area, the line under it below; the bar behind
+/// them, measured after the content and stepping aside while it holds a
+/// dialog; the button hints; and the cover over everything.
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for NavigationScreen<'_, M> {}
+impl<M> Node<M> for NavigationScreen<'_, M> {
     fn measure(&mut self, available: Size) {
-        let toolbar = self.toolbar.as_mut().map_or(0, |toolbar| {
-            toolbar.measure(band().size);
-            toolbar.size().width
-        });
-        let pushed = self
-            .back
-            .unwrap_or_else(|| crate::host::navigator().can_go_back());
-        let detail = self.detail.as_deref();
-        let mut bar = Bar::new(pushed, self.ruled, self.bar_title(), detail, toolbar);
-        let footer = self.footer.as_mut().map(|footer| {
-            footer.measure(bar.places.content.size);
-            footer.size()
-        });
-        let content = bar.place_footer(footer);
-        self.bar = Some(bar);
-        self.content.measure(content);
-        if let Some(overlay) = self.overlay.as_mut() {
-            // The whole screen: a dialog centres itself on the panel, not on
-            // the content band.
-            overlay.measure(available);
+        // The hint becomes the line here, where every setting is in: a
+        // footer given takes its place.
+        if let Some(settle) = self.hint_line {
+            settle(self);
         }
+        self.line().gap = Theme::metric(ThemeMetric::VerticalSpacing).max(CONTROL_SPACING);
+        self.layers.measure(available);
         self.measured = available;
     }
 
@@ -318,74 +331,20 @@ impl<M: Clone + 'static> View<M> for NavigationScreen<M> {
     }
 
     fn render(&self, origin: Point) {
-        if let Some(bar) = &self.bar {
-            // A screen that pages draws its bar through the function only
-            // `paging` names, so one that never pages links none of it.
-            match &self.paging {
-                Some((paging, show)) => {
-                    let trailing = self
-                        .toolbar
-                        .as_ref()
-                        .map_or(0, |toolbar| toolbar.size().width);
-                    show(paging, bar, self.bar_title(), trailing);
-                }
-                None => bar.render(self.bar_title(), self.detail.as_deref()),
-            }
-        }
-        let (content, footer, at) = self.places();
-        if let (Some(toolbar), Some(at)) = (&self.toolbar, at) {
-            toolbar.render(at);
-        }
-
-        // The footer before the content, so a dialog the content opens
-        // covers it too.
-        if let (Some(view), Some(at)) = (&self.footer, footer) {
-            view.render(origin.offset(at.x, at.y));
-        }
-        self.content.render(origin.offset(content.x(), content.y()));
-
-        // The screen said what these four keys do. While a value control has
-        // the focus, two of them do something else, and the screen has no way
-        // to know — so the runtime says so here rather than being asked.
-        let (back, confirm) = match crate::host::value_mode() {
-            ValueMode::None => (&self.hints[0], &self.hints[1]),
-            ValueMode::Openable => (&self.hints[0], &Hint::Edit),
-            ValueMode::Open => (&Hint::Cancel, &Hint::Done),
-        };
-        ScreenChrome::draw_button_hints(back, confirm, &self.hints[2], &self.hints[3]);
-
-        // Last, so it covers the content and the hints alike.
-        if let Some(overlay) = &self.overlay {
-            overlay.render(origin);
-        }
+        self.layers.render(origin);
     }
 
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        // Same places render uses. The content declares first, so it holds
-        // the first focus stops; the toolbar follows.
-        let (content, footer, toolbar_at) = self.places();
-        self.content
-            .interactions(origin.offset(content.x(), content.y()), out);
-        // A dialog in the content captured input: the bar's own regions,
-        // declared after it, would survive the capture and sit live under it.
-        if !out.has_captured() {
-            if let (Some(view), Some(at)) = (self.footer.as_mut(), footer) {
-                view.interactions(origin.offset(at.x, at.y), out);
-            }
-            if let Some(area) = self.bar.as_ref().and_then(Bar::back_area) {
-                out.declare(area, InputMask::TAP, Trigger::Back);
-            }
-            if let Some(at) = toolbar_at
-                && let Some(toolbar) = self.toolbar.as_mut()
-            {
-                toolbar.interactions(at, out);
-            }
-        }
+    fn interactions(&mut self, origin: Point, out: &mut crate::view::Interactions<M>) {
+        self.layers.interactions(origin, out);
+    }
+}
 
-        // After the content: a capturing overlay discards what came before it.
-        if let Some(overlay) = self.overlay.as_mut() {
-            overlay.interactions(origin, out);
-        }
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for NavigationScreen<'_, M> {}
+impl<M> Element<M> for NavigationScreen<'_, M> {
+    #[inline(always)]
+    fn lower(self) -> impl Node<M> {
+        self
     }
 }
 

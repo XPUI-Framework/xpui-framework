@@ -1,7 +1,7 @@
 //! A view that keeps its space but shows nothing.
 
 use crate::geometry::{Point, Size};
-use crate::view::{Interactions, View};
+use crate::view::{Element, Interactions, Node, Stacking};
 
 /// A view that, while hidden, keeps its place in the layout but draws and
 /// declares nothing.
@@ -24,12 +24,14 @@ pub struct Hidden<V> {
 
 impl<V> Hidden<V> {
     /// `child`, hidden while `hidden` holds.
-    pub fn new(child: V, hidden: bool) -> Self {
+    pub(crate) fn new(child: V, hidden: bool) -> Self {
         Hidden { child, hidden }
     }
 }
 
-impl<V: View<M>, M> View<M> for Hidden<V> {
+#[cfg(not(feature = "engine"))]
+impl<V: Node<M>, M> crate::view::engine::ANode<M> for Hidden<V> {}
+impl<V: Node<M>, M> Node<M> for Hidden<V> {
     fn measure(&mut self, available: Size) {
         self.child.measure(available);
     }
@@ -50,11 +52,16 @@ impl<V: View<M>, M> View<M> for Hidden<V> {
         }
     }
 
-    fn is_flexible(&self) -> bool {
-        self.child.is_flexible()
+    fn stacking(&self) -> Stacking {
+        self.child.stacking()
     }
+}
 
-    fn contributes_cross_size(&self) -> bool {
-        self.child.contributes_cross_size()
+#[cfg(not(feature = "engine"))]
+impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Hidden<V> {}
+impl<V: Node<M>, M> Element<M> for Hidden<V> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }

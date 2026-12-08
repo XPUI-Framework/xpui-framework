@@ -2,7 +2,7 @@
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Theme, ThemeMetric};
-use crate::view::View;
+use crate::view::{Element, Node};
 
 /// Shows `current` out of `total`, drawn by the theme so it matches the
 /// host's own.
@@ -27,7 +27,8 @@ pub struct ProgressBar {
 impl ProgressBar {
     /// A bar at `current` out of `total`.
     ///
-    /// A zero `total` draws nothing rather than dividing by zero.
+    /// A zero `total` draws nothing rather than dividing by zero, and nor
+    /// does a bar left no width.
     pub fn new(current: u32, total: u32) -> Self {
         ProgressBar {
             current,
@@ -49,7 +50,9 @@ impl ProgressBar {
     }
 }
 
-impl<M> View<M> for ProgressBar {
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for ProgressBar {}
+impl<M> Node<M> for ProgressBar {
     fn measure(&mut self, available: Size) {
         let height = self
             .height
@@ -65,7 +68,7 @@ impl<M> View<M> for ProgressBar {
         crate::describe!("progress", Rect { origin, size: self.measured }, "",
             "value" => crate::host::inspect::Num::new(self.current as i32).as_str(),
             "total" => crate::host::inspect::Num::new(self.total as i32).as_str());
-        if self.total == 0 {
+        if self.total == 0 || self.measured.width <= 0 {
             return;
         }
         Theme::draw_progress_bar(
@@ -76,5 +79,14 @@ impl<M> View<M> for ProgressBar {
             self.current,
             self.total,
         );
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for ProgressBar {}
+impl<M> Element<M> for ProgressBar {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }

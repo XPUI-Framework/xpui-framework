@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use crate::geometry::{Point, Size};
 use crate::host::{IconRef, Renderer};
-use crate::view::View;
+use crate::view::{Element, Node};
 
 /// A 1-bit bitmap.
 ///
@@ -64,11 +64,18 @@ impl Image {
     }
 
     /// Whether the buffer is long enough for the stated dimensions.
-    fn is_valid(&self) -> bool {
-        let row_bytes = (self.source.width.max(0) as usize).div_ceil(8);
-        !self.source.is_empty()
-            && self.data.bytes().len() >= row_bytes * self.source.height as usize
+    pub(crate) fn is_valid(&self) -> bool {
+        holds(self.data.bytes(), self.source)
     }
+}
+
+/// Whether `data` holds a bitmap of `size`: something to draw, and a byte for
+/// every eight pixels of every row. A size whose bytes would not fit in a
+/// `usize`, as on a 32-bit device, is more than any buffer holds.
+pub(crate) fn holds(data: &[u8], size: Size) -> bool {
+    let row_bytes = (size.width.max(0) as usize).div_ceil(8);
+    let needed = row_bytes.checked_mul(size.height.max(0) as usize);
+    !size.is_empty() && needed.is_some_and(|needed| data.len() >= needed)
 }
 
 /// Where an [`Image`]'s pixels live.
@@ -90,7 +97,9 @@ impl Pixels {
     }
 }
 
-impl<M> View<M> for Image {
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for Image {}
+impl<M> Node<M> for Image {
     fn measure(&mut self, _available: Size) {
         // A bitmap has no scaling in the renderer, so it occupies exactly its
         // own size regardless of what it is offered.
@@ -118,6 +127,15 @@ impl<M> View<M> for Image {
             ""
         );
         Renderer::draw_image(origin, self.data.bytes(), self.source);
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for Image {}
+impl<M> Element<M> for Image {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }
 
@@ -169,7 +187,9 @@ impl Icon {
     }
 }
 
-impl<M> View<M> for Icon {
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for Icon {}
+impl<M> Node<M> for Icon {
     fn measure(&mut self, _available: Size) {
         // An unknown id reports zero and draws nothing, rather than painting
         // garbage at an arbitrary size.
@@ -191,6 +211,15 @@ impl<M> View<M> for Icon {
     }
 }
 
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for Icon {}
+impl<M> Element<M> for Icon {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::rc::Rc;
@@ -200,13 +229,13 @@ mod tests {
     use super::{Image, Pixels};
     use crate::geometry::{Point, Size};
     use crate::testing::{self, DrawOp};
-    use crate::view::View;
+    use crate::view::Node;
 
     fn drawn(mut image: Image) -> Vec<DrawOp> {
         testing::install();
         testing::reset();
-        View::<()>::measure(&mut image, Size::new(400, 400));
-        View::<()>::render(&image, Point::new(3, 4));
+        Node::<()>::measure(&mut image, Size::new(400, 400));
+        Node::<()>::render(&image, Point::new(3, 4));
         testing::ops_log()
     }
 
@@ -239,12 +268,22 @@ mod tests {
         );
     }
 
+    /// Nine pixels across take two bytes a row: two rows need four. A size
+    /// with no area holds nothing, whatever the buffer.
+    #[test]
+    fn a_buffer_holds_a_bitmap_only_with_a_byte_for_every_eight_pixels() {
+        assert!(super::holds(&[0; 4], Size::new(9, 2)));
+        assert!(!super::holds(&[0; 3], Size::new(9, 2)));
+        assert!(!super::holds(&[0; 4], Size::new(0, 2)));
+        assert!(!super::holds(&[0; 4], Size::new(9, -1)));
+    }
+
     #[test]
     fn an_owned_image_too_short_for_its_size_draws_nothing() {
         let image = Image::owned(vec![0u8; 19], 12, 10);
         let mut measured = image.clone();
-        View::<()>::measure(&mut measured, Size::new(400, 400));
-        assert_eq!(View::<()>::size(&measured), Size::ZERO);
+        Node::<()>::measure(&mut measured, Size::new(400, 400));
+        assert_eq!(Node::<()>::size(&measured), Size::ZERO);
         assert!(drawn(image).is_empty());
     }
 }

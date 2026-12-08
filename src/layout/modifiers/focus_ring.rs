@@ -1,8 +1,10 @@
 //! A ring around a view while it holds the key focus.
 
-use crate::geometry::{Point, Rect, Size};
+use crate::geometry::{Insets, Point, Rect, Size};
 use crate::host::{Ink, Renderer, Shape};
-use crate::view::{Interactions, View};
+use crate::view::{Element, Interactions, Node, Stacking};
+
+use super::selection::{AROUND, mark_behind, mark_over};
 
 /// How far outside the view the ring sits, and how wide it is.
 const OUTSET: i32 = 4;
@@ -23,7 +25,9 @@ pub const CONTROL_SPACING: i32 = RING_REACH + 2;
 ///
 /// Built by [`focus_ring`](crate::Modifiers::focus_ring). A finger never
 /// sees it; a person walking the screen with keys sees where Confirm goes.
-/// Leave room for it: it draws outside the view's own bounds.
+/// Leave room for it: it draws outside the view's own bounds. It is drawn in
+/// the [`SelectionStyle`](crate::SelectionStyle) in force, the ring unless
+/// one is set: a fill goes behind the view, an outline over it.
 ///
 /// ```rust
 /// # use xpui::{Modifiers, Shape, Text};
@@ -38,17 +42,37 @@ pub const CONTROL_SPACING: i32 = RING_REACH + 2;
 pub struct FocusRing<V> {
     child: V,
     shape: Shape,
+    /// How far the mark may reach round the view.
+    reach: Insets,
     focused: bool,
+    reported: bool,
 }
 
 impl<V> FocusRing<V> {
     /// `child`, ringed in a rounded rectangle while it holds focus.
-    pub fn new(child: V) -> Self {
+    pub(crate) fn new(child: V) -> Self {
         FocusRing {
             child,
             shape: Shape::Rounded(6),
+            reach: AROUND,
             focused: false,
+            reported: true,
         }
+    }
+
+    /// Whether the ring reports itself (`focus`) to tests: a component that
+    /// reports its own focus says no.
+    pub fn reported(mut self, reported: bool) -> Self {
+        self.reported = reported;
+        self
+    }
+
+    /// How far the mark may reach round the view, one inset per side, none
+    /// more than 7: less on a side it must keep clear of, a line the view
+    /// sits against. 7 on every side unless this is called.
+    pub(crate) fn reach(mut self, reach: Insets) -> Self {
+        self.reach = reach;
+        self
     }
 
     /// The ring's shape, a rounded rectangle unless this is called.
@@ -58,7 +82,9 @@ impl<V> FocusRing<V> {
     }
 }
 
-impl<V: View<M>, M> View<M> for FocusRing<V> {
+#[cfg(not(feature = "engine"))]
+impl<V: Node<M>, M> crate::view::engine::ANode<M> for FocusRing<V> {}
+impl<V: Node<M>, M> Node<M> for FocusRing<V> {
     fn measure(&mut self, available: Size) {
         self.child.measure(available);
     }
@@ -68,23 +94,19 @@ impl<V: View<M>, M> View<M> for FocusRing<V> {
     }
 
     fn render(&self, origin: Point) {
+        let bounds = Rect {
+            origin,
+            size: self.child.size(),
+        };
+        if self.focused {
+            mark_behind(bounds, self.shape, self.reach);
+        }
         self.child.render(origin);
         if self.focused {
-            crate::describe!(
-                "focus",
-                Rect {
-                    origin,
-                    size: self.child.size()
-                },
-                ""
-            );
-            draw_ring(
-                Rect {
-                    origin,
-                    size: self.child.size(),
-                },
-                self.shape,
-            );
+            if self.reported {
+                crate::describe!("focus", bounds, "");
+            }
+            mark_over(bounds, self.shape, self.reach);
         }
     }
 
@@ -94,22 +116,29 @@ impl<V: View<M>, M> View<M> for FocusRing<V> {
         self.focused = out.focus_within(before);
     }
 
-    fn is_flexible(&self) -> bool {
-        self.child.is_flexible()
-    }
-
-    fn contributes_cross_size(&self) -> bool {
-        self.child.contributes_cross_size()
+    fn stacking(&self) -> Stacking {
+        self.child.stacking()
     }
 }
 
-/// The focus ring around `bounds`, following `shape` outward.
-pub(crate) fn draw_ring(bounds: Rect, shape: Shape) {
+#[cfg(not(feature = "engine"))]
+impl<V: Node<M>, M> crate::view::engine::AnElement<M> for FocusRing<V> {}
+impl<V: Node<M>, M> Element<M> for FocusRing<V> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
+    }
+}
+
+/// The focus ring around `bounds`, following `shape` outward, `reach` out
+/// on each side: no more than 7, and less on a side kept clear of a line.
+/// The corner grows with the ring's widest side, as a style's mark does.
+pub(crate) fn draw_ring(bounds: Rect, shape: Shape, reach: Insets) {
     let ring = Rect::new(
-        bounds.x() - OUTSET - WIDTH,
-        bounds.y() - OUTSET - WIDTH,
-        bounds.width() + 2 * (OUTSET + WIDTH),
-        bounds.height() + 2 * (OUTSET + WIDTH),
+        bounds.x() - reach.left,
+        bounds.y() - reach.top,
+        bounds.width() + reach.horizontal(),
+        bounds.height() + reach.vertical(),
     );
     let shape = match shape {
         Shape::Rounded(radius) => Shape::Rounded(radius + OUTSET + WIDTH),

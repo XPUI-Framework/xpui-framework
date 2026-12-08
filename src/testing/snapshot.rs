@@ -9,11 +9,12 @@
 //! `no_run`: this writes the golden when one does not exist yet.
 //!
 //! ```rust,no_run
-//! # use xpui::{App, NavigationScreen, Screen, Text, View, testing, vstack};
+//! # use xpui::{App, NavigationScreen, Screen, Text, Element, testing, vstack};
+//! # use xpui::testing::Node;
 //! # struct Settings;
 //! # impl Screen for Settings {
 //! #     type Message = ();
-//! #     fn body(&self) -> impl View<()> {
+//! #     fn body(&self) -> impl Element<()> {
 //! #         NavigationScreen::new(vstack![0; Text::new("Settings")])
 //! #     }
 //! #     fn update(&mut self, _message: ()) {}

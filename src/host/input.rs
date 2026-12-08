@@ -66,9 +66,11 @@ pub enum SwipeDir {
 /// Edge queries are true for exactly one frame. Nothing is consumed by reading,
 /// so the framework may ask the same question more than once per frame.
 ///
-/// One of these is not about a frame at all:
-/// [`has_left_right_keys`](InputSource::has_left_right_keys) describes the
-/// device and answers the same thing every time it is asked. Everything else
+/// Three of these are not about a frame at all:
+/// [`has_left_right_keys`](InputSource::has_left_right_keys),
+/// [`has_keys`](InputSource::has_keys) and
+/// [`has_touchscreen`](InputSource::has_touchscreen) describe the device and
+/// answer the same thing every time they are asked. Everything else
 /// here is about *this* frame — [`has_touch`](InputSource::has_touch) included,
 /// which reports whether this frame carries any touch at all, down or just
 /// lifted, and never whether the panel has a digitiser.
@@ -93,6 +95,27 @@ pub trait InputSource {
     /// **Deliberately not defaulted.** A backend that forgot to answer would
     /// inherit whichever behaviour the default picked, with nothing to notice.
     fn has_left_right_keys(&self) -> bool;
+
+    /// Whether the device has keys at all: any of the [`Button`]s.
+    ///
+    /// Without keys only a swipe that moves the selection can move the focus,
+    /// so a screen starts with none and draws no focus ring until a key
+    /// arrives after all, or such a swipe brings it in (on the first control
+    /// going forward, the last going back). Like
+    /// [`has_left_right_keys`](InputSource::has_left_right_keys) it describes
+    /// the device, and like it is **deliberately not defaulted**: a touch-only
+    /// device that inherited `true` would show a ring no one can move.
+    fn has_keys(&self) -> bool;
+
+    /// Whether the device has a touchscreen at all, whether or not a finger
+    /// is on it now.
+    ///
+    /// What waits for a tap, such as a hint shown only after a tap on
+    /// nothing, shows at once on a device without one, where no tap comes.
+    /// Like [`has_keys`](InputSource::has_keys) it describes the device, and
+    /// like it is **deliberately not defaulted**: a buttons-only device that
+    /// inherited `true` would wait for a tap forever.
+    fn has_touchscreen(&self) -> bool;
 
     /// A completed tap, at the position the finger went down.
     fn tap(&self) -> Option<Point>;
@@ -154,6 +177,16 @@ impl Input {
     /// See [`InputSource::has_left_right_keys`].
     pub fn has_left_right_keys() -> bool {
         super::current().has_left_right_keys()
+    }
+
+    /// See [`InputSource::has_keys`].
+    pub fn has_keys() -> bool {
+        super::current().has_keys()
+    }
+
+    /// See [`InputSource::has_touchscreen`].
+    pub fn has_touchscreen() -> bool {
+        super::current().has_touchscreen()
     }
 
     /// See [`InputSource::tap`].

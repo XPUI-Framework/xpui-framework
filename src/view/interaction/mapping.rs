@@ -26,9 +26,12 @@ impl<M> Interactions<M> {
             focus,
             focusable: 0,
             captured: None,
+            capture_identity: 0,
             dismissal: None,
             scroll: self.scroll,
             viewport: None,
+            scrolls: None,
+            holds: None,
             ignoring: self.ignoring,
             parent_focused: self.parent_focused,
             editing: self.editing,
@@ -36,47 +39,23 @@ impl<M> Interactions<M> {
     }
 
     /// Folds a sub-component's interactions in, translating its messages.
-    pub(crate) fn absorb<N: 'static>(&mut self, inner: Interactions<N>, convert: fn(N) -> M)
-    where
+    pub(crate) fn absorb<N: 'static>(
+        &mut self,
+        inner: Interactions<N>,
+        convert: impl Fn(N) -> M + Copy + 'static,
+    ) where
         M: 'static,
     {
+        // A long press inside is one here: the parent times the hold.
+        if inner.holds.is_some() {
+            self.watch_long_presses();
+        }
         for item in inner.items {
             let trigger = match item.trigger {
                 Trigger::Message(message) => Trigger::Message(convert(message)),
                 Trigger::Located(make) => Trigger::Located(Box::new(move |at| convert(make(at)))),
                 Trigger::Back => Trigger::Back,
-                Trigger::Value { make, max, value } => Trigger::MappedValue {
-                    make: Box::new(move |v| convert(make(v))),
-                    max,
-                    value,
-                },
-                Trigger::MappedValue { make, max, value } => Trigger::MappedValue {
-                    make: Box::new(move |v| convert(make(v))),
-                    max,
-                    value,
-                },
-                Trigger::Step {
-                    make,
-                    set,
-                    max,
-                    value,
-                } => Trigger::MappedStep {
-                    make: Box::new(move |delta| convert(make(delta))),
-                    set: set.map(|set| Box::new(move |v| convert(set(v))) as Box<dyn Fn(i32) -> M>),
-                    max,
-                    value,
-                },
-                Trigger::MappedStep {
-                    make,
-                    set,
-                    max,
-                    value,
-                } => Trigger::MappedStep {
-                    make: Box::new(move |delta| convert(make(delta))),
-                    set: set.map(|set| Box::new(move |v| convert(set(v))) as Box<dyn Fn(i32) -> M>),
-                    max,
-                    value,
-                },
+                Trigger::Adjust(adjust) => Trigger::Adjust(Box::new(adjust.map(convert))),
             };
             self.items.push(Interaction {
                 rect: item.rect,

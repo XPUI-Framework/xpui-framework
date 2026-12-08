@@ -1,13 +1,13 @@
 //! Shapes and inks, and how a canvas with only rectangles and lines draws them.
 //!
-//! The defaults on [`Canvas`] for filled and stroked shapes, thick lines and
+//! The defaults on [`Surface`] for filled and stroked shapes, thick lines and
 //! triangles live here. They decompose each shape into one-pixel rows of
-//! [`Canvas::fill_rect`] or [`Canvas::fill_rect_dither`], so a backend that
+//! [`Surface::fill_rect`] or [`Surface::fill_rect_dither`], so a backend that
 //! overrides nothing still draws every component. A backend with native
 //! primitives overrides the trait methods, and these never run.
 
 use crate::geometry::{Point, Rect};
-use crate::host::Canvas;
+use crate::host::Surface;
 
 /// What a shape is painted with.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -99,7 +99,7 @@ fn isqrt(value: i32) -> i32 {
 }
 
 /// Paints `rect` in `ink` with the canvas's rectangle primitives.
-pub(crate) fn span<C: Canvas + ?Sized>(canvas: &C, rect: Rect, ink: Ink) {
+pub(crate) fn span<C: Surface + ?Sized>(canvas: &C, rect: Rect, ink: Ink) {
     if rect.width() <= 0 || rect.height() <= 0 {
         return;
     }
@@ -110,11 +110,11 @@ pub(crate) fn span<C: Canvas + ?Sized>(canvas: &C, rect: Rect, ink: Ink) {
     }
 }
 
-/// The default [`Canvas::fill_shape`].
+/// The default [`Surface::fill_shape`].
 ///
 /// Rows inside the straight middle are merged into one rect, so a rounded
 /// button costs two rows per pixel of radius plus one fill.
-pub(crate) fn fill<C: Canvas + ?Sized>(canvas: &C, rect: Rect, shape: Shape, ink: Ink) {
+pub(crate) fn fill<C: Surface + ?Sized>(canvas: &C, rect: Rect, shape: Shape, ink: Ink) {
     let (area, radius) = shape.fit(rect);
     let (x, y, w, h) = (area.x(), area.y(), area.width(), area.height());
     if w <= 0 || h <= 0 {
@@ -128,9 +128,9 @@ pub(crate) fn fill<C: Canvas + ?Sized>(canvas: &C, rect: Rect, shape: Shape, ink
     span(canvas, Rect::new(x, y + band, w, h - 2 * band), ink);
 }
 
-/// The default [`Canvas::stroke_shape`]: the shape, less the same shape
+/// The default [`Surface::stroke_shape`]: the shape, less the same shape
 /// inset by `width` on every side.
-pub(crate) fn stroke<C: Canvas + ?Sized>(
+pub(crate) fn stroke<C: Surface + ?Sized>(
     canvas: &C,
     rect: Rect,
     shape: Shape,
@@ -145,7 +145,9 @@ pub(crate) fn stroke<C: Canvas + ?Sized>(
     }
     // `width` against half of each side, not `2 * width`, which overflows.
     if width >= w - w / 2 || width >= h - h / 2 {
-        return fill(canvas, rect, shape, ink);
+        // The canvas's own fill, which every canvas links already: inlining
+        // the raster fill here as well cost 0.6 KB.
+        return canvas.fill_shape(rect, shape, ink);
     }
     let inner_h = h - 2 * width;
     let inner_radius = (radius - width).max(0);
@@ -167,10 +169,22 @@ pub(crate) fn stroke<C: Canvas + ?Sized>(
     // Rows past both curves are two straight sides: one rect each, rather
     // than two spans a row.
     let edge = radius.max(width + inner_radius);
-    if 2 * edge >= h {
-        return (0..h).for_each(row_spans);
+    if radius == 0 {
+        // Square corners: each band, `width` rows across the whole width, is
+        // one rect, so a rectangle's outline is four fills.
+        span(canvas, Rect::new(x, y, w, width), ink);
+        span(canvas, Rect::new(x, y + h - width, w, width), ink);
+    } else {
+        // A plain loop: a chained range costs more code than the test.
+        for row in 0..h {
+            if row < edge || row >= h - edge {
+                row_spans(row);
+            }
+        }
     }
-    (0..edge).chain(h - edge..h).for_each(row_spans);
+    if 2 * edge >= h {
+        return; // every row is curved
+    }
     span(canvas, Rect::new(x, y + edge, width, h - 2 * edge), ink);
     span(
         canvas,
@@ -179,9 +193,9 @@ pub(crate) fn stroke<C: Canvas + ?Sized>(
     );
 }
 
-/// The default [`Canvas::draw_thick_line`]: `width` one-pixel lines side by
+/// The default [`Surface::draw_thick_line`]: `width` one-pixel lines side by
 /// side, offset across the line's major axis.
-pub(crate) fn thick_line<C: Canvas + ?Sized>(
+pub(crate) fn thick_line<C: Surface + ?Sized>(
     canvas: &C,
     from: Point,
     to: Point,
@@ -204,7 +218,7 @@ pub(crate) fn thick_line<C: Canvas + ?Sized>(
 
 /// A one-pixel line in `ink`, a pixel at a time: the canvas's own line is
 /// ink only. Grey pixels take the dither at their place, as a fill would.
-fn plot_line<C: Canvas + ?Sized>(canvas: &C, from: Point, to: Point, ink: Ink) {
+fn plot_line<C: Surface + ?Sized>(canvas: &C, from: Point, to: Point, ink: Ink) {
     let (dx, dy) = ((to.x - from.x).abs(), -(to.y - from.y).abs());
     let (sx, sy) = ((to.x - from.x).signum(), (to.y - from.y).signum());
     let (mut at, mut error) = (from, dx + dy);
@@ -225,9 +239,9 @@ fn plot_line<C: Canvas + ?Sized>(canvas: &C, from: Point, to: Point, ink: Ink) {
     }
 }
 
-/// The default [`Canvas::fill_triangle`]: one span per row between the
+/// The default [`Surface::fill_triangle`]: one span per row between the
 /// edges that cross it.
-pub(crate) fn triangle<C: Canvas + ?Sized>(canvas: &C, a: Point, b: Point, c: Point, ink: Ink) {
+pub(crate) fn triangle<C: Surface + ?Sized>(canvas: &C, a: Point, b: Point, c: Point, ink: Ink) {
     let mut corners = [a, b, c];
     corners.sort_unstable_by_key(|p| p.y);
     let [top, mid, low] = corners;
@@ -241,7 +255,10 @@ pub(crate) fn triangle<C: Canvas + ?Sized>(canvas: &C, a: Point, b: Point, c: Po
             (x, x)
         }
     };
-    for y in top.y..=low.y {
+    // Only the rows on the screen: a corner far off it would otherwise cost
+    // a span call for every row of the bounding box.
+    let height = canvas.screen_size().height;
+    for y in top.y.max(0)..=low.y.min(height - 1) {
         let long = cross(top, low, y);
         let short = if y < mid.y {
             cross(top, mid, y)

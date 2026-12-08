@@ -5,11 +5,11 @@ use core::cell::RefCell;
 
 use super::{Ink, Shape, isqrt};
 use crate::geometry::{Point, Rect, Size};
-use crate::host::{Canvas, FontId, FontStyle, IconRef};
+use crate::host::{FontId, FontStyle, IconRef, Surface};
 
 const SIDE: i32 = 48;
 
-/// A 48×48 panel of ink and paper that implements only what `Canvas`
+/// A 48×48 panel of ink and paper that implements only what `Surface`
 /// requires, so every shape goes through the defaults.
 struct Pixels(RefCell<[[u8; SIDE as usize]; SIDE as usize]>);
 
@@ -50,7 +50,7 @@ impl Pixels {
     }
 }
 
-impl Canvas for Pixels {
+impl Surface for Pixels {
     fn screen_size(&self) -> Size {
         Size::new(SIDE, SIDE)
     }
@@ -165,6 +165,41 @@ fn a_stroke_is_hollow_and_as_wide_as_asked() {
     assert_eq!(canvas.at(0, 0), PAPER, "the outer corner is still round");
 }
 
+/// A capsule's curves meet: every row is curved, none is two straight
+/// sides. Its stroke is still the capsule less the capsule inset by `width`.
+#[test]
+fn a_capsule_stroke_is_the_capsule_less_its_inset() {
+    let (stroke, outer, inner) = (Pixels::new(), Pixels::new(), Pixels::new());
+    stroke.stroke_shape(Rect::new(0, 0, 30, 12), Shape::Capsule, 2, Ink::Black);
+    outer.fill_shape(Rect::new(0, 0, 30, 12), Shape::Capsule, Ink::Black);
+    inner.fill_shape(Rect::new(2, 2, 26, 8), Shape::Capsule, Ink::Black);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let expected = outer.at(x, y) == INK && inner.at(x, y) != INK;
+            assert_eq!(stroke.at(x, y) == INK, expected, "pixel {x},{y}");
+        }
+    }
+}
+
+/// Square corners: the outline is the rect less its inside, in four fills,
+/// a band across the top and the bottom and a side each between.
+#[test]
+fn a_rect_stroke_is_four_fills() {
+    let (stroke, inner) = (Pixels::new(), Pixels::new());
+    stroke.stroke_shape(Rect::new(2, 3, 40, 30), Shape::Rect, 3, Ink::Black);
+    inner.fill_shape(Rect::new(5, 6, 34, 24), Shape::Rect, Ink::Black);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let outer = (2..42).contains(&x) && (3..33).contains(&y);
+            let expected = outer && inner.at(x, y) != INK;
+            assert_eq!(stroke.at(x, y) == INK, expected, "pixel {x},{y}");
+        }
+    }
+    let rows = Rows(core::cell::Cell::new(0));
+    rows.stroke_shape(Rect::new(2, 3, 40, 30), Shape::Rect, 3, Ink::Black);
+    assert_eq!(rows.0.get(), 4);
+}
+
 #[test]
 fn a_stroke_wider_than_the_shape_fills_it() {
     let canvas = Pixels::new();
@@ -182,44 +217,28 @@ fn grey_and_white_inks_reach_the_right_primitive() {
     assert_eq!(canvas.inked(), 0);
 }
 
-#[test]
-fn a_thick_line_is_as_many_pixels_across_as_its_width() {
-    let canvas = Pixels::new();
-    canvas.draw_thick_line(Point::new(4, 20), Point::new(40, 20), 3, Ink::Black);
-    assert_eq!(
-        (0..SIDE).filter(|&y| canvas.at(10, y) == INK).count(),
-        3,
-        "a horizontal line widens vertically"
-    );
-    let canvas = Pixels::new();
-    canvas.draw_thick_line(Point::new(20, 4), Point::new(20, 40), 4, Ink::Black);
-    assert_eq!(canvas.row(10), 4, "a vertical line widens sideways");
-}
+/// Counts the rows a shape hands to the canvas, and nothing else.
+struct Rows(core::cell::Cell<u32>);
 
-#[test]
-fn a_triangle_covers_its_corners_and_nothing_outside_them() {
-    let canvas = Pixels::new();
-    let (a, b, c) = (Point::new(4, 4), Point::new(40, 4), Point::new(4, 40));
-    canvas.fill_triangle(c, a, b, Ink::Black);
-    for corner in [a, b, c] {
-        assert_eq!(canvas.at(corner.x, corner.y), INK, "{corner:?}");
+impl Surface for Rows {
+    fn screen_size(&self) -> Size {
+        Size::new(SIDE, SIDE)
     }
-    assert_eq!(canvas.at(10, 10), INK, "the inside");
-    assert_eq!(canvas.at(38, 38), PAPER, "past the long edge");
-    assert_eq!(canvas.row(4), 37, "the flat top edge, both ends included");
-    assert_eq!(canvas.row(40), 1, "the bottom corner is a point");
-}
-
-#[test]
-fn a_flat_triangle_is_one_row() {
-    let canvas = Pixels::new();
-    canvas.fill_triangle(
-        Point::new(2, 9),
-        Point::new(20, 9),
-        Point::new(11, 9),
-        Ink::Black,
-    );
-    assert_eq!(canvas.inked(), 19);
+    fn clear(&self) {}
+    fn draw_text(&self, _: Point, _: &str, _: FontId, _: FontStyle) {}
+    fn fill_rect(&self, _: Rect, _: bool) {
+        self.0.set(self.0.get() + 1);
+    }
+    fn stroke_rect(&self, _: Rect) {}
+    fn draw_line(&self, _: Point, _: Point) {}
+    fn fill_rect_dither(&self, _: Rect, _: bool) {}
+    fn scrim(&self, _: Rect) {}
+    fn set_clip(&self, _: Option<Rect>) {}
+    fn draw_image(&self, _: Point, _: &[u8], _: Size) {}
+    fn draw_icon(&self, _: Point, _: IconRef) {}
+    fn icon_size(&self, _: IconRef) -> i32 {
+        0
+    }
 }
 
 #[test]
@@ -270,65 +289,10 @@ fn the_renderer_hands_each_primitive_to_the_host_whole() {
 }
 
 #[test]
-fn a_flat_bottom_edge_is_whole_in_any_corner_order() {
-    // The second half of a square's fan: the flat edge is the bottom one.
-    let orders = [
-        [(10, 10), (18, 18), (10, 18)],
-        [(10, 10), (10, 18), (18, 18)],
-        [(18, 18), (10, 18), (10, 10)],
-    ];
-    for corners in orders {
-        let canvas = Pixels::new();
-        let [a, b, c] = corners.map(|(x, y)| Point::new(x, y));
-        canvas.fill_triangle(a, b, c, Ink::Black);
-        assert_eq!(canvas.row(18), 9, "{corners:?}");
-        assert_eq!(canvas.inked(), 45, "{corners:?}: one to nine, row by row");
-    }
-}
-
-#[test]
 fn a_stroke_wider_than_any_shape_is_its_fill_not_an_overflow() {
     let canvas = Pixels::new();
     canvas.stroke_shape(Rect::new(4, 4, 10, 6), Shape::Rect, i32::MAX, Ink::Black);
     assert_eq!(canvas.inked(), 60, "the whole rect");
 }
 
-#[test]
-fn a_thick_line_in_white_or_grey_paints_in_that_ink() {
-    // Ink the whole square first: a white line shows as the paper it leaves.
-    let canvas = Pixels::new();
-    canvas.fill_shape(Rect::new(0, 0, SIDE, SIDE), Shape::Rect, Ink::Black);
-    canvas.draw_thick_line(Point::new(4, 20), Point::new(40, 20), 3, Ink::White);
-    assert_eq!(
-        (0..SIDE).filter(|&y| canvas.at(10, y) != INK).count(),
-        3,
-        "three rows of paper across"
-    );
-    assert_eq!(canvas.at(40, 20), canvas.at(4, 21), "both ends painted");
-    assert!(canvas.at(4, 20) != INK);
-
-    let canvas = Pixels::new();
-    canvas.draw_thick_line(Point::new(0, 30), Point::new(30, 0), 2, Ink::Grey);
-    let painted = (0..SIDE)
-        .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
-        .filter(|&(x, y)| canvas.at(x, y) == GREY)
-        .count();
-    assert!(
-        painted >= 31,
-        "every pixel along the diagonal, in grey: {painted}"
-    );
-    assert_eq!(canvas.inked(), 0, "and no plain ink");
-}
-
-#[test]
-fn a_line_in_grey_takes_one_pixel_a_column_with_both_ends() {
-    let canvas = Pixels::new();
-    canvas.fill_shape(Rect::new(0, 0, SIDE, SIDE), Shape::Rect, Ink::Black);
-    canvas.draw_thick_line(Point::new(0, 0), Point::new(4, 2), 1, Ink::White);
-    let paper: Vec<_> = (0..SIDE)
-        .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
-        .filter(|&(x, y)| canvas.at(x, y) != INK)
-        .collect();
-    // Ties step diagonally, so the line is symmetric about its middle.
-    assert_eq!(paper, [(0, 0), (1, 1), (2, 1), (3, 2), (4, 2)]);
-}
+mod lines;

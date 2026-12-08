@@ -9,12 +9,12 @@ use super::metrics::{
 };
 use super::ops::{DrawOp, RectKind};
 use super::state::{
-    CAN_GO_BACK, FINISHES, HAS_LEFT_RIGHT_KEYS, HELD, HOME_GESTURE, NOW, PRESENTS, PRESSED, SWIPE,
-    SWIPE_MOVES_SELECTION, UNAVAILABLE_TEXT, mark_read, push,
+    CAN_GO_BACK, FINISHES, HAS_KEYS, HAS_LEFT_RIGHT_KEYS, HAS_TOUCHSCREEN, HELD, HOME_GESTURE, NOW,
+    PRESENTS, PRESSED, SWIPE, SWIPE_MOVES_SELECTION, UNAVAILABLE_TEXT, mark_read, push,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{
-    Canvas, Clock, FontId, FontRole, FontStyle, IconRef, Ink, InputSource, Navigator, Shape,
+    Clock, FontId, FontRole, FontStyle, IconRef, Ink, InputSource, Navigator, Shape, Surface,
     TextMetrics,
 };
 use crate::screen::Driver;
@@ -66,7 +66,7 @@ pub unsafe fn install_forced() {
     }
 }
 
-impl Canvas for TestHost {
+impl Surface for TestHost {
     fn screen_size(&self) -> Size {
         screen()
     }
@@ -277,6 +277,14 @@ impl InputSource for TestHost {
 
     fn has_left_right_keys(&self) -> bool {
         HAS_LEFT_RIGHT_KEYS.with(|flag| flag.get())
+    }
+
+    fn has_keys(&self) -> bool {
+        HAS_KEYS.with(|flag| flag.get())
+    }
+
+    fn has_touchscreen(&self) -> bool {
+        HAS_TOUCHSCREEN.with(|flag| flag.get())
     }
 
     fn tap(&self) -> Option<Point> {

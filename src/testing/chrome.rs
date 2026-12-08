@@ -11,12 +11,17 @@ use super::metrics::{
     SPACING_SMALL, SUB_HEADER_HEIGHT, TOP_PADDING, VERTICAL_SPACING,
 };
 use super::ops::DrawOp;
-use super::state::{UPDATES, push};
+use super::state::{METRIC, UPDATES, push};
 use crate::geometry::Rect;
 use crate::host::{Chrome, ControlState, Hint, HintWord, RowField, ThemeMetric};
 
 impl Chrome for TestHost {
     fn metric(&self, metric: ThemeMetric) -> i32 {
+        if let Some((set, value)) = METRIC.with(core::cell::Cell::get)
+            && set == metric
+        {
+            return value;
+        }
         match metric {
             ThemeMetric::TopPadding => TOP_PADDING,
             ThemeMetric::HeaderHeight => HEADER_HEIGHT,

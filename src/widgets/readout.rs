@@ -1,6 +1,6 @@
-//! A value control's own name and number, and the line they sit on.
+//! A value control's own number, for the line above it.
 //!
-//! Two jobs, and they belong together: the number is why the line exists. A
+//! The number is why that line exists. A
 //! screen cannot supply that number while an edit is open — it is not told the
 //! working value, and must not be — and it could not build one per frame
 //! anyway, since `body()` runs on every paint and `format!` is off that path.
@@ -8,7 +8,7 @@
 //! line it owns.
 
 use crate::geometry::{Point, Rect};
-use crate::host::{Font, FontId, FontStyle, Renderer, Theme, ThemeMetric};
+use crate::host::{Font, FontId, FontStyle, Renderer};
 
 /// The number a value control draws on the line above its track.
 ///
@@ -61,15 +61,14 @@ impl Readout {
             count -= 1;
             out.push(digits[count]);
         }
-        // Whole characters only — see `CAPACITY`.
-        for character in suffix.chars() {
-            if out.len + character.len_utf8() > Readout::CAPACITY {
-                break;
-            }
-            let mut encoded = [0u8; 4];
-            for byte in character.encode_utf8(&mut encoded).as_bytes() {
-                out.push(*byte);
-            }
+        // Whole characters only — see `CAPACITY`: the bytes up to the last
+        // character boundary that fits (no decoding and re-encoding).
+        let mut end = suffix.len().min(Readout::CAPACITY - out.len);
+        while !suffix.is_char_boundary(end) {
+            end -= 1;
+        }
+        for byte in &suffix.as_bytes()[..end] {
+            out.push(*byte);
         }
         out
     }
@@ -108,62 +107,14 @@ fn draw_available(at: Point, text: &str, font: FontId, style: FontStyle) {
 ///
 /// Right-aligned because the number's width changes with the value — `9%` is
 /// narrower than `10%` — and a left-aligned one would move its last digit at
-/// every power of ten. On a line of its own, so nothing reserves its width:
-/// beside the track it would have to be measured at the widest value, or the
-/// track would change length as the value crossed a power of ten.
+/// every power of ten. On a line of its own, above the track, so the track
+/// keeps its length as the value crosses a power of ten.
 pub(crate) fn draw(rect: Rect, value: i32, suffix: &str) {
     let font = font();
     let text = Readout::new(value, suffix);
     let x = rect.x() + rect.width() - font.text_width(text.as_str());
     let y = rect.y() + (rect.height() - font.line_height()) / 2;
     draw_available(Point::new(x, y), text.as_str(), font.id(), font.style());
-}
-
-/// The line above a value control carrying its name and its number.
-///
-/// Above the track rather than beside it: a number at the trailing end takes
-/// about a sixth of the track on a 296-wide panel, and separates the number
-/// from the name. In the control rather than the screen because only the
-/// control knows the working value while an edit is open.
-pub(crate) struct Header<'a> {
-    pub(crate) title: Option<&'a str>,
-    /// The value and its unit, when the control shows one.
-    pub(crate) value: Option<(i32, &'static str)>,
-}
-
-impl Header<'_> {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.title.is_none() && self.value.is_none()
-    }
-
-    /// What the header costs above the control, gap included, or zero.
-    pub(crate) fn height(&self) -> i32 {
-        if self.is_empty() {
-            return 0;
-        }
-        font().line_height() + Theme::metric(ThemeMetric::SpacingSmall)
-    }
-
-    /// Draws into the top of `rect`: the name at the leading edge, the number
-    /// at the trailing one.
-    pub(crate) fn render(&self, rect: Rect) {
-        if self.is_empty() {
-            return;
-        }
-        let font = font();
-        let line = Rect::new(rect.x(), rect.y(), rect.width(), font.line_height());
-        if let Some(title) = self.title {
-            draw_available(
-                Point::new(line.x(), line.y()),
-                title,
-                font.id(),
-                font.style(),
-            );
-        }
-        if let Some((value, suffix)) = self.value {
-            draw(line, value, suffix);
-        }
-    }
 }
 
 #[cfg(test)]

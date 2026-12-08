@@ -3,7 +3,8 @@
 use alloc::boxed::Box;
 
 use crate::geometry::{Point, Rect, Size};
-use crate::view::{InputMask, Interactions, Trigger, View};
+use crate::view::{Element, InputMask, Interactions, Node, Trigger};
+use crate::widgets::Pen;
 
 /// A board of `columns` × `rows` square cells, as large as the space it is
 /// given allows and centred across it, each painted by a closure given its
@@ -18,27 +19,29 @@ use crate::view::{InputMask, Interactions, Trigger, View};
 /// over, so the screen keeps its own cursor and draws it in `paint`.
 ///
 /// ```rust
-/// # use xpui::{CellGrid, Renderer};
+/// # use xpui::{CellGrid, Ink, Pen, Rect, Shape};
 /// # #[derive(Clone, Copy)]
 /// # enum Msg { Press(usize) }
 /// # xpui::testing::install();
 /// # let lit = [false; 25];
-/// CellGrid::new(5, 5, move |index, cell| Renderer::fill_rect(cell, lit[index]))
+/// let ink = |on: bool| if on { Ink::Black } else { Ink::White };
+/// CellGrid::new(5, 5, move |pen: &Pen, index, cell: Rect| pen.fill(cell, Shape::Rect, ink(lit[index])))
 ///     .on_cell_tap(Msg::Press);
 /// ```
 pub struct CellGrid<M> {
     columns: usize,
     rows: usize,
-    paint: Box<dyn Fn(usize, Rect)>,
+    paint: Box<dyn Fn(&Pen, usize, Rect)>,
     tap: Option<fn(usize) -> M>,
     cell: i32,
     width: i32,
+    hug: bool,
 }
 
 impl<M> CellGrid<M> {
-    /// A board whose cells `paint` draws, given each one's index and
-    /// rectangle. A count of zero is taken as one.
-    pub fn new(columns: usize, rows: usize, paint: impl Fn(usize, Rect) + 'static) -> Self {
+    /// A board whose cells `paint` draws with the pen, given each one's
+    /// index and rectangle. A count of zero is taken as one.
+    pub fn new(columns: usize, rows: usize, paint: impl Fn(&Pen, usize, Rect) + 'static) -> Self {
         CellGrid {
             columns: columns.max(1),
             rows: rows.max(1),
@@ -46,7 +49,16 @@ impl<M> CellGrid<M> {
             tap: None,
             cell: 0,
             width: 0,
+            hug: false,
         }
+    }
+
+    /// As wide as its cells, not as all it is offered: for a parent that
+    /// places the board itself, such as
+    /// [`padding_centred`](crate::Modifiers::padding_centred).
+    pub fn hug(mut self) -> Self {
+        self.hug = true;
+        self
     }
 
     /// Sends `make(index)` for a tap on a cell.
@@ -65,12 +77,17 @@ impl<M> CellGrid<M> {
     }
 }
 
-impl<M: 'static> View<M> for CellGrid<M> {
+#[cfg(not(feature = "engine"))]
+impl<M: 'static> crate::view::engine::ANode<M> for CellGrid<M> {}
+impl<M: 'static> Node<M> for CellGrid<M> {
     fn measure(&mut self, available: Size) {
         self.cell = (available.width / self.columns as i32)
             .min(available.height / self.rows as i32)
             .max(1);
-        self.width = available.width;
+        self.width = match self.hug {
+            true => self.columns as i32 * self.cell,
+            false => available.width,
+        };
     }
 
     fn size(&self) -> Size {
@@ -90,7 +107,7 @@ impl<M: 'static> View<M> for CellGrid<M> {
                 self.cell,
                 self.cell,
             );
-            (self.paint)(index, cell);
+            (self.paint)(&Pen::new(), index, cell);
         }
     }
 
@@ -109,5 +126,49 @@ impl<M: 'static> View<M> for CellGrid<M> {
             InputMask::TAP,
             Trigger::Located(Box::new(located)),
         );
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M: 'static> crate::view::engine::AnElement<M> for CellGrid<M> {}
+impl<M: 'static> Element<M> for CellGrid<M> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{Ink, Shape};
+    use crate::testing;
+
+    /// What a 3 × 2 board of filled cells draws, laid out in `available`.
+    fn drawn(board: &mut CellGrid<u8>, available: Size) -> Vec<String> {
+        testing::install();
+        testing::reset();
+        board.measure(available);
+        board.render(Point::ORIGIN);
+        testing::ops_log().iter().map(|op| op.to_line()).collect()
+    }
+
+    #[test]
+    fn a_hugging_board_is_as_wide_as_its_cells() {
+        let cells = || {
+            CellGrid::<u8>::new(3, 2, |pen: &Pen, _, cell| {
+                pen.fill(cell, Shape::Rect, Ink::Black)
+            })
+        };
+        // Centred across all it is offered, and as wide.
+        let mut wide = cells();
+        let lines = drawn(&mut wide, Size::new(300, 100));
+        assert_eq!(wide.size(), Size::new(300, 100));
+        assert!(lines[0].contains("(75,0 50x50)"), "{lines:?}");
+        // Hugging: as wide as its cells, from its own left edge.
+        let mut hugging = cells().hug();
+        let lines = drawn(&mut hugging, Size::new(300, 100));
+        assert_eq!(hugging.size(), Size::new(150, 100));
+        assert!(lines[0].contains("(0,0 50x50)"), "{lines:?}");
     }
 }

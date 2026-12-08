@@ -1,11 +1,10 @@
 //! One frame of touch: a drag, a long press, then a tap.
 
-use super::Runtime;
+use super::Core;
 use crate::geometry::Point;
-use crate::host::{Input, millis};
-use crate::screen::Screen;
+use crate::host::{Input, millis, stray};
 use crate::screen::routing::{back_at, long_press, resolve};
-use crate::view::InputMask;
+use crate::view::{InputMask, Interactions};
 
 /// How long a finger rests before a hold becomes a long press.
 ///
@@ -37,7 +36,7 @@ enum Outcome {
     Declined,
 }
 
-impl<S: Screen> Runtime<S> {
+impl<M: Clone> Core<'_, M> {
     /// One frame of touch. Returns whether it consumed the frame.
     pub(super) fn touch(&mut self) -> bool {
         if let Some(point) = Input::touch_held() {
@@ -48,18 +47,14 @@ impl<S: Screen> Runtime<S> {
                 self.dispatch(message);
                 return true;
             }
-            if let Some(origin) = self.crossed(point) {
-                let message = long_press(&interactions, origin, point);
-                if let Some(hold) = self.hold.as_mut() {
-                    hold.outcome = match message {
-                        Some(_) => Outcome::Fired,
-                        None => Outcome::Declined,
-                    };
-                }
-                if let Some(message) = message {
-                    self.dispatch(message);
-                    return true;
-                }
+            // Timed only for a tree that watches for a long press: see
+            // `Holds`.
+            if let Some(holds) = interactions.holds()
+                && let Some(origin) = (holds.held)(&mut self.hold, &interactions, point)
+                && let Some(message) = resolve(&interactions, origin, InputMask::LONG_PRESS)
+            {
+                self.dispatch(message);
+                return true;
             }
         }
 
@@ -110,32 +105,77 @@ impl<S: Screen> Runtime<S> {
             self.dispatch(message);
             return true;
         }
+        // A tap on nothing at all. Noted, and shown, only for a tree that
+        // asked, and not past a dialog: anywhere else a repaint would change
+        // nothing.
+        if !interactions.has_captured() {
+            stray::note();
+        }
         false
     }
+}
 
-    /// Times a held finger. Returns where it went down on the frame the hold
-    /// crosses the threshold, and `None` on every other.
-    ///
-    /// The caller settles the outcome, so this answers once per hold.
-    fn crossed(&mut self, point: Point) -> Option<Point> {
-        let now = millis();
-        let hold = self.hold.get_or_insert(Hold {
-            origin: point,
-            since: now,
-            seen: now,
-            outcome: Outcome::Waiting,
-        });
-        let gap = now.wrapping_sub(core::mem::replace(&mut hold.seen, now));
-        if hold.outcome != Outcome::Waiting {
-            return None;
-        }
-        // The guard auto-repeat has, for the same reason: a panel blocking
-        // through a refresh leaves the loop blind, and crediting that gap to
-        // the hold turns a tap into a long press.
-        if gap >= LONG_PRESS_MS {
-            hold.since = now;
-            return None;
-        }
-        (now.wrapping_sub(hold.since) >= LONG_PRESS_MS).then_some(hold.origin)
+/// How the runtime turns a held finger into a long press: a function pointer
+/// that only a region declaring a long press stores, so a tree with
+/// nothing that answers a long press links none of the timing or routing.
+pub(crate) struct Holds<M> {
+    /// Where the finger held at `point` went down, on the frame its hold
+    /// long-presses a region; times the hold in `hold` and settles its
+    /// outcome. The runtime resolves the message there, as for a tap.
+    pub(super) held: fn(&mut Option<Hold>, &Interactions<M>, Point) -> Option<Point>,
+}
+
+impl<M> Holds<M> {
+    /// The runtime's long press.
+    pub(crate) fn new() -> Self {
+        Holds { held: held::<M> }
     }
+}
+
+impl<M> Clone for Holds<M> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<M> Copy for Holds<M> {}
+
+/// One held frame at `point`: where the finger went down, once the hold
+/// crosses the threshold on a region that answers a long press.
+fn held<M>(hold: &mut Option<Hold>, interactions: &Interactions<M>, point: Point) -> Option<Point> {
+    let origin = crossed(hold, point)?;
+    let fires = long_press(interactions, origin, point);
+    if let Some(hold) = hold.as_mut() {
+        hold.outcome = match fires {
+            true => Outcome::Fired,
+            false => Outcome::Declined,
+        };
+    }
+    fires.then_some(origin)
+}
+
+/// Times a held finger. Returns where it went down on the frame the hold
+/// crosses the threshold, and `None` on every other.
+///
+/// The caller settles the outcome, so this answers once per hold.
+fn crossed(hold: &mut Option<Hold>, point: Point) -> Option<Point> {
+    let now = millis();
+    let hold = hold.get_or_insert(Hold {
+        origin: point,
+        since: now,
+        seen: now,
+        outcome: Outcome::Waiting,
+    });
+    let gap = now.wrapping_sub(core::mem::replace(&mut hold.seen, now));
+    if hold.outcome != Outcome::Waiting {
+        return None;
+    }
+    // The guard auto-repeat has, for the same reason: a panel blocking
+    // through a refresh leaves the loop blind, and crediting that gap to the
+    // hold turns a tap into a long press.
+    if gap >= LONG_PRESS_MS {
+        hold.since = now;
+        return None;
+    }
+    (now.wrapping_sub(hold.since) >= LONG_PRESS_MS).then_some(hold.origin)
 }

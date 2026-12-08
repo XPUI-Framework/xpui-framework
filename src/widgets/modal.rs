@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Renderer, Theme};
-use crate::view::{InputMask, Interactions, Scrim, Trigger, View};
+use crate::view::{Element, InputMask, Interactions, Node, Scrim, Trigger};
 
 /// A centred dialog offering a list of options, drawn by the host's theme so
 /// it matches the host's own dialogs.
@@ -128,6 +128,19 @@ impl<M: Clone> Modal<M> {
         self.options.is_empty()
     }
 
+    /// Which dialog this is, for the runtime to tell it from one that takes
+    /// its place: its title and options, hashed (FNV-1a), each ended by a
+    /// byte no text holds. Never 0, which means "not said".
+    fn identity(&self) -> u32 {
+        let texts = core::iter::once(&self.title).chain(&self.options);
+        let hash = texts
+            .flat_map(|text| text.bytes().chain(core::iter::once(0xff)))
+            .fold(0x811c_9dc5_u32, |hash, byte| {
+                (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+            });
+        hash.max(1)
+    }
+
     /// The option the theme should highlight: whichever holds focus, falling
     /// back to the value the screen said was current.
     fn highlighted(&self) -> i32 {
@@ -150,7 +163,9 @@ impl<M: Clone> Modal<M> {
     }
 }
 
-impl<M: Clone> View<M> for Modal<M> {
+#[cfg(not(feature = "engine"))]
+impl<M: Clone> crate::view::engine::ANode<M> for Modal<M> {}
+impl<M: Clone> Node<M> for Modal<M> {
     fn measure(&mut self, available: Size) {
         // The theme centres the dialog and sizes it to its content, so the
         // widget occupies the whole area as far as layout is concerned.
@@ -191,6 +206,7 @@ impl<M: Clone> View<M> for Modal<M> {
         // the value already chosen. This happens even with no `on_select`: a
         // dialog with no outcome must still not let input through to the list.
         out.capture(self.selected);
+        out.identify_capture(self.identity());
         if let Some(message) = &self.dismiss {
             out.dismiss_with(message.clone());
         }
@@ -206,5 +222,14 @@ impl<M: Clone> View<M> for Modal<M> {
                 self.focused_option = Some(index);
             }
         }
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M: Clone> crate::view::engine::AnElement<M> for Modal<M> {}
+impl<M: Clone> Element<M> for Modal<M> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }

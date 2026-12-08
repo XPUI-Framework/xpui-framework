@@ -13,7 +13,8 @@
 //! yet, which a documentation build has no business doing:
 //!
 //! ```rust,no_run
-//! # use xpui::{Point, Text, VStack, View, testing, vstack};
+//! # use xpui::{Point, Text, VStack, Element, testing, vstack};
+//! # use xpui::testing::Node;
 //! # let mut view: VStack<()> =
 //! #     vstack![8; Text::new("Wi-Fi"), Text::new("Bluetooth"), Text::new("Storage")];
 //! testing::install();
@@ -58,6 +59,17 @@ pub use metrics::{
 };
 pub use ops::{DrawOp, RectKind, RowCells};
 pub use recorder::Recorder;
+
+/// The engine's node, named for tests: a test may lower an element with
+/// [`lower`] and measure, walk or paint it by hand. Implementing it stays
+/// sealed; only XPUI's primitives are nodes.
+pub use crate::view::engine::{Node, Stacking};
+
+/// The node `element` lowers to: what the runtime would measure, walk and
+/// paint.
+pub fn lower<M>(element: impl crate::Element<M>) -> impl Node<M> {
+    element.lower()
+}
 #[cfg(feature = "inspect")]
 pub use reports::{Report, reports};
 pub use snapshot::assert_snapshot;
@@ -65,8 +77,8 @@ pub use snapshot::assert_snapshot;
 pub(crate) use state::unavailable_text_draws;
 pub use state::{
     finishes, hold, next_frame, ops_log, presents, press, release, reset, set_can_go_back,
-    set_has_left_right_keys, set_home_gesture, set_millis, set_swipe, set_swipe_moves_selection,
-    updates,
+    set_has_keys, set_has_left_right_keys, set_has_touchscreen, set_home_gesture, set_metric,
+    set_millis, set_swipe, set_swipe_moves_selection, updates,
 };
 #[cfg(not(target_os = "none"))]
 pub use ui::{Drive, Ui};

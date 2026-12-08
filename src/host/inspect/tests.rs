@@ -9,12 +9,13 @@ use alloc::vec::Vec;
 use super::{Num, yes};
 use crate::geometry::{Point, Rect, Size};
 use crate::testing::{self, Report};
-use crate::view::{Interactions, View};
+use crate::view::{Element, Interactions, Node};
 use crate::*;
 
 /// What `view` reports when measured into the test screen, focused on its
 /// first stop, and rendered.
-fn reported<V: View<u8>>(mut view: V) -> Vec<Report> {
+fn reported(view: impl Element<u8>) -> Vec<Report> {
+    let mut view = Element::lower(view);
     testing::install();
     testing::reset();
     view.measure(testing::screen());
@@ -106,7 +107,11 @@ fn controls_report_their_state() {
     let off = reported(Toggle::<u8>::new("Wi-Fi", false, "On", "Off"));
     assert_eq!(one(&off, "toggle").prop("state"), Some("off"));
 
-    let slider = reported(Slider::<u8>::new(3, 10).title("Light").on_change(|_| 1));
+    let slider = reported(
+        Slider::<u8>::new(Reading { value: 3, max: 10 })
+            .title("Light")
+            .on_change(|_| 1),
+    );
     let s = one(&slider, "slider");
     assert_eq!(
         (s.label.as_str(), s.prop("value"), s.prop("max")),
@@ -114,7 +119,7 @@ fn controls_report_their_state() {
     );
     assert_eq!(s.prop("state"), Some("focused"));
 
-    let stepper = reported(Stepper::<u8>::ranged(4, 9).title("Size"));
+    let stepper = reported(Stepper::<u8>::ranged(Reading { value: 4, max: 9 }).title("Size"));
     let s = one(&stepper, "stepper");
     assert_eq!(
         (s.label.as_str(), s.prop("value"), s.prop("max")),
@@ -204,7 +209,7 @@ fn containers_and_pages_report_what_they_hold() {
     let p = one(&pages, "pages");
     assert_eq!((p.prop("first"), p.prop("items")), (Some("0"), Some("10")));
 
-    let grid = reported(CellGrid::<u8>::new(3, 2, |_, _| {}));
+    let grid = reported(CellGrid::<u8>::new(3, 2, |_, _, _| {}));
     assert_eq!(
         (
             one(&grid, "grid").prop("columns"),
@@ -248,6 +253,37 @@ fn the_bar_rules_images_and_focus_report_themselves() {
         ("Library", Some("no"), Some("3 of 8"))
     );
 
+    // The root bar's rule is reported too; a pushed bar adds its way back,
+    // the arrow and the title, inside the bar and above the rule.
+    let rule = one(&screen, "rule");
+    assert_eq!(rule.prop("full"), Some("yes"));
+    assert!(rule.rect.y() >= bar.rect.bottom());
+    let pushed = reported(
+        NavigationScreen::<u8>::new(Text::new("x"))
+            .title("Wi-Fi")
+            .back_button(true),
+    );
+    let (band, back) = (one(&pushed, "bar").rect, one(&pushed, "button"));
+    assert_eq!(
+        (back.label.as_str(), back.prop("role")),
+        ("Wi-Fi", Some("back"))
+    );
+    assert!(band.x() <= back.rect.x() && back.rect.right() <= band.right());
+    assert_eq!(
+        (back.rect.y(), back.rect.height()),
+        (band.y(), band.height())
+    );
+    assert!(one(&pushed, "rule").rect.y() >= back.rect.bottom());
+    let bare = reported(
+        NavigationScreen::<u8>::new(Text::new("x"))
+            .title("Library")
+            .bar_rule(false),
+    );
+    assert!(
+        !kinds(&bare).contains(&"rule"),
+        "no rule drawn, none reported"
+    );
+
     let rule = reported(Divider::new());
     assert_eq!(one(&rule, "rule").prop("vertical"), Some("no"));
 
@@ -259,6 +295,16 @@ fn the_bar_rules_images_and_focus_report_themselves() {
     assert_eq!(one(&shape, "image").prop("of"), Some("shape"));
     let path = reported(Path::new(&[(0, 0), (4, 4)], 4));
     assert_eq!(one(&path, "image").prop("of"), Some("path"));
+    let square = reported(Modifiers::<u8>::frame(
+        Path::new(&[(0, 0), (4, 4)], 4).square(),
+        100,
+        60,
+    ));
+    assert_eq!(
+        one(&square, "image").rect,
+        Rect::new(20, 0, 60, 60),
+        "a square path reports the square it draws in"
+    );
 
     let ringed = reported(
         Modifiers::<u8>::frame(Text::new("Go"), 60, 50)
@@ -275,7 +321,67 @@ fn the_bar_rules_images_and_focus_report_themselves() {
 fn layout_reports_nothing_of_its_own() {
     let stack: VStack<u8> = vstack![8; Text::new("A"), Spacer::new(), Text::new("B")];
     assert_eq!(kinds(&reported(stack)), ["text", "text"]);
-    let boxed: Box<dyn View<u8>> = Box::new(Modifiers::<u8>::padding(Text::new("A"), 4));
-    let labels: Vec<String> = reported(boxed).into_iter().map(|r| r.label).collect();
+    let boxed: Box<dyn Node<u8>> = Box::new(Modifiers::<u8>::padding(Text::new("A"), 4));
+    let labels: Vec<String> = reported(crate::view::AnyElement::from(boxed))
+        .into_iter()
+        .map(|r| r.label)
+        .collect();
     assert_eq!(labels, ["A"]);
+}
+
+/// A value control reports the open edit's value while one is open on it, as
+/// its track and number show it, and says it is being edited: the screen is
+/// not told the value until the edit is confirmed. Off it, the screen's.
+#[test]
+fn a_value_control_reports_the_value_an_open_edit_holds() {
+    let opened = |focus: usize| {
+        let slider = Slider::<u8>::new(Reading { value: 3, max: 10 }).on_change(|_| 1);
+        let stepper = Stepper::<u8>::ranged(Reading { value: 4, max: 9 }).on_change(|_| 2);
+        let mut view = Element::lower(vstack![0; slider, stepper]);
+        testing::install();
+        testing::reset();
+        view.measure(testing::screen());
+        let mut out = Interactions::new(focus).editing(Some(7));
+        view.interactions(Point::ORIGIN, &mut out);
+        view.render(Point::ORIGIN);
+        testing::reports()
+    };
+    // The standalone slider, then the stepper's own embedded track.
+    let sliders = |reports: &[Report]| -> Vec<(Option<String>, Option<String>)> {
+        let owned = |value: Option<&str>| value.map(String::from);
+        reports
+            .iter()
+            .filter(|report| report.kind == "slider")
+            .map(|report| (owned(report.prop("value")), owned(report.prop("state"))))
+            .collect()
+    };
+    let pair = |value: &str, state: &str| (Some(value.into()), Some(state.into()));
+    let on_slider = opened(0);
+    assert_eq!(
+        sliders(&on_slider),
+        [pair("7", "editing"), pair("4", "idle")]
+    );
+    assert_eq!(one(&on_slider, "stepper").prop("value"), Some("4"));
+    let on_stepper = opened(1);
+    assert_eq!(one(&on_stepper, "stepper").prop("value"), Some("7"));
+    assert_eq!(
+        sliders(&on_stepper),
+        [pair("3", "idle"), pair("7", "editing")]
+    );
+}
+
+/// A component that takes no room is not there to read: it reports nothing,
+/// as it draws nothing.
+#[test]
+fn a_component_given_no_room_reports_nothing() {
+    let report = || crate::layout::Report::new("badge", "3");
+    let mut view = Element::<u8>::lower(Canvas::new(|_: &Pen, _: Rect| {}).report(report()));
+    testing::install();
+    testing::reset();
+    view.measure(Size::new(0, 40));
+    view.render(Point::ORIGIN);
+    assert!(testing::reports().is_empty(), "{:?}", testing::reports());
+    view.measure(Size::new(30, 40));
+    view.render(Point::ORIGIN);
+    assert_eq!(kinds(&testing::reports()), ["badge"]);
 }

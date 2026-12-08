@@ -8,12 +8,12 @@
 //! one never does:
 //!
 //! ```rust,no_run
-//! # use xpui::{App, NavigationScreen, Screen, Text, View, vstack};
+//! # use xpui::{App, NavigationScreen, Screen, Text, Element, vstack};
 //! # struct MainMenu;
 //! # impl MainMenu { fn new() -> MainMenu { MainMenu } }
 //! # impl Screen for MainMenu {
 //! #     type Message = ();
-//! #     fn body(&self) -> impl View<()> {
+//! #     fn body(&self) -> impl Element<()> {
 //! #         NavigationScreen::new(vstack![0; Text::new("Main menu")])
 //! #     }
 //! #     fn update(&mut self, _message: ()) {}
@@ -40,6 +40,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::host::{self, Input, Navigator};
 use crate::screen::{Driver, Runtime, Screen};
 
+mod cover;
 mod splash;
 
 /// What the navigator writes and [`App`] reads, in its own allocation.
@@ -156,6 +157,11 @@ impl App {
     /// call into it, it is one small allocation, and it lives as long as the
     /// program does anyway.
     pub fn new<S: Screen + 'static>(root: S) -> Self {
+        App::start(Box::new(Runtime::new(root)))
+    }
+
+    /// Starts an app driving `root`: a screen's runtime, or a splash.
+    fn start(root: Box<dyn Driver>) -> Self {
         let shell: &'static AppShell = Box::leak(Box::new(AppShell::new()));
         // Safety: nothing has rendered yet, and `App` is single-threaded.
         unsafe { host::install_navigator(shell) };
@@ -171,7 +177,7 @@ impl App {
         };
         // Not `push`: the root has nothing under it, and an app that never
         // pushes another screen then carries no back arrow.
-        app.push_driver(Box::new(Runtime::new(root)));
+        app.push_driver(root, true);
         app
     }
 
@@ -195,10 +201,15 @@ impl App {
     /// [`render_if_dirty`](App::render_if_dirty).
     pub fn push<S: Screen + 'static>(&mut self, screen: S) {
         crate::screen::link_back_arrow();
-        self.push_driver(Box::new(Runtime::new(screen)));
+        self.push_driver(Box::new(Runtime::new(screen)), true);
     }
 
-    fn push_driver(&mut self, mut screen: Box<dyn Driver>) {
+    /// Pushes `screen`, covering what it hides first when `tell`: a screen
+    /// replacing the top one hides nothing new.
+    fn push_driver(&mut self, mut screen: Box<dyn Driver>, tell: bool) {
+        if tell {
+            self.cover_for(screen.is_overlay());
+        }
         self.shell.set_title(screen.title().unwrap_or(""));
         // The depth it will have, so `can_go_back` is right in `on_enter`.
         self.shell
@@ -213,11 +224,15 @@ impl App {
     ///
     /// The popped screen is returned to the caller rather than dropped here:
     /// its `Drop` may run screen code that calls back into the navigator, and
-    /// that must not happen while the stack is mid-edit.
-    fn pop(&mut self) -> Option<Box<dyn Driver>> {
+    /// that must not happen while the stack is mid-edit. Uncovers what shows
+    /// again when `tell`: not when a replacement goes straight on.
+    fn pop(&mut self, tell: bool) -> Option<Box<dyn Driver>> {
         let mut screen = self.stack.pop()?;
         self.shell.depth.store(self.stack.len(), Ordering::Relaxed);
         screen.on_exit();
+        if tell {
+            self.uncover_after(screen.is_overlay());
+        }
         self.shell
             .set_title(self.stack.last().and_then(|top| top.title()).unwrap_or(""));
         self.dirty = true;
@@ -297,9 +312,10 @@ impl App {
         // a splash under a menu, on a 64 kB heap — and would reverse the
         // pop-then-push order the rest of this block exists to keep.
         let keep = self.is_root_kept() && next.is_none();
-        let finished = (asked && !keep).then(|| self.pop()).flatten();
+        let replacing = next.is_some();
+        let finished = (asked && !keep).then(|| self.pop(!replacing)).flatten();
         if let Some(next) = next {
-            self.push_driver(next);
+            self.push_driver(next, finished.is_none());
         }
         // Last, so a screen's `Drop` cannot re-enter a stack still being
         // edited. Anything it asks for now lands on the next frame.
@@ -373,7 +389,10 @@ impl App {
         }
         let mut popped = Vec::new();
         while self.stack.len() > 1 {
-            popped.extend(self.pop());
+            popped.extend(self.pop(false));
+        }
+        if !popped.is_empty() {
+            self.uncover_after(popped.iter().all(|screen| screen.is_overlay()));
         }
         drop(popped);
     }

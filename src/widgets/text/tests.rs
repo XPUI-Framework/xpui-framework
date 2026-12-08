@@ -4,17 +4,17 @@ use super::{Text, TextAlignment};
 use crate::geometry::{Point, Size};
 use crate::host::Font;
 use crate::testing;
-use crate::view::View;
+use crate::view::Node;
 
 #[test]
 fn text_in_a_missing_face_never_reaches_the_host() {
     testing::install();
     testing::reset();
     let mut text = Text::new("invisible").font(Font::UNAVAILABLE);
-    View::<()>::measure(&mut text, Size::new(200, 100));
-    View::<()>::render(&text, Point::ORIGIN);
+    Node::<()>::measure(&mut text, Size::new(200, 100));
+    Node::<()>::render(&text, Point::ORIGIN);
 
-    assert_eq!(View::<()>::size(&text), Size::ZERO);
+    assert_eq!(Node::<()>::size(&text), Size::ZERO);
     assert_eq!(
         testing::unavailable_text_draws(),
         0,
@@ -28,21 +28,21 @@ fn a_title_is_its_own_face_and_larger_than_the_interface() {
     testing::reset();
     let mut ui = Text::new("42");
     let mut title = Text::new("42").font(Font::title());
-    View::<()>::measure(&mut ui, Size::new(200, 100));
-    View::<()>::measure(&mut title, Size::new(200, 100));
+    Node::<()>::measure(&mut ui, Size::new(200, 100));
+    Node::<()>::measure(&mut title, Size::new(200, 100));
     assert_ne!(
         Font::title().id(),
         Font::ui().id(),
         "the host gave it its own face"
     );
-    assert!(View::<()>::size(&title).height > View::<()>::size(&ui).height);
+    assert!(Node::<()>::size(&title).height > Node::<()>::size(&ui).height);
 }
 
 fn texts(text: &mut Text, available: Size) -> Vec<(Point, String)> {
     testing::install();
     testing::reset();
-    View::<()>::measure(text, available);
-    View::<()>::render(text, Point::new(10, 20));
+    Node::<()>::measure(text, available);
+    Node::<()>::render(text, Point::new(10, 20));
     testing::ops_log()
         .into_iter()
         .filter_map(|op| match op {
@@ -57,7 +57,7 @@ fn one_line_is_cut_with_an_ellipsis_to_the_width_offered() {
     // 6 px a character: 60 px holds 10, so 9 and the ellipsis.
     let mut text = Text::new("Middlemarch, a study");
     let drawn = texts(&mut text, Size::new(60, 100));
-    assert_eq!(View::<()>::size(&text), Size::new(60, 17));
+    assert_eq!(Node::<()>::size(&text), Size::new(60, 17));
     assert_eq!(
         drawn,
         [
@@ -71,7 +71,7 @@ fn one_line_is_cut_with_an_ellipsis_to_the_width_offered() {
 fn text_that_fits_is_its_natural_width_and_drawn_whole() {
     let mut text = Text::new("Hello");
     let drawn = texts(&mut text, Size::new(300, 100));
-    assert_eq!(View::<()>::size(&text), Size::new(30, 17));
+    assert_eq!(Node::<()>::size(&text), Size::new(30, 17));
     assert_eq!(drawn, [(Point::new(10, 20), "Hello".into())]);
 }
 
@@ -79,7 +79,7 @@ fn text_that_fits_is_its_natural_width_and_drawn_whole() {
 fn a_line_limit_wraps_on_words_and_cuts_the_last_line() {
     let mut text = Text::new("the quick brown fox jumps over").line_limit(2);
     let drawn = texts(&mut text, Size::new(60, 100));
-    assert_eq!(View::<()>::size(&text), Size::new(60, 34), "two lines");
+    assert_eq!(Node::<()>::size(&text), Size::new(60, 34), "two lines");
     assert_eq!(
         drawn,
         [
@@ -94,7 +94,7 @@ fn a_line_limit_wraps_on_words_and_cuts_the_last_line() {
 fn wrap_takes_as_many_lines_as_it_needs() {
     let mut text = Text::new("the quick brown fox jumps over").wrap();
     let drawn = texts(&mut text, Size::new(60, 100));
-    assert_eq!(View::<()>::size(&text).height, 3 * 17);
+    assert_eq!(Node::<()>::size(&text).height, 3 * 17);
     let lines: Vec<_> = drawn.iter().map(|(_, s)| s.as_str()).collect();
     assert_eq!(lines, ["the quick", "brown fox", "jumps over"]);
 }
@@ -133,8 +133,8 @@ fn foreground_ink_reaches_the_host() {
     let mut text = Text::new("Go").foreground(crate::host::Ink::White);
     testing::install();
     testing::reset();
-    View::<()>::measure(&mut text, Size::new(300, 100));
-    View::<()>::render(&text, Point::ORIGIN);
+    Node::<()>::measure(&mut text, Size::new(300, 100));
+    Node::<()>::render(&text, Point::ORIGIN);
     let lines: Vec<_> = testing::ops_log().iter().map(|op| op.to_line()).collect();
     assert!(lines[0].ends_with("white"), "{lines:?}");
 }
@@ -147,9 +147,9 @@ fn wrapping_allocates_nothing() {
     testing::install();
     let mut text = Text::new("the quick brown fox jumps over the lazy dog").line_limit(3);
     let counted = allocations(|| {
-        View::<()>::measure(&mut text, Size::new(60, 100));
+        Node::<()>::measure(&mut text, Size::new(60, 100));
         let mut lines = 0;
-        super::lines::for_each_line(&text, 60, |_, _| lines += 1);
+        super::lines::for_each_line(&text.look, &text.content, 60, &mut |_, _| lines += 1);
         assert_eq!(lines, 3);
     });
     assert_eq!(counted, 0);
@@ -159,7 +159,34 @@ fn wrapping_allocates_nothing() {
 fn a_cut_wrapped_text_offered_no_width_is_its_lines_wide() {
     testing::install();
     let mut text = Text::new("Line one\nLine two\nLine three").line_limit(2);
-    View::<()>::measure(&mut text, Size::new(crate::layout::UNBOUNDED, 100));
+    Node::<()>::measure(&mut text, Size::new(crate::layout::UNBOUNDED, 100));
     // "Line two" and its ellipsis: 8 characters and one, 6 px each.
-    assert_eq!(View::<()>::size(&text), Size::new(9 * 6, 2 * 17));
+    assert_eq!(Node::<()>::size(&text), Size::new(9 * 6, 2 * 17));
+}
+
+/// A shared text draws what an owned one does, wrapped or cut, and building,
+/// measuring and drawing it copies none of the app's words.
+#[test]
+fn a_shared_text_draws_the_same_and_copies_nothing() {
+    use crate::testing::allocations::allocations;
+    use alloc::rc::Rc;
+    testing::install();
+    let words: Rc<str> = Rc::from("the quick brown fox jumps over the lazy dog");
+    let drawn = |view: &mut dyn Node<()>| {
+        testing::reset();
+        view.measure(Size::new(60, 100));
+        view.render(Point::new(4, 8));
+        let lines: Vec<String> = testing::ops_log().iter().map(|op| op.to_line()).collect();
+        (view.size(), lines)
+    };
+    let mut owned = Text::new(&*words).line_limit(2).bold();
+    let mut shared = Text::shared(words.clone()).line_limit(2).bold();
+    assert_eq!(drawn(&mut shared), drawn(&mut owned));
+
+    let built = allocations(|| {
+        let mut text = Text::shared(words.clone()).font(Font::ui_small());
+        Node::<()>::measure(&mut text, Size::new(60, 100));
+    });
+    assert_eq!(built, 0, "no copy of the words");
+    assert_eq!(Rc::strong_count(&words), 2, "the app's and `shared`'s");
 }

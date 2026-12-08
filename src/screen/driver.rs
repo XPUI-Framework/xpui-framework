@@ -4,6 +4,7 @@
 //! trait object. `Runtime<S>` erases the screen type behind this instead, which
 //! is what a host's lifecycle entry points dispatch through.
 
+use super::runtime::Core;
 use super::{Runtime, Screen};
 
 /// A screen with its type erased, so a host can drive one without knowing
@@ -13,6 +14,10 @@ use super::{Runtime, Screen};
 pub trait Driver {
     /// The screen was pushed, before its first frame.
     fn on_enter(&mut self);
+    /// A screen pushed over this one hides it.
+    fn on_cover(&mut self) {}
+    /// The screen hiding this one was popped, and this one shows again.
+    fn on_uncover(&mut self) {}
     /// Ticks the screen, then handles one frame of input.
     ///
     /// Called on every frame, quiet ones included, or `tick` never runs.
@@ -39,23 +44,46 @@ pub trait Driver {
 }
 
 impl<S: Screen> Driver for Runtime<S> {
+    // Every hook that may change the screen's state says so first: see
+    // `Runtime::check_kept`.
+
     fn on_enter(&mut self) {
+        let core: &mut Core<'_, S::Message> = self;
+        core.forget();
         self.screen.on_enter();
     }
 
+    fn on_cover(&mut self) {
+        let core: &mut Core<'_, S::Message> = self;
+        core.forget();
+        self.screen.on_cover();
+    }
+
+    fn on_uncover(&mut self) {
+        let core: &mut Core<'_, S::Message> = self;
+        core.forget();
+        self.screen.on_uncover();
+    }
+
     fn loop_(&mut self) {
-        Runtime::loop_(self);
+        let core: &mut Core<'_, S::Message> = self;
+        core.loop_();
     }
 
     fn on_exit(&mut self) {
+        let core: &mut Core<'_, S::Message> = self;
+        core.forget();
         self.screen.on_exit();
     }
 
     fn render(&mut self) {
-        Runtime::render(self);
+        let core: &mut Core<'_, S::Message> = self;
+        core.render();
     }
 
     fn handle_home_gesture(&mut self) -> bool {
+        let core: &mut Core<'_, S::Message> = self;
+        core.forget();
         self.screen.handle_home_gesture()
     }
 

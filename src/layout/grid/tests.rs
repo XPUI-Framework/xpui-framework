@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::testing::{self, DrawOp};
-use crate::{Ink, Rectangle, Text};
+use crate::{Ink, Rect, Rectangle, Text};
 
 fn fills() -> Vec<Rect> {
     testing::ops_log()
@@ -62,7 +62,7 @@ fn a_screen_learns_the_adaptive_column_count_the_grid_draws() {
             .spacing(10, 0)
             .aspect(1, 1);
         grid.measure(Size::new(width, 5000));
-        assert_eq!(grid.used, columns, "at {width} px");
+        assert_eq!(grid.cells.used, columns, "at {width} px");
     }
     assert_eq!(adaptive_columns(150, 30, 10), 4);
     assert_eq!(adaptive_columns(10, 30, 10), 1, "at least one");
@@ -130,11 +130,53 @@ fn rules_are_major_outside_and_every_third_cell() {
     let widths: Vec<i32> = testing::ops_log()
         .into_iter()
         .filter_map(|op| match op {
-            DrawOp::Rect { rect, .. } if rect.height() == 50 => Some(rect.width()),
+            DrawOp::Rect { rect, .. } if rect.height() > rect.width() => Some(rect.width()),
             _ => None,
         })
         .collect();
     assert_eq!(widths, [3, 1, 1, 3, 1, 3], "the right edge is major too");
+}
+
+#[test]
+fn rules_take_room_of_their_own_and_cover_no_cell() {
+    testing::install();
+    testing::reset();
+    // Three 16 px cells 3 px apart, inside 3 px outside rules: 60 px.
+    let mut grid: Grid<usize, _> = Grid::new(3, 9, |_| Rectangle::new())
+        .square()
+        .spacing(3, 3)
+        .grid_lines(1, 3, 3)
+        .on_cell_tap(|index| index);
+    grid.measure(Size::new(60, 60));
+    assert_eq!(grid.cells.cell_size, Size::new(16, 16));
+    assert_eq!(Node::<usize>::size(&grid), Size::new(60, 60));
+    grid.render(Point::ORIGIN);
+    let cells = fills();
+    let rules: Vec<Rect> = testing::ops_log()
+        .into_iter()
+        .filter_map(|op| match op {
+            DrawOp::Rect { rect, .. } => Some(rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cells.len(), 9);
+    assert_eq!(cells[0], Rect::new(3, 3, 16, 16), "inside the outside rule");
+    assert_eq!(rules.len(), 8);
+    assert!(rules.contains(&Rect::new(0, 0, 3, 60)), "{rules:?}");
+    assert!(rules.contains(&Rect::new(57, 0, 3, 60)), "{rules:?}");
+    assert!(rules.contains(&Rect::new(20, 0, 1, 60)), "{rules:?}");
+    for rule in &rules {
+        for cell in &cells {
+            assert!(!rule.intersects(*cell), "{rule:?} covers {cell:?}");
+        }
+    }
+    let mut out = Interactions::new(usize::MAX);
+    grid.interactions(Point::ORIGIN, &mut out);
+    assert_eq!(
+        out.items()[0].rect,
+        Rect::new(3, 3, 54, 54),
+        "taps on the cells"
+    );
 }
 
 #[test]
@@ -201,7 +243,31 @@ fn fewer_cells_than_columns_keep_the_cells_width() {
     let mut grid: Grid<(), _> = Grid::new(4, 2, |_| Rectangle::new()).spacing(0, 0);
     grid.measure(Size::new(400, 100));
     assert_eq!(
-        grid.cell_size.width, 100,
+        grid.cells.cell_size.width, 100,
         "a quarter of the row, as with four"
     );
+}
+
+/// A cell whose view asks for a tap of its own is found by a test: the grid
+/// draws and drops it, so the tap would never be declared.
+#[test]
+#[should_panic(expected = "asks for a tap of its own")]
+fn a_cell_that_asks_for_its_own_tap_is_found_by_a_test() {
+    use crate::Modifiers;
+    testing::install();
+    let mut grid: Grid<'_, u8, _> = Grid::new(2, 4, |_| Rectangle::new().on_tap(7u8));
+    grid.measure(Size::new(200, 200));
+    grid.render(Point::ORIGIN);
+}
+
+/// The closure may borrow what it shows, as a body does.
+#[test]
+fn a_cells_closure_borrows_its_model() {
+    testing::install();
+    let titles = [String::from("Emma"), String::from("Dune")];
+    let mut grid: Grid<'_, (), _> = Grid::new(2, titles.len(), |cell| {
+        Text::new(titles[cell.index].as_str())
+    });
+    grid.measure(Size::new(200, 200));
+    assert!(grid.size().height > 0);
 }

@@ -30,7 +30,7 @@ impl IconRef {
 }
 
 /// The framebuffer, as the framework sees it.
-pub trait Canvas {
+pub trait Surface {
     /// The panel's size in logical pixels, in the current orientation.
     fn screen_size(&self) -> Size;
 
@@ -70,7 +70,7 @@ pub trait Canvas {
 
     /// Darkens `rect` while leaving what is already drawn there legible.
     ///
-    /// Unlike [`fill_rect_dither`](Canvas::fill_rect_dither), which clears
+    /// Unlike [`fill_rect_dither`](Surface::fill_rect_dither), which clears
     /// before it patterns, this only adds ink — on one checkerboard parity, so
     /// about half of what was behind survives. Use it to push a background
     /// back behind an overlay without repainting it.
@@ -93,7 +93,7 @@ pub trait Canvas {
     fn draw_image(&self, origin: Point, data: &[u8], size: Size);
 
     /// Draws `icon` with its top-left corner at `origin`, at the size
-    /// [`icon_size`](Canvas::icon_size) answers.
+    /// [`icon_size`](Surface::icon_size) answers.
     fn draw_icon(&self, origin: Point, icon: IconRef);
 
     /// Edge length the host would actually draw, or 0 if it ships nothing for
@@ -103,8 +103,8 @@ pub trait Canvas {
     /// Fills `shape` inside `rect` with `ink`.
     ///
     /// The default draws one-pixel rows with
-    /// [`fill_rect`](Canvas::fill_rect) and
-    /// [`fill_rect_dither`](Canvas::fill_rect_dither), so every backend has it;
+    /// [`fill_rect`](Surface::fill_rect) and
+    /// [`fill_rect_dither`](Surface::fill_rect_dither), so every backend has it;
     /// one with rounded rectangles of its own should override it.
     fn fill_shape(&self, rect: Rect, shape: Shape, ink: Ink) {
         shapes::fill(self, rect, shape, ink)
@@ -112,7 +112,7 @@ pub trait Canvas {
 
     /// Outlines `shape` inside `rect`, `width` pixels wide, in `ink`.
     ///
-    /// The stroke lies inside `rect`, as [`stroke_rect`](Canvas::stroke_rect)
+    /// The stroke lies inside `rect`, as [`stroke_rect`](Surface::stroke_rect)
     /// does. A width of half the shorter side or more fills the shape.
     fn stroke_shape(&self, rect: Rect, shape: Shape, width: i32, ink: Ink) {
         shapes::stroke(self, rect, shape, width, ink)
@@ -131,7 +131,7 @@ pub trait Canvas {
         shapes::triangle(self, a, b, c, ink)
     }
 
-    /// [`draw_text`](Canvas::draw_text) in `ink`: [`Ink::White`] is light text
+    /// [`draw_text`](Surface::draw_text) in `ink`: [`Ink::White`] is light text
     /// on a dark fill.
     ///
     /// The default can only draw ink, so a backend that leaves it alone shows
@@ -153,23 +153,27 @@ pub trait Canvas {
     }
 }
 
-/// The framebuffer, as widgets reach for it.
+/// The framebuffer, as XPUI's primitives reach for it.
 ///
-/// A thin façade over the installed [`Canvas`] so a widget writes
+/// A thin façade over the installed [`Surface`] so a primitive writes
 /// `Renderer::fill_rect(..)` rather than plumbing a host reference through
-/// every call.
+/// every call. Its drawing is XPUI's own unless the `engine` feature is on:
+/// an application draws with a [`Canvas`](crate::Canvas)'s pen. What it
+/// answers, such as [`screen_size`](Renderer::screen_size), is anyone's.
 pub struct Renderer;
 
 impl Renderer {
-    /// See [`Canvas::describe`].
+    /// See [`Surface::describe`].
     ///
     /// Components call it through [`describe!`](crate::describe).
     #[cfg(feature = "inspect")]
     pub fn describe(kind: &str, rect: Rect, label: &str, props: &[(&str, &str)]) {
-        super::current().describe(kind, rect, label, props)
+        if !super::inspect::silenced() && !super::clip::hides(rect) {
+            super::current().describe(kind, rect, label, props)
+        }
     }
 
-    /// See [`Canvas::screen_size`].
+    /// See [`Surface::screen_size`].
     pub fn screen_size() -> Size {
         super::current().screen_size()
     }
@@ -182,78 +186,114 @@ impl Renderer {
         }
     }
 
-    /// See [`Canvas::clear`].
-    pub fn clear() {
-        super::current().clear()
+    drawing! {
+        /// See [`Surface::clear`].
+        fn clear() {
+            super::current().clear()
+        }
     }
 
-    /// See [`Canvas::draw_text`].
-    pub fn draw_text(origin: Point, text: &str, font: FontId, style: FontStyle) {
-        super::current().draw_text(origin, text, font, style)
+    drawing! {
+        /// See [`Surface::draw_text`].
+        fn draw_text(origin: Point, text: &str, font: FontId, style: FontStyle) {
+            super::current().draw_text(origin, text, font, style)
+        }
     }
 
-    /// See [`Canvas::fill_rect`].
-    pub fn fill_rect(rect: Rect, black: bool) {
-        super::current().fill_rect(rect, black)
+    drawing! {
+        /// See [`Surface::fill_rect`].
+        fn fill_rect(rect: Rect, black: bool) {
+            super::current().fill_rect(rect, black)
+        }
     }
 
-    /// See [`Canvas::stroke_rect`].
-    pub fn stroke_rect(rect: Rect) {
-        super::current().stroke_rect(rect)
+    drawing! {
+        /// See [`Surface::stroke_rect`].
+        #[cfg_attr(
+            not(feature = "engine"),
+            expect(dead_code, reason = "a primitive outside XPUI draws with it; none inside does")
+        )]
+        fn stroke_rect(rect: Rect) {
+            super::current().stroke_rect(rect)
+        }
     }
 
-    /// See [`Canvas::draw_line`].
-    pub fn draw_line(from: Point, to: Point) {
-        super::current().draw_line(from, to)
+    drawing! {
+        /// See [`Surface::draw_line`].
+        #[cfg_attr(
+            not(feature = "engine"),
+            expect(dead_code, reason = "a primitive outside XPUI draws with it; none inside does")
+        )]
+        fn draw_line(from: Point, to: Point) {
+            super::current().draw_line(from, to)
+        }
     }
 
-    /// See [`Canvas::fill_rect_dither`].
-    pub fn fill_rect_dither(rect: Rect, light: bool) {
-        super::current().fill_rect_dither(rect, light)
+    drawing! {
+        /// See [`Surface::fill_rect_dither`].
+        fn fill_rect_dither(rect: Rect, light: bool) {
+            super::current().fill_rect_dither(rect, light)
+        }
     }
 
-    /// See [`Canvas::scrim`].
-    pub fn scrim(rect: Rect) {
-        super::current().scrim(rect)
+    drawing! {
+        /// See [`Surface::scrim`].
+        fn scrim(rect: Rect) {
+            super::current().scrim(rect)
+        }
     }
 
-    /// See [`Canvas::draw_image`].
-    pub fn draw_image(origin: Point, data: &[u8], size: Size) {
-        super::current().draw_image(origin, data, size)
+    drawing! {
+        /// See [`Surface::draw_image`].
+        fn draw_image(origin: Point, data: &[u8], size: Size) {
+            super::current().draw_image(origin, data, size)
+        }
     }
 
-    /// See [`Canvas::draw_icon`].
-    pub fn draw_icon(origin: Point, icon: IconRef) {
-        super::current().draw_icon(origin, icon)
+    drawing! {
+        /// See [`Surface::draw_icon`].
+        fn draw_icon(origin: Point, icon: IconRef) {
+            super::current().draw_icon(origin, icon)
+        }
     }
 
-    /// See [`Canvas::icon_size`].
+    /// See [`Surface::icon_size`].
     pub fn icon_size(icon: IconRef) -> i32 {
         super::current().icon_size(icon)
     }
 
-    /// See [`Canvas::fill_shape`].
-    pub fn fill_shape(rect: Rect, shape: Shape, ink: Ink) {
-        super::current().fill_shape(rect, shape, ink)
+    drawing! {
+        /// See [`Surface::fill_shape`].
+        fn fill_shape(rect: Rect, shape: Shape, ink: Ink) {
+            super::current().fill_shape(rect, shape, ink)
+        }
     }
 
-    /// See [`Canvas::stroke_shape`].
-    pub fn stroke_shape(rect: Rect, shape: Shape, width: i32, ink: Ink) {
-        super::current().stroke_shape(rect, shape, width, ink)
+    drawing! {
+        /// See [`Surface::stroke_shape`].
+        fn stroke_shape(rect: Rect, shape: Shape, width: i32, ink: Ink) {
+            super::current().stroke_shape(rect, shape, width, ink)
+        }
     }
 
-    /// See [`Canvas::draw_thick_line`].
-    pub fn draw_thick_line(from: Point, to: Point, width: i32, ink: Ink) {
-        super::current().draw_thick_line(from, to, width, ink)
+    drawing! {
+        /// See [`Surface::draw_thick_line`].
+        fn draw_thick_line(from: Point, to: Point, width: i32, ink: Ink) {
+            super::current().draw_thick_line(from, to, width, ink)
+        }
     }
 
-    /// See [`Canvas::fill_triangle`].
-    pub fn fill_triangle(a: Point, b: Point, c: Point, ink: Ink) {
-        super::current().fill_triangle(a, b, c, ink)
+    drawing! {
+        /// See [`Surface::fill_triangle`].
+        fn fill_triangle(a: Point, b: Point, c: Point, ink: Ink) {
+            super::current().fill_triangle(a, b, c, ink)
+        }
     }
 
-    /// See [`Canvas::draw_text_ink`].
-    pub fn draw_text_ink(origin: Point, text: &str, font: FontId, style: FontStyle, ink: Ink) {
-        super::current().draw_text_ink(origin, text, font, style, ink)
+    drawing! {
+        /// See [`Surface::draw_text_ink`].
+        fn draw_text_ink(origin: Point, text: &str, font: FontId, style: FontStyle, ink: Ink) {
+            super::current().draw_text_ink(origin, text, font, style, ink)
+        }
     }
 }

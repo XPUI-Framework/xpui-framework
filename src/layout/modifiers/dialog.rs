@@ -2,9 +2,8 @@
 
 use alloc::string::String;
 
-use crate::geometry::{Point, Size};
-use crate::host::Renderer;
-use crate::view::{Interactions, View};
+use crate::layout::Modifiers;
+use crate::view::{Element, View};
 use crate::widgets::Modal;
 
 /// A view with a [`Modal::confirm`] over it while the screen presents one.
@@ -35,7 +34,7 @@ pub struct ConfirmationDialog<V, M> {
 
 impl<V, M: Clone> ConfirmationDialog<V, M> {
     /// `child`, with the dialog over it while `presented` holds.
-    pub fn new<S: Into<String>>(
+    pub(crate) fn new<S: Into<String>>(
         child: V,
         presented: bool,
         title: impl Into<String>,
@@ -52,39 +51,13 @@ impl<V, M: Clone> ConfirmationDialog<V, M> {
     }
 }
 
-impl<V: View<M>, M: Clone> View<M> for ConfirmationDialog<V, M> {
-    fn measure(&mut self, available: Size) {
-        self.child.measure(available);
-        if let Some(modal) = self.modal.as_mut() {
-            modal.measure(Renderer::screen_size());
-        }
-    }
+impl<V: Element<M>, M: Clone + 'static> View for ConfirmationDialog<V, M> {
+    type Message = M;
 
-    fn size(&self) -> Size {
-        self.child.size()
-    }
-
-    fn render(&self, origin: Point) {
-        self.child.render(origin);
-        if let Some(modal) = &self.modal {
-            modal.render(Point::ORIGIN);
-        }
-    }
-
-    /// After the child, so the dialog's capture discards what the child
-    /// declared.
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        self.child.interactions(origin, out);
-        if let Some(modal) = self.modal.as_mut() {
-            modal.interactions(Point::ORIGIN, out);
-        }
-    }
-
-    fn is_flexible(&self) -> bool {
-        self.child.is_flexible()
-    }
-
-    fn contributes_cross_size(&self) -> bool {
-        self.child.contributes_cross_size()
+    /// The dialog laid over the child, after it, so its capture discards
+    /// what the child declared. It centres itself on the panel, wherever
+    /// the child is.
+    fn body(self) -> impl Element<M> {
+        self.child.overlay(self.modal)
     }
 }

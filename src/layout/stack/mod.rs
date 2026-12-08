@@ -17,17 +17,17 @@ pub use axis::Alignment;
 use axis::Axis;
 
 use crate::geometry::{Point, Size};
-use crate::view::{Children, Interactions, View};
+use crate::view::{Children, Element, Interactions, Node};
 
-struct Stack<M> {
-    children: Vec<Box<dyn View<M>>>,
+struct Stack<'a, M> {
+    children: Vec<Box<dyn Node<M> + 'a>>,
     spacing: i32,
     axis: Axis,
     alignment: Alignment,
     measured: Size,
 }
 
-impl<M> Stack<M> {
+impl<M> Stack<'_, M> {
     fn new(axis: Axis, spacing: i32) -> Self {
         Stack {
             children: Vec::new(),
@@ -46,13 +46,12 @@ impl<M> Stack<M> {
         let axis = self.axis;
         let available_main = axis.main(available);
         let available_cross = axis.cross(available);
-        let spacing = self.total_spacing();
 
         // Pass 1: fixed children take what they need.
         let mut fixed_main: i32 = 0;
         let mut flexible = 0;
         for child in &mut self.children {
-            if child.is_flexible() {
+            if child.stacking().flexible {
                 flexible += 1;
             } else {
                 child.measure(axis.size(available_main, available_cross));
@@ -62,37 +61,72 @@ impl<M> Stack<M> {
             }
         }
 
-        // Pass 2: flexible children divide what is left.
-        if flexible > 0 {
-            let leftover = (available_main - fixed_main - spacing).max(0);
-            let share = leftover / flexible;
-            for child in self.children.iter_mut().filter(|c| c.is_flexible()) {
+        self.share(available, fixed_main, flexible);
+    }
+
+    /// Pass 2: the `flexible` children divide what the fixed ones, `fixed`
+    /// pixels along the stack, leave of `available`; then the stack's size.
+    fn share(&mut self, available: Size, fixed_main: i32, flexible: i32) {
+        let axis = self.axis;
+        let available_cross = axis.cross(available);
+        let spacing = self.total_spacing();
+        let leftover = (axis.main(available) - fixed_main - spacing).max(0);
+        let share = leftover / flexible.max(1);
+        // One walk, asking each child once: a flexible one is measured, then
+        // every one is counted.
+        let (mut main, mut cross) = (0, 0);
+        for child in &mut self.children {
+            let stacking = child.stacking();
+            if stacking.flexible {
                 child.measure(axis.size(share, available_cross));
             }
+            let size = child.size();
+            main += axis.main(size);
+            // Spacers are excluded: they record the full cross extent they
+            // were offered, so counting them would size the stack to the
+            // space available rather than to its content.
+            if stacking.counts_across {
+                cross = cross.max(axis.cross(size));
+            }
         }
-
-        let main: i32 = self
-            .children
-            .iter()
-            .map(|child| axis.main(child.size()))
-            .sum();
-        // Spacers are excluded: they record the full cross extent they were
-        // offered, so counting them would size the stack to the space
-        // available rather than to its content.
-        let cross = self
-            .children
-            .iter()
-            .filter(|child| child.contributes_cross_size())
-            .map(|child| axis.cross(child.size()))
-            .max()
-            .unwrap_or(0);
 
         self.measured = axis.size(main + spacing, cross);
     }
 
+    /// [`keep_room`](VStack::keep_room): measured as usual, then, when the
+    /// fixed children leave a flexible one less than `least`, measured again
+    /// in order, each against as much less as is missing until they have
+    /// given it back, and the flexible ones share again. A square board
+    /// gives way; a line of text cannot.
+    fn keep_room(&mut self, available: Size, least: i32) {
+        self.measure(available);
+        let axis = self.axis;
+        let (mut fixed, mut flexible) = (0, 0);
+        for child in &self.children {
+            match child.stacking().flexible {
+                true => flexible += 1,
+                false => fixed += axis.main(child.size()),
+            }
+        }
+        let mut over = fixed + self.total_spacing() + least * flexible - axis.main(available);
+        if over <= 0 {
+            return;
+        }
+        for child in self.children.iter_mut().filter(|c| !c.stacking().flexible) {
+            if over <= 0 {
+                break;
+            }
+            let own = axis.main(child.size());
+            child.measure(axis.size(own - over, axis.cross(available)));
+            let given = own - axis.main(child.size());
+            (over, fixed) = (over - given, fixed - given);
+        }
+        self.share(available, fixed, flexible);
+    }
+
     /// The child origin `render` and `interactions` both use, so the one place
     /// that derives a position is shared rather than written twice.
-    fn place(&self, cursor: Point, child: &dyn View<M>) -> Point {
+    fn place(&self, cursor: Point, child: &dyn Node<M>) -> Point {
         Stack::place_at(cursor, child, self.axis, self.alignment, self.measured)
     }
 
@@ -100,7 +134,7 @@ impl<M> Stack<M> {
     /// walk can use the very same arithmetic.
     fn place_at(
         cursor: Point,
-        child: &dyn View<M>,
+        child: &dyn Node<M>,
         axis: Axis,
         alignment: Alignment,
         measured: Size,
@@ -146,6 +180,42 @@ impl<M> Stack<M> {
     }
 }
 
+/// A stack that keeps room for its flexible children: built by
+/// [`VStack::keep_room`] or [`HStack::keep_room`].
+pub struct KeepRoom<'a, M> {
+    stack: Stack<'a, M>,
+    least: i32,
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for KeepRoom<'_, M> {}
+impl<M> Node<M> for KeepRoom<'_, M> {
+    fn measure(&mut self, available: Size) {
+        self.stack.keep_room(available, self.least);
+    }
+
+    fn size(&self) -> Size {
+        self.stack.measured
+    }
+
+    fn render(&self, origin: Point) {
+        self.stack.render(origin);
+    }
+
+    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
+        self.stack.interactions(origin, out);
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for KeepRoom<'_, M> {}
+impl<M> Element<M> for KeepRoom<'_, M> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
+    }
+}
+
 /// Lays children out top to bottom.
 ///
 /// ```rust
@@ -158,14 +228,14 @@ impl<M> Stack<M> {
 ///     .push(Text::new("Footer"))
 /// # ;
 /// ```
-pub struct VStack<M>(Stack<M>);
+pub struct VStack<'a, M>(Stack<'a, M>);
 
 /// Lays children out left to right.
-pub struct HStack<M>(Stack<M>);
+pub struct HStack<'a, M>(Stack<'a, M>);
 
 macro_rules! stack_impl {
     ($name:ident, $axis:expr_2021, $doc:literal) => {
-        impl<M: 'static> $name<M> {
+        impl<'a, M: 'a> $name<'a, M> {
             #[doc = $doc]
             pub fn new(spacing: i32) -> Self {
                 $name(Stack::new($axis, spacing))
@@ -184,12 +254,26 @@ macro_rules! stack_impl {
                 self
             }
 
+            /// Keeps at least `least` pixels along the stack for each
+            /// flexible child.
+            ///
+            /// When the fixed children leave less, they are measured again,
+            /// in order, each against as much less as is missing, so a square
+            /// board gives way to the keys under it rather than squeezing
+            /// them. Push every child first.
+            pub fn keep_room(self, least: i32) -> KeepRoom<'a, M> {
+                KeepRoom {
+                    stack: self.0,
+                    least: least.max(0),
+                }
+            }
+
             /// Appends a child.
             ///
             /// Takes any view by value and boxes it internally, so callers
             /// never write `Box::new` to build a tree.
-            pub fn push(mut self, child: impl View<M> + 'static) -> Self {
-                match child.into_children() {
+            pub fn push(mut self, child: impl Element<M> + 'a) -> Self {
+                match Element::lower(child).into_children() {
                     Children::One(child) => self.0.children.push(Box::new(child)),
                     Children::Many(children) => self.0.children.extend(children),
                 }
@@ -199,37 +283,32 @@ macro_rules! stack_impl {
             /// Appends a child only when `condition` holds, so callers can
             /// build conditional trees without wrapping the whole chain in an
             /// `if`.
-            pub fn push_if(self, condition: bool, child: impl View<M> + 'static) -> Self {
+            pub fn push_if(self, condition: bool, child: impl Element<M> + 'a) -> Self {
                 if condition { self.push(child) } else { self }
             }
 
             /// Appends a child when there is one.
-            pub fn push_some(self, child: Option<impl View<M> + 'static>) -> Self {
+            pub fn push_some(self, child: Option<impl Element<M> + 'a>) -> Self {
                 match child {
                     Some(child) => self.push(child),
                     None => self,
                 }
             }
 
-            /// Appends every view an iterator yields, for lists built at run
-            /// time.
+            /// Appends every element an iterator yields, for lists built at
+            /// run time.
             ///
-            /// The item type is uniform; mix types by boxing to
-            /// `Box<dyn View>` first, which is itself a view.
-            pub fn extend<V: View<M> + 'static>(
-                mut self,
-                children: impl IntoIterator<Item = V>,
-            ) -> Self {
-                self.0.children.extend(
-                    children
-                        .into_iter()
-                        .map(|c| Box::new(c) as Box<dyn View<M>>),
-                );
-                self
+            /// The item type is uniform; mix types by boxing each to an
+            /// [`AnyElement`](crate::AnyElement) first, which is itself an
+            /// element.
+            pub fn extend<E: Element<M> + 'a>(self, children: impl IntoIterator<Item = E>) -> Self {
+                children.into_iter().fold(self, Self::push)
             }
         }
 
-        impl<M> View<M> for $name<M> {
+        #[cfg(not(feature = "engine"))]
+        impl<M> crate::view::engine::ANode<M> for $name<'_, M> {}
+        impl<M> Node<M> for $name<'_, M> {
             fn measure(&mut self, available: Size) {
                 self.0.measure(available);
             }
@@ -244,6 +323,15 @@ macro_rules! stack_impl {
 
             fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
                 self.0.interactions(origin, out);
+            }
+        }
+
+        #[cfg(not(feature = "engine"))]
+        impl<M> crate::view::engine::AnElement<M> for $name<'_, M> {}
+        impl<M> Element<M> for $name<'_, M> {
+            #[inline(always)]
+            fn lower(self) -> impl crate::view::Node<M> {
+                self
             }
         }
     };

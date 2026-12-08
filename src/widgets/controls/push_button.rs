@@ -1,13 +1,12 @@
 //! A capsule button.
 
-use alloc::boxed::Box;
 use alloc::string::String;
 
 use super::bar_height;
-use crate::geometry::{Point, Rect, Size};
-use crate::host::{Ink, Renderer, Shape};
-use crate::layout::{draw_ring, touch_area};
-use crate::view::{InputMask, Interactions, Trigger, View};
+use crate::geometry::Insets;
+use crate::host::{Ink, Shape};
+use crate::layout::{Modifiers, Paint, Report};
+use crate::view::{AnyElement, Element, View, ViewExt};
 use crate::widgets::Text;
 
 /// How a [`PushButton`] is drawn.
@@ -23,9 +22,9 @@ pub enum ButtonStyle {
 }
 
 /// What a button shows.
-enum Content<M> {
+enum Content<'a, M> {
     Title(Text),
-    View(Box<dyn View<M>>),
+    Label(AnyElement<'a, M>),
 }
 
 /// A button: a label in a capsule as tall as the screen's bar, that sends a
@@ -46,34 +45,31 @@ enum Content<M> {
 /// PushButton::new("New Shelf", Msg::NewShelf).style(ButtonStyle::Prominent);
 /// PushButton::new("?", Msg::Help);
 /// ```
-pub struct PushButton<M> {
-    content: Content<M>,
+pub struct PushButton<'a, M> {
+    content: Content<'a, M>,
     message: M,
     style: ButtonStyle,
-    focused: bool,
-    measured: Size,
 }
 
-impl<M> PushButton<M> {
+impl<'a, M> PushButton<'a, M> {
     /// A button titled `title` that sends `message`.
     pub fn new(title: impl Into<String>, message: M) -> Self {
         PushButton {
             content: Content::Title(Text::new(title).bold()),
             message,
             style: ButtonStyle::Bordered,
-            focused: false,
-            measured: Size::ZERO,
         }
     }
 
     /// A button showing `view` rather than a title, that sends `message`.
-    pub fn label(view: impl View<M> + 'static, message: M) -> Self {
+    pub fn label(view: impl Element<M> + 'a, message: M) -> Self
+    where
+        M: 'static,
+    {
         PushButton {
-            content: Content::View(Box::new(view)),
+            content: Content::Label(view.boxed()),
             message,
             style: ButtonStyle::Bordered,
-            focused: false,
-            measured: Size::ZERO,
         }
     }
 
@@ -99,70 +95,51 @@ impl<M> PushButton<M> {
         }
     }
 
-    fn content(&self) -> &dyn View<M> {
+    /// The title, or nothing for a button showing a view of its own.
+    fn title(&self) -> &str {
         match &self.content {
-            Content::Title(text) => text,
-            Content::View(view) => view.as_ref(),
+            Content::Title(text) => text.as_str(),
+            Content::Label(_) => "",
         }
     }
 }
 
-impl<M: Clone> View<M> for PushButton<M> {
-    fn measure(&mut self, available: Size) {
+impl<M: Clone + 'static> View for PushButton<'_, M> {
+    type Message = M;
+
+    /// The content centred in a capsule as tall as the bar, half that height
+    /// clear at each end; ringed while it holds focus; a tap or Confirm sends
+    /// the message.
+    fn body(self) -> impl Element<M> {
         let height = bar_height();
-        // Half the height of room at each end, where a capsule rounds off.
-        let room = Size::new((available.width - height).max(0), height);
-        match &mut self.content {
-            Content::Title(text) => View::<M>::measure(text, room),
-            Content::View(view) => view.measure(room),
-        }
-        let inner = self.content().size();
-        self.measured = Size::new((inner.width + height).max(height), height);
-    }
-
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn render(&self, origin: Point) {
-        let bounds = Rect {
-            origin,
-            size: self.measured,
+        let (style, label) = match self.style {
+            ButtonStyle::Plain => ("plain", self.title()),
+            ButtonStyle::Bordered => ("bordered", self.title()),
+            ButtonStyle::Prominent => ("prominent", self.title()),
         };
-        crate::describe!("button", bounds, match &self.content {
-                Content::Title(text) => text.as_str(),
-                Content::View(_) => "",
-            },
-            "style" => match self.style {
-                ButtonStyle::Plain => "plain",
-                ButtonStyle::Bordered => "bordered",
-                ButtonStyle::Prominent => "prominent",
-            },
-            "focused" => crate::host::inspect::yes(self.focused));
-        match self.style {
-            ButtonStyle::Plain => {}
-            ButtonStyle::Bordered => Renderer::stroke_shape(bounds, Shape::Capsule, 2, Ink::Black),
-            ButtonStyle::Prominent => Renderer::fill_shape(bounds, Shape::Capsule, Ink::Black),
-        }
-        let inner = self.content().size();
-        self.content().render(origin.offset(
-            (self.measured.width - inner.width) / 2,
-            (self.measured.height - inner.height) / 2,
-        ));
-        if self.focused {
-            draw_ring(bounds, Shape::Capsule);
-        }
-    }
-
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        let area = touch_area(Rect {
-            origin,
-            size: self.measured,
-        });
-        self.focused = out.declare(
-            area,
-            InputMask::DEFAULT,
-            Trigger::Message(self.message.clone()),
-        );
+        let report = Report::new("button", label).state("style", style).focus();
+        let ends = Insets {
+            left: height / 2,
+            right: height - height / 2,
+            top: 0,
+            bottom: 0,
+        };
+        // `Padding` holds its child boxed, so both arms are one type.
+        let content = match self.content {
+            Content::Title(text) => text.padding_edges(ends),
+            Content::Label(view) => view.padding_edges(ends),
+        };
+        let paint = match self.style {
+            ButtonStyle::Plain => Paint::None,
+            ButtonStyle::Bordered => Paint::Stroke(2, Ink::Black),
+            ButtonStyle::Prominent => Paint::Fill(Ink::Black),
+        };
+        let capsule = content.frame(0, height).background(Shape::Capsule, paint);
+        capsule
+            .on_tap(self.message)
+            .focus_ring()
+            .shape(Shape::Capsule)
+            .reported(false)
+            .report(report)
     }
 }

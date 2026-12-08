@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Theme, ThemeMetric};
-use crate::view::{InputMask, Interactions, Trigger, View};
+use crate::view::{Element, InputMask, Interactions, Node, Trigger};
 
 /// A themed, selectable list filling the space it is given.
 ///
@@ -127,7 +127,9 @@ impl<M> List<M> {
     }
 }
 
-impl<M: Clone> View<M> for List<M> {
+#[cfg(not(feature = "engine"))]
+impl<M: Clone> crate::view::engine::ANode<M> for List<M> {}
+impl<M: Clone> Node<M> for List<M> {
     fn measure(&mut self, available: Size) {
         // Only as tall as the rows need, capped by what is offered. Claiming
         // the whole band would stop several lists sharing one screen, which is
@@ -186,5 +188,14 @@ impl<M: Clone> View<M> for List<M> {
             self.highlighted(),
             &|index, field| self.rows.get(index).and_then(|row| row.field(field)),
         );
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M: Clone> crate::view::engine::AnElement<M> for List<M> {}
+impl<M: Clone> Element<M> for List<M> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }

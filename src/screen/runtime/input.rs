@@ -2,11 +2,10 @@
 //! swipe, then the buttons and the back gesture — and the screen gets first
 //! refusal of each.
 
-use super::{Editing, Repeat, Runtime};
-use crate::host::{Button, Input, SwipeDir, finish_screen, millis, request_update};
-use crate::screen::Screen;
-use crate::screen::routing::{adjustable, focused, focused_message, focused_step, swiped};
-use crate::view::InputMask;
+use super::{Core, Editing, Repeat};
+use crate::host::{Button, Input, SwipeDir, finish_screen, millis, request_update, stray};
+use crate::screen::routing::{focused, focused_message, focused_step, swiped};
+use crate::view::{InputMask, NO_FOCUS, Trigger};
 
 /// How long a press is held before it starts repeating.
 const REPEAT_DELAY_MS: u32 = 500;
@@ -34,7 +33,7 @@ const KEYS: [Button; 15] = [
     Button::ScreenDown,
 ];
 
-impl<S: Screen> Runtime<S> {
+impl<M: Clone> Core<'_, M> {
     /// Which button, if any, should act this frame — including auto-repeat for
     /// one held down.
     fn active_key(&mut self) -> Option<Button> {
@@ -91,86 +90,13 @@ impl<S: Screen> Runtime<S> {
         Some(held)
     }
 
-    /// One frame of input while a value is open.
-    ///
-    /// Up **raises** and Down lowers, which is the opposite of what they mean
-    /// in a list — there Up walks towards the top, here it walks the number
-    /// upwards. Reading the two side by side looks like a sign error and is
-    /// not.
-    fn edit_key(&mut self, key: Button) {
-        let Some(&Editing { focus, value }) = self.editing.as_ref() else {
-            return;
-        };
-
-        match key {
-            Button::Up | Button::Down | Button::PageBack | Button::PageForward => {
-                let delta = if matches!(key, Button::Up | Button::PageBack) {
-                    1
-                } else {
-                    -1
-                };
-                self.step_open(focus, value, delta);
-            }
-            // A board with this pair never opens an edit, so these arrive only
-            // from a host that sends them while answering that it has no pair.
-            // Moved like everything else, so the value tracks the keys.
-            Button::Left | Button::Right => {
-                let delta = if key == Button::Left { -1 } else { 1 };
-                self.step_open(focus, value, delta);
-            }
-            // **Commit: the screen's one and only sight of this edit.** Every
-            // key up to here moved the framework's copy and told the screen
-            // nothing, so a screen that writes to flash on every change writes
-            // once, and what it writes is the number the panel was showing.
-            Button::Confirm => {
-                self.editing = None;
-                let interactions = self.collect_settled();
-                if let Some(item) = focused(&interactions, focus)
-                    && let Some(message) = item.trigger.set_to(value)
-                {
-                    self.dispatch(message);
-                }
-                request_update();
-            }
-            // **Cancel dispatches nothing at all.** The screen's value never
-            // moved, so dropping the copy is already the value it opened on —
-            // exact for a screen that clamps and one that scales alike, which
-            // no sum of undo steps could be.
-            //
-            // And **do not leave the screen**: Back is the first key on the
-            // boards this mode exists for, so a stray press costs the edit and
-            // nothing more.
-            Button::Back => {
-                self.editing = None;
-                request_update();
-            }
-            _ => {}
-        }
-    }
-
-    /// Moves the open edit's own copy by one step, telling the screen nothing.
-    fn step_open(&mut self, focus: usize, from: i32, delta: i32) {
-        let interactions = self.collect_settled();
-        let Some(item) = focused(&interactions, focus) else {
-            return;
-        };
-        let Some(value) = item.trigger.stepped(from, delta) else {
-            return;
-        };
-        if value == from {
-            // Already against the end of the track. Repainting an identical
-            // frame is a second of a slow panel's life for nothing.
-            return;
-        }
-        self.editing = Some(Editing { focus, value });
-        request_update();
-    }
-
     /// One frame of input, in priority order. See the module docs.
     pub(in crate::screen) fn loop_(&mut self) {
         // Before anything else, and on every frame including the quiet ones:
         // a screen holding a deadline has to hear that one passed.
-        self.screen.tick();
+        if let Some(message) = self.screen.tick() {
+            self.dispatch(message);
+        }
 
         // -- touch ----------------------------------------------------------
         //
@@ -181,6 +107,7 @@ impl<S: Screen> Runtime<S> {
         // inputs respect is not a mode.
         if self.editing.is_none() && self.painted && Input::has_touch() {
             if self.touch() {
+                stray::settle();
                 return;
             }
         } else {
@@ -195,6 +122,7 @@ impl<S: Screen> Runtime<S> {
         if self.editing.is_none() && self.painted {
             let direction = Input::swipe();
             if direction != SwipeDir::None {
+                stray::settle();
                 if let Some(message) = self.screen.on_swipe(direction) {
                     self.dispatch(message);
                     return;
@@ -226,6 +154,17 @@ impl<S: Screen> Runtime<S> {
                 };
                 if delta != 0 {
                     let count = self.collect_settled().focusable_count();
+                    // A device without keys shows no focus. A swipe that moves
+                    // the selection brings it in, on the first control going
+                    // forward and the last going back; one that moves the
+                    // content leaves it out.
+                    if self.focus == NO_FOCUS {
+                        if Input::swipe_moves_selection() && count > 0 {
+                            self.focus = if delta > 0 { 0 } else { count - 1 };
+                            request_update();
+                        }
+                        return;
+                    }
                     if self.move_focus(delta, count) {
                         request_update();
                     }
@@ -236,6 +175,7 @@ impl<S: Screen> Runtime<S> {
 
         // -- buttons --------------------------------------------------------
         let Some(key) = self.active_key() else { return };
+        stray::settle();
 
         // The screen gets first refusal, so a screen wanting Up/Down for
         // something other than focus simply claims them.
@@ -247,8 +187,17 @@ impl<S: Screen> Runtime<S> {
         // While a value is open, the same four keys mean something else. Kept
         // ahead of the ordinary match rather than threaded through it, so the
         // two readings never half-apply.
-        if self.editing.is_some() {
-            self.edit_key(key);
+        if let Some(Editing { focus, .. }) = self.editing {
+            self.edit(focus, key);
+            return;
+        }
+
+        // A device said to have no keys started with no focus. A key that
+        // arrives after all brings the focus in, on the first control, and
+        // does nothing else: what Confirm would press was not on show.
+        if self.focus == NO_FOCUS && key != Button::Back {
+            self.focus = 0;
+            request_update();
             return;
         }
 
@@ -260,11 +209,9 @@ impl<S: Screen> Runtime<S> {
                 // and only where there is no pair to nudge it with, because
                 // that pair is otherwise the way in. `focused_message` declines
                 // the same controls, which is what leaves this branch free.
-                if !Input::has_left_right_keys()
-                    && let Some(item) = focused(&interactions, self.focus)
-                    && adjustable(item)
-                    && let Some(start) = item.trigger.reading()
-                    && item.trigger.is_editable()
+                if let Some(item) = focused(&interactions, self.focus)
+                    && let Trigger::Adjust(adjust) = &item.trigger
+                    && let Some(start) = (adjust.rules.opens)(item)
                 {
                     self.editing = Some(Editing {
                         focus: self.focus,

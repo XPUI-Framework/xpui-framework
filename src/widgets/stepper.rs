@@ -1,10 +1,10 @@
 //! A slider flanked by `-` and `+` steps.
 
-use crate::geometry::{Point, Rect, Size};
 use crate::host::{Theme, ThemeMetric};
-use crate::layout::{Alignment, HStack, Modifiers};
-use crate::view::{InputMask, Interactions, Trigger, View};
-use crate::widgets::readout::Header;
+use crate::layout::{Adjustable, Alignment, HStack, Modifiers, Report};
+use crate::view::{Element, Reading, View};
+use crate::vstack;
+use crate::widgets::header_line::HeaderLine;
 use crate::widgets::{Slider, Text};
 use alloc::string::String;
 
@@ -34,27 +34,23 @@ pub struct Stepper<M> {
     readout: Option<&'static str>,
     /// The name on the header line, when this stepper carries its own.
     title: Option<String>,
-    row: Option<HStack<M>>,
-    measured: Size,
 }
 
 impl<M: Clone + 'static> Stepper<M> {
     /// A stepper over 0..=100.
     pub fn new(value: i32) -> Self {
-        Stepper::ranged(value, 100)
+        Stepper::ranged(Reading { value, max: 100 })
     }
 
-    /// A stepper over 0..=`max`.
-    pub fn ranged(value: i32, max: i32) -> Self {
+    /// A stepper at `reading.value`, over 0..=`reading.max`.
+    pub fn ranged(reading: Reading) -> Self {
         Stepper {
-            value,
-            max,
+            value: reading.value,
+            max: reading.max,
             change: None,
             step: None,
             readout: None,
             title: None,
-            row: None,
-            measured: Size::ZERO,
         }
     }
 
@@ -100,17 +96,16 @@ impl<M: Clone + 'static> Stepper<M> {
         self
     }
 
-    /// Builds the row once, on first measure, so the tree is assembled with
-    /// live theme metrics rather than at construction time.
-    fn build(&mut self) {
-        if self.row.is_some() {
-            return;
-        }
-
+    /// The glyph row: `-`, the track, `+`, with the theme's live metrics.
+    fn row(&self) -> HStack<'static, M> {
         let row_height = Theme::metric(ThemeMetric::ListRowHeight);
         let gap = Theme::metric(ThemeMetric::VerticalSpacing);
 
-        let mut slider = Slider::new(self.value, self.max).without_focus();
+        let mut slider = Slider::new(Reading {
+            value: self.value,
+            max: self.max,
+        })
+        .without_focus();
         if let Some(make) = self.change {
             slider = slider.on_change(make);
         }
@@ -131,7 +126,7 @@ impl<M: Clone + 'static> Stepper<M> {
                 .push(Modifiers::<M>::frame(Text::new("+"), row_height, row_height).on_touch(plus));
         }
 
-        self.row = Some(stack.align(Alignment::Center));
+        stack.align(Alignment::Center)
     }
 }
 
@@ -148,110 +143,37 @@ impl<M: Clone + 'static> Stepper<M> {
         }
     }
 
-    /// The one focus stop's trigger: relative when the screen asked for
-    /// nudges, absolute otherwise, and `None` when nothing could change it.
-    fn trigger(&self) -> Option<Trigger<M>> {
-        match (self.step, self.change) {
-            (Some(step), set) => Some(Trigger::Step {
-                make: step,
-                // The track's own setter, so an open edit can commit an
-                // absolute value whatever a step is worth to the screen.
-                set,
-                max: self.max,
-                value: self.value,
-            }),
-            // An absolute trigger is nudged by resolving `value ± 1` against
-            // its range, and an edit commits through it, so the keys need
-            // nothing more.
-            (None, Some(make)) => Some(Trigger::Value {
-                make,
-                max: self.max,
-                value: self.value,
-            }),
-            (None, None) => None,
+    /// Where the control stands, out of its range.
+    fn reading(&self) -> Reading {
+        Reading {
+            value: self.value,
+            max: self.max,
         }
-    }
-
-    fn header(&self) -> Header<'_> {
-        Header {
-            title: self.title.as_deref(),
-            value: self.readout.map(|suffix| (self.value, suffix)),
-        }
-    }
-
-    /// The glyph row, below whatever the header took.
-    fn row_bounds(&self, origin: Point) -> Rect {
-        let top = self.header().height();
-        Rect::new(
-            origin.x,
-            origin.y + top,
-            self.measured.width,
-            (self.measured.height - top).max(0),
-        )
     }
 }
 
-impl<M: Clone + 'static> View<M> for Stepper<M> {
-    fn measure(&mut self, available: Size) {
-        self.build();
-        let row = match &mut self.row {
-            Some(row) => {
-                row.measure(available);
-                row.size()
-            }
-            None => Size::ZERO,
-        };
-        // Kept rather than recomputed on every `size()`: the header's height
-        // is fixed once the control is built, and `row_bounds` reads the same
-        // number `render` does.
-        self.measured = Size::new(row.width, row.height + self.header().height());
-    }
+impl<M: Clone + 'static> View for Stepper<M> {
+    type Message = M;
 
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn render(&self, origin: Point) {
-        if self.measured.is_empty() {
-            return;
+    /// The header line over the glyph row, as **one** focus stop that Left
+    /// and Right adjust. Without it a stepper would be three stops (minus,
+    /// track, plus) and Up/Down would walk through glyphs instead of between
+    /// settings.
+    fn body(self) -> impl Element<M> {
+        let reading = self.reading();
+        let report = Report::new("stepper", self.title.as_deref().unwrap_or(""))
+            .value(reading.value, reading.max);
+        let row = self.row();
+        let header = HeaderLine::new(self.title, self.readout, reading);
+        let control = Element::lower(vstack![0; header, row]);
+        // Relative when the screen asked for nudges, with the track's own
+        // setter so an open edit can commit an absolute value; absolute
+        // otherwise; and no stop when nothing could change it.
+        match (self.step, self.change) {
+            (Some(step), set) => Adjustable::stepped(control, step, set, reading),
+            (None, Some(make)) => Adjustable::new(control, make, reading),
+            (None, None) => Adjustable::inert(control),
         }
-        crate::describe!("stepper", self.bounds(origin), self.title.as_deref().unwrap_or(""),
-            "value" => crate::host::inspect::Num::new(self.value).as_str(), "max" => crate::host::inspect::Num::new(self.max).as_str());
-        self.header().render(self.bounds(origin));
-        if let Some(row) = &self.row {
-            row.render(self.row_bounds(origin).origin);
-        }
-    }
-
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        // One focus stop for the whole control, adjusted by Left/Right. Without
-        // this a stepper would be three stops - minus, track, plus - and Up/Down
-        // would walk through glyphs instead of between settings.
-        //
-        // **Declared before the row**, so the track inside can be told whether
-        // the keys are on it: an embedded slider takes no focus of its own and
-        // has nothing else to learn it from. The order is free — the glyphs are
-        // touch-only and this declaration takes no tap, so nothing else moves.
-        let bounds = self.bounds(origin);
-        let focused = self.trigger().is_some_and(|trigger| {
-            out.declare(bounds, InputMask::FOCUS.union(InputMask::ADJUST), trigger)
-        });
-
-        // **The working value, before the row is walked.** The embedded track
-        // reads it for itself, but the header's number is drawn by this control
-        // and would otherwise show what the screen holds while the track shows
-        // what the keys have moved it to — the two halves of one control
-        // disagreeing, which is the whole fault this readout exists to fix.
-        if focused && let Some(value) = out.editing_value() {
-            self.value = value;
-        }
-
-        let row_origin = self.row_bounds(origin).origin;
-        if let Some(row) = &mut self.row {
-            let outer = out.parent_focused();
-            out.set_parent_focused(focused);
-            row.interactions(row_origin, out);
-            out.set_parent_focused(outer);
-        }
+        .report(report)
     }
 }

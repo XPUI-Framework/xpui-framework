@@ -5,11 +5,21 @@
 //! list. What a declaration turns into is [`Trigger`](crate::view::Trigger);
 //! see [`crate::screen`] for the resolution itself.
 
+mod holds;
+#[cfg(any(test, feature = "testing"))]
+mod kept;
 mod mapping;
+mod reach;
+mod scrolling;
+mod stray;
+
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use kept::Regions;
 
 use alloc::vec::Vec;
 
 use crate::geometry::Rect;
+use crate::screen::{Holds, Scrolls};
 use crate::view::Trigger;
 
 /// Which kinds of input an interaction accepts.
@@ -18,7 +28,7 @@ use crate::view::Trigger;
 /// only [`InputMask::DRAG`] interactions are offered every held frame,
 /// [`InputMask::LONG_PRESS`] acts once when a hold crosses the threshold, and
 /// everything else acts once, on release.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug)]
 pub struct InputMask(u8);
 
 impl InputMask {
@@ -33,7 +43,8 @@ impl InputMask {
     /// The threshold is 500 ms, the delay before a held key starts repeating,
     /// so a held finger and a held key turn into a hold at the same moment. It
     /// fires once, while the finger is still down, and the release that ends
-    /// it fires nothing.
+    /// it fires nothing. Declaring it is all a view does: the runtime times a
+    /// held finger only on a tree that declares it.
     pub const LONG_PRESS: InputMask = InputMask(1 << 3);
     /// This control is moved one step at a time rather than fired.
     ///
@@ -53,6 +64,9 @@ impl InputMask {
     pub const SWIPE_UP: InputMask = InputMask(1 << 5);
     /// A swipe down: see [`SWIPE_UP`](Self::SWIPE_UP).
     pub const SWIPE_DOWN: InputMask = InputMask(1 << 6);
+    /// Not an input: the control asked for a finger's reach, the theme's
+    /// minimum touch target around what it drew.
+    pub(crate) const GROWN: InputMask = InputMask(1 << 7);
 
     /// What an ordinary control wants: tappable, and reachable by button.
     pub const DEFAULT: InputMask = InputMask(Self::TAP.0 | Self::FOCUS.0);
@@ -83,7 +97,7 @@ impl core::ops::BitOr for InputMask {
 
 /// One interactive region, as declared by the widget that owns it.
 pub struct Interaction<M> {
-    /// The region, in screen pixels.
+    /// The region, in screen pixels: what the control drew.
     pub rect: Rect,
     /// Which kinds of input it accepts.
     pub mask: InputMask,
@@ -105,22 +119,29 @@ pub struct Interactions<M> {
     /// Set when a view captured input, carrying the focus index it would like
     /// while it is up. `None` means nothing captured this frame.
     captured: Option<usize>,
+    /// Which view captured, as it [said](Interactions::identify_capture); 0
+    /// when it did not.
+    capture_identity: u32,
     /// What dismissing the capturing view sends. Cleared by every `capture`,
     /// so a dialog without one never inherits the dialog before it.
     dismissal: Option<M>,
-    /// While true, declarations are ignored entirely. Set on the second pass of
-    /// a frame that captures, so views behind a dialog neither take focus nor
-    /// paint themselves focused — clearing them afterwards is too late, since a
-    /// widget has already been told it holds focus by then.
+    /// While true, declarations are ignored: the second pass of a frame that
+    /// captures, so views behind a dialog are never told they hold focus.
     ignoring: bool,
-    /// How far the scrolling view has been scrolled, handed down by the
-    /// runtime. The view tree is rebuilt every frame, so a scroll view cannot
-    /// remember this itself - it reads it here, exactly as a widget reads
-    /// whether it holds focus.
+    /// How far the scrolling view has been scrolled: the tree is rebuilt every
+    /// frame, so a scroll view reads it here, as a widget reads its focus.
     scroll: i32,
     /// The scrolling viewport and the height of what it holds, published by the
     /// scroll view during the walk so the runtime can keep focus visible.
     viewport: Option<(Rect, i32)>,
+    /// How the runtime scrolls to the viewport: stored by
+    /// [`set_viewport`](Interactions::set_viewport), so only a tree with a
+    /// scroll view links the scrolling.
+    scrolls: Option<Scrolls<M>>,
+    /// How the runtime times a hold into a long press: stored when a region
+    /// with [`InputMask::LONG_PRESS`] is declared, so only a tree with
+    /// something that answers one links the timing.
+    holds: Option<Holds<M>>,
     /// Whether the control that owns the current focus stop is the one being
     /// walked into. See [`Interactions::parent_focused`].
     parent_focused: bool,
@@ -138,7 +159,7 @@ pub struct Interactions<M> {
 ///
 /// A tree would have to declare `usize::MAX` focusable regions to reach it, and
 /// each one costs a `Vec` entry.
-const NO_FOCUS: usize = usize::MAX;
+pub(crate) const NO_FOCUS: usize = usize::MAX;
 
 impl<M> Interactions<M> {
     /// A collector for a tree whose focused control is at `focus`.
@@ -148,9 +169,12 @@ impl<M> Interactions<M> {
             focus,
             focusable: 0,
             captured: None,
+            capture_identity: 0,
             dismissal: None,
             scroll: 0,
             viewport: None,
+            scrolls: None,
+            holds: None,
             ignoring: false,
             parent_focused: false,
             editing: None,
@@ -168,9 +192,12 @@ impl<M> Interactions<M> {
             focus,
             focusable: 0,
             captured: None,
+            capture_identity: 0,
             dismissal: None,
             scroll: 0,
             viewport: None,
+            scrolls: None,
+            holds: None,
             ignoring: true,
             parent_focused: false,
             editing: None,
@@ -186,7 +213,25 @@ impl<M> Interactions<M> {
     }
 
     /// Registers an interaction, returning whether it currently holds focus.
+    ///
+    /// A mask with [`InputMask::LONG_PRESS`] also has the runtime time a held
+    /// finger on this tree; a tree that declares none carries none of that.
+    #[inline(always)]
     pub fn declare(&mut self, rect: Rect, mask: InputMask, trigger: Trigger<M>) -> bool {
+        if mask.contains(InputMask::LONG_PRESS) {
+            self.watch_long_presses();
+        }
+        self.declare_watched(rect, mask, trigger)
+    }
+
+    /// [`declare`](Interactions::declare), for a caller that has already
+    /// watched for any long press its mask asks for.
+    pub(crate) fn declare_watched(
+        &mut self,
+        rect: Rect,
+        mask: InputMask,
+        trigger: Trigger<M>,
+    ) -> bool {
         if self.ignoring {
             return false;
         }
@@ -220,8 +265,22 @@ impl<M> Interactions<M> {
         self.items.clear();
         self.focusable = 0;
         self.captured = Some(preferred_focus);
+        self.capture_identity = 0;
         self.dismissal = None;
         self.ignoring = false;
+    }
+
+    /// Says which view just captured input, so that a different one taking its
+    /// place in a later frame is adopted afresh: focus opens on its own
+    /// preference rather than staying where the first left it. Called after
+    /// [`capture`](Interactions::capture), which clears it.
+    pub(crate) fn identify_capture(&mut self, identity: u32) {
+        self.capture_identity = identity;
+    }
+
+    /// Which view captured input, as it said; 0 when it did not.
+    pub(crate) fn capture_identity(&self) -> u32 {
+        self.capture_identity
     }
 
     /// Whether a view has captured input so far this pass.
@@ -290,32 +349,6 @@ impl<M> Interactions<M> {
         self
     }
 
-    /// Starts the walk with a scroll offset the scroll view should apply.
-    pub fn scrolled(mut self, offset: i32) -> Self {
-        self.scroll = offset;
-        self
-    }
-
-    /// The offset a scroll view should apply to its content.
-    pub fn scroll(&self) -> i32 {
-        self.scroll
-    }
-
-    /// Published by a scroll view: the visible band, and how tall its content
-    /// is.
-    ///
-    /// Until a scroll view calls this, [`viewport`](Interactions::viewport)
-    /// answers `None`: nothing on this screen scrolls.
-    pub fn set_viewport(&mut self, viewport: Rect, content_height: i32) {
-        self.viewport = Some((viewport, content_height));
-    }
-
-    /// The scrolling viewport and its content height, if a scroll view
-    /// published one.
-    pub fn viewport(&self) -> Option<(Rect, i32)> {
-        self.viewport
-    }
-
     /// How many interactions have been declared so far.
     ///
     /// A container uses this to find the ones its own child added.
@@ -340,17 +373,6 @@ impl<M> Interactions<M> {
     /// The focus index a capturing view asked for, or `None` if none captured.
     pub fn captured_focus(&self) -> Option<usize> {
         self.captured
-    }
-
-    /// Rect of the focusable interaction at `focus`, in tree order.
-    ///
-    /// The runtime scrolls to bring this into view.
-    pub fn focused_rect(&self, focus: usize) -> Option<Rect> {
-        self.items
-            .iter()
-            .filter(|item| item.mask.contains(InputMask::FOCUS))
-            .nth(focus)
-            .map(|item| item.rect)
     }
 
     /// How many interactions can hold focus.

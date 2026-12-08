@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Renderer, Theme};
-use crate::view::{InputMask, Interactions, View};
+use crate::view::{Element, InputMask, Interactions, Node};
 
 /// Shows as much of its content as fits, and lets the rest be scrolled to.
 ///
@@ -34,8 +34,8 @@ use crate::view::{InputMask, Interactions, View};
 ///
 /// **One per screen.** The runtime owns a single scroll offset, so nesting two
 /// would give both the same one.
-pub struct ScrollView<M> {
-    content: Box<dyn View<M>>,
+pub struct ScrollView<'a, M> {
+    content: Box<dyn Node<M> + 'a>,
     /// The band this view occupies, from `measure`.
     measured: Size,
     /// The content's natural height; bounds how far it can scroll.
@@ -46,11 +46,11 @@ pub struct ScrollView<M> {
     offset: i32,
 }
 
-impl<M: Clone + 'static> ScrollView<M> {
+impl<'a, M: Clone + 'static> ScrollView<'a, M> {
     /// A scrolling window over `content`.
-    pub fn new(content: impl View<M> + 'static) -> Self {
+    pub fn new(content: impl Element<M> + 'a) -> Self {
         ScrollView {
-            content: Box::new(content),
+            content: Box::new(Element::lower(content)),
             measured: Size::ZERO,
             content_height: 0,
             offset: 0,
@@ -86,7 +86,9 @@ impl<M: Clone + 'static> ScrollView<M> {
 /// add several of them without leaving `i32`.
 pub const UNBOUNDED: i32 = 1 << 24;
 
-impl<M: Clone + 'static> View<M> for ScrollView<M> {
+#[cfg(not(feature = "engine"))]
+impl<M: Clone + 'static> crate::view::engine::ANode<M> for ScrollView<'_, M> {}
+impl<M: Clone + 'static> Node<M> for ScrollView<'_, M> {
     fn measure(&mut self, available: Size) {
         // Measured against its natural height, not the band, or rows are
         // squeezed to fit. `UNBOUNDED` rather than `i32::MAX`: several views
@@ -138,5 +140,14 @@ impl<M: Clone + 'static> View<M> for ScrollView<M> {
             self.measured.height,
             self.offset,
         );
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M: Clone + 'static> crate::view::engine::AnElement<M> for ScrollView<'_, M> {}
+impl<M: Clone + 'static> Element<M> for ScrollView<'_, M> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }

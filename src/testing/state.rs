@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use super::ops::DrawOp;
+use crate::host::ThemeMetric;
 use crate::{Button, SwipeDir};
 
 thread_local! {
@@ -16,6 +17,8 @@ thread_local! {
     pub(super) static SWIPE_MOVES_SELECTION: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     pub(super) static HOME_GESTURE: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     pub(super) static HAS_LEFT_RIGHT_KEYS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    pub(super) static HAS_KEYS: core::cell::Cell<bool> = const { core::cell::Cell::new(true) };
+    pub(super) static HAS_TOUCHSCREEN: core::cell::Cell<bool> = const { core::cell::Cell::new(true) };
     pub(super) static FINISHES: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
     pub(super) static UPDATES: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
     pub(super) static PRESENTS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
@@ -23,13 +26,15 @@ thread_local! {
     /// Whether the frame now being reported has looked at its edges yet.
     static READ: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     pub(super) static UNAVAILABLE_TEXT: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+    pub(super) static METRIC: core::cell::Cell<Option<(ThemeMetric, i32)>> = const { core::cell::Cell::new(None) };
 }
 
 pub(super) fn push(op: DrawOp) {
     OPS.with(|ops| ops.borrow_mut().push(op));
 }
 
-/// Forgets every recorded draw, pending input, input flag and counter.
+/// Forgets every recorded draw, pending input, input flag and counter, and
+/// the app's [`SelectionStyle`](crate::SelectionStyle).
 ///
 /// Call at the start of each test. It also ends the frame, as [`next_frame`]
 /// does. The clock [`set_millis`] moved stays where it is.
@@ -40,11 +45,16 @@ pub fn reset() {
     SWIPE_MOVES_SELECTION.with(|flag| flag.set(false));
     HOME_GESTURE.with(|flag| flag.set(false));
     HAS_LEFT_RIGHT_KEYS.with(|flag| flag.set(false));
+    HAS_KEYS.with(|flag| flag.set(true));
+    HAS_TOUCHSCREEN.with(|flag| flag.set(true));
     FINISHES.with(|count| count.set(0));
     UPDATES.with(|count| count.set(0));
     PRESENTS.with(|count| count.set(0));
     CAN_GO_BACK.with(|flag| flag.set(false));
     UNAVAILABLE_TEXT.with(|count| count.set(0));
+    METRIC.with(|metric| metric.set(None));
+    crate::layout::clear_selection_style();
+    crate::host::stray::clear();
     #[cfg(feature = "inspect")]
     super::reports::clear();
 }
@@ -148,6 +158,24 @@ pub fn set_has_left_right_keys(present: bool) {
     HAS_LEFT_RIGHT_KEYS.with(|flag| flag.set(present));
 }
 
+/// Says whether the device the fake stands for has keys at all, so a screen
+/// can be tested on a touch-only device.
+///
+/// `true` until set, and reset to `true` by [`reset`].
+/// See [`InputSource::has_keys`](crate::host::InputSource::has_keys).
+pub fn set_has_keys(present: bool) {
+    HAS_KEYS.with(|flag| flag.set(present));
+}
+
+/// Says whether the device the fake stands for has a touchscreen, so a
+/// screen can be tested on a buttons-only device.
+///
+/// `true` until set, and reset to `true` by [`reset`].
+/// See [`InputSource::has_touchscreen`](crate::host::InputSource::has_touchscreen).
+pub fn set_has_touchscreen(present: bool) {
+    HAS_TOUCHSCREEN.with(|flag| flag.set(present));
+}
+
 /// Moves the fake clock, so repeat timing is deterministic.
 pub fn set_millis(value: u32) {
     after_read();
@@ -167,6 +195,14 @@ pub fn updates() -> u32 {
 /// How many screens were offered to the navigator since the last [`reset`].
 pub fn presents() -> u32 {
     PRESENTS.with(|count| count.get())
+}
+
+/// Makes the fake theme answer `value` for `metric` until the next [`reset`].
+///
+/// For a layout that must hold whatever the theme says. One metric at a
+/// time: a second call replaces the first.
+pub fn set_metric(metric: ThemeMetric, value: i32) {
+    METRIC.with(|slot| slot.set(Some((metric, value))));
 }
 
 /// Makes the fake navigator report a screen to go back to, or none, until

@@ -129,7 +129,7 @@ impl<H: Host + Drive + 'static> Ui<H> {
 
     /// Every place `label` is painted, as something tappable.
     ///
-    /// A glyph run is the truth: `Canvas::draw_text` takes a top-left origin,
+    /// A glyph run is the truth: `Surface::draw_text` takes a top-left origin,
     /// so the run's box starts there and is as tall as the font that drew it.
     /// A list's rows are used only when no run matched — a theme that paints
     /// rows through the framework's renderer re-enters this recorder and its

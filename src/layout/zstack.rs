@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::Alignment;
 use crate::geometry::{Point, Size};
-use crate::view::{Children, Interactions, View};
+use crate::view::{Children, Element, Interactions, Node, Stacking};
 
 /// Where a view sits inside a larger box, on both axes.
 ///
@@ -91,19 +91,19 @@ impl Default for Alignment2D {
 ///     Text::new("Play").bold().foreground(Ink::White),
 /// ];
 /// ```
-pub struct ZStack<M> {
-    children: Vec<Box<dyn View<M>>>,
+pub struct ZStack<'a, M> {
+    children: Vec<Box<dyn Node<M> + 'a>>,
     alignment: Alignment2D,
     measured: Size,
 }
 
-impl<M: 'static> Default for ZStack<M> {
+impl<M: 'static> Default for ZStack<'_, M> {
     fn default() -> Self {
         ZStack::new()
     }
 }
 
-impl<M: 'static> ZStack<M> {
+impl<'a, M: 'static> ZStack<'a, M> {
     /// An empty stack that centres its children.
     pub fn new() -> Self {
         ZStack {
@@ -120,8 +120,8 @@ impl<M: 'static> ZStack<M> {
     }
 
     /// Lays `child` over those pushed before it.
-    pub fn push(mut self, child: impl View<M> + 'static) -> Self {
-        match child.into_children() {
+    pub fn push(mut self, child: impl Element<M> + 'a) -> Self {
+        match Element::lower(child).into_children() {
             Children::One(child) => self.children.push(Box::new(child)),
             Children::Many(children) => self.children.extend(children),
         }
@@ -129,7 +129,9 @@ impl<M: 'static> ZStack<M> {
     }
 }
 
-impl<M> View<M> for ZStack<M> {
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for ZStack<'_, M> {}
+impl<M> Node<M> for ZStack<'_, M> {
     fn measure(&mut self, available: Size) {
         let mut size = Size::ZERO;
         for child in &mut self.children {
@@ -161,8 +163,20 @@ impl<M> View<M> for ZStack<M> {
         }
     }
 
-    fn is_flexible(&self) -> bool {
-        self.children.iter().any(|child| child.is_flexible())
+    fn stacking(&self) -> Stacking {
+        Stacking {
+            flexible: self.children.iter().any(|child| child.stacking().flexible),
+            counts_across: true,
+        }
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for ZStack<'_, M> {}
+impl<M> Element<M> for ZStack<'_, M> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }
 

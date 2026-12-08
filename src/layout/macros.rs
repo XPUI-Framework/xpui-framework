@@ -22,7 +22,7 @@
 /// Equivalent to `VStack::new(20).push(..).push(..).push(..)`.
 #[macro_export]
 macro_rules! vstack {
-    ($spacing:expr_2021 $(,)?) => {
+    ($spacing:expr_2021 $(;)? $(,)?) => {
         $crate::VStack::new($spacing)
     };
     ($spacing:expr_2021; $($child:expr_2021),+ $(,)?) => {
@@ -41,7 +41,7 @@ macro_rules! vstack {
 /// ```
 #[macro_export]
 macro_rules! hstack {
-    ($spacing:expr_2021 $(,)?) => {
+    ($spacing:expr_2021 $(;)? $(,)?) => {
         $crate::HStack::new($spacing)
     };
     ($spacing:expr_2021; $($child:expr_2021),+ $(,)?) => {

@@ -2,21 +2,34 @@
 
 use alloc::vec::Vec;
 
-use crate::geometry::{Point, Rect, Size};
-use crate::host::{Font, Renderer, Shape};
-use crate::layout::draw_ring;
-use crate::view::{InputMask, Interactions, Trigger, View};
+use crate::geometry::Insets;
+use crate::host::{Font, Ink, Shape};
+use crate::layout::{Alignment, HStack, Modifiers, Padding, RING_REACH, Report, Tappable, VStack};
+use crate::view::{Element, InputMask, View};
 use crate::widgets::controls::bar_height;
-use crate::widgets::{Label, LabelStyle};
+use crate::widgets::{Divider, Label, LabelStyle, Rectangle};
 
 /// Between cells, and around a cell's label.
 const GAP: i32 = 8;
+
+/// How tall the selected cell's mark is, over the bar's line.
+const MARK: i32 = 3;
+
+/// How far a cell's focus may reach round it: 2 pixels clear of the bar's
+/// line along the top, the usual room elsewhere.
+const REACH: Insets = Insets {
+    top: -3,
+    right: RING_REACH,
+    bottom: RING_REACH,
+    left: RING_REACH,
+};
 
 /// A row of destinations, one cell each: a [`Label`], its icon over its
 /// title.
 ///
 /// With [`on_select`](TabBar::on_select) every cell is a tap target and in
-/// the focus order, and activating one sends `on_select(index)`. The
+/// the focus order, and activating one sends `on_select(index)`; with
+/// [`on_touch`](TabBar::on_touch) the cells are tap targets only. The
 /// `selected` cell, if any, is marked with a bar along its top and a bold
 /// title. It takes the width it is offered, split evenly with a gap between
 /// cells, and is never shorter than the screen's bar.
@@ -32,16 +45,21 @@ const GAP: i32 = 8;
 /// # ;
 /// ```
 pub struct TabBar<M> {
-    tabs: Vec<Label>,
+    /// Each cell's label, lowered, with the room round it.
+    tabs: Vec<Padding<'static, M>>,
     selected: Option<usize>,
-    on_select: Option<fn(usize) -> M>,
-    focused: Option<usize>,
-    measured: Size,
+    /// What a cell sends, from `on_select` or `on_touch`.
+    on_cell: Option<fn(usize) -> M>,
+    /// What a cell accepts: a tap and the focus, or a tap alone.
+    mask: InputMask,
 }
 
 impl<M> TabBar<M> {
     /// A cell for each of `items`, with cell `selected` marked as showing.
-    pub fn new(items: impl IntoIterator<Item = Label>, selected: Option<usize>) -> Self {
+    pub fn new(items: impl IntoIterator<Item = Label<M>>, selected: Option<usize>) -> Self
+    where
+        M: 'static,
+    {
         let tabs = items
             .into_iter()
             .enumerate()
@@ -50,89 +68,104 @@ impl<M> TabBar<M> {
                     true => Font::ui_small().bold(),
                     false => Font::ui_small(),
                 };
-                label.style(LabelStyle::Vertical).title_font(font)
+                let label = label.style(LabelStyle::Vertical).title_font(font);
+                Padding::all(label, GAP)
             })
             .collect();
         TabBar {
             tabs,
             selected,
-            on_select: None,
-            focused: None,
-            measured: Size::ZERO,
+            on_cell: None,
+            mask: InputMask::DEFAULT,
         }
     }
 
     /// Sends `on_select(index)` for a tap on, or Confirm in, cell `index`.
+    ///
+    /// The last of this and [`on_touch`](TabBar::on_touch) called wins.
     pub fn on_select(mut self, on_select: fn(usize) -> M) -> Self {
-        self.on_select = Some(on_select);
+        self.on_cell = Some(on_select);
+        self.mask = InputMask::DEFAULT;
         self
     }
 
-    /// Cell `index`, for a bar at `origin`.
-    fn cell(&self, origin: Point, index: usize) -> Rect {
-        let count = self.tabs.len().max(1) as i32;
-        let room = self.measured.width - (count - 1) * GAP;
-        let edge = |cell: usize| origin.x + cell as i32 * room / count + cell as i32 * GAP;
-        let left = edge(index);
-        let right = edge(index + 1) - GAP;
-        Rect::new(left, origin.y, right - left, self.measured.height)
+    /// Sends `on_touch(index)` for a tap on cell `index`, **without** joining
+    /// the focus order: for a screen whose keys move something else, so no
+    /// cell holds a focus ring the keys never move.
+    ///
+    /// The last of this and [`on_select`](TabBar::on_select) called wins.
+    pub fn on_touch(mut self, on_touch: fn(usize) -> M) -> Self {
+        self.on_cell = Some(on_touch);
+        self.mask = InputMask::TAP;
+        self
     }
 }
 
-impl<M> View<M> for TabBar<M> {
-    fn measure(&mut self, available: Size) {
-        let count = self.tabs.len().max(1) as i32;
-        let cell = Size::new(
-            ((available.width - (count - 1) * GAP) / count - 2 * GAP).max(0),
-            available.height,
-        );
-        let mut tallest = 0;
-        for label in &mut self.tabs {
-            View::<M>::measure(label, cell);
-            tallest = tallest.max(View::<M>::size(label).height);
-        }
-        let height = (tallest + 2 * GAP).max(bar_height());
-        self.measured = Size::new(available.width.max(0), height);
-    }
+impl<M: Clone + 'static> View for TabBar<M> {
+    type Message = M;
 
-    fn size(&self) -> Size {
-        self.measured
+    fn body(self) -> impl Element<M> {
+        let report = report(self.tabs.len(), self.selected);
+        let (selected, on_cell, mask) = (self.selected, self.on_cell, self.mask);
+        let cells = self
+            .tabs
+            .into_iter()
+            .enumerate()
+            .map(move |(index, label)| {
+                // A cell is its share of the row, its label in the middle: a
+                // label wider than that overflows it either side.
+                let cell = label
+                    .fill_width(Alignment::Center)
+                    .compressible(Alignment::Center);
+                // The selected cell's mark: a bar along its top, in from its sides.
+                let mark = (selected == Some(index)).then(|| {
+                    Rectangle::new()
+                        .fill(Ink::Black)
+                        .frame(0, MARK)
+                        .padding_edges(Insets::symmetric(GAP, 0))
+                        .report(Report::none())
+                });
+                // The cell starts where the mark does, so the mark lies over it.
+                let column = VStack::new(-MARK).push_some(mark);
+                let column = match on_cell {
+                    Some(on_cell) => column.push(
+                        Tappable::masked(cell, on_cell(index), mask)
+                            .focus_ring()
+                            .shape(Shape::Rounded(GAP / 2))
+                            .reach(REACH)
+                            .reported(false),
+                    ),
+                    None => column.push(cell),
+                };
+                column.flexible()
+            });
+        let row = HStack::new(GAP)
+            .align(Alignment::Center)
+            .extend(cells)
+            // Never shorter than the screen's bar.
+            .frame_min(0, bar_height());
+        let line = Divider::new().ink(Ink::Grey).report(Report::none());
+        // The cells start on the line, so a selected cell's mark covers it.
+        VStack::new(-1).push(line).push(row).report(report)
     }
+}
 
-    fn render(&self, origin: Point) {
-        let width = self.measured.width;
-        crate::describe!("tabs", Rect { origin, size: self.measured }, "",
-            "count" => crate::host::inspect::Num::new(self.tabs.len() as i32).as_str(),
-            "selected" => crate::host::inspect::Num::new(self.selected.map_or(-1, |index| index as i32)).as_str());
-        Renderer::fill_rect_dither(Rect::new(origin.x, origin.y, width, 1), true);
-        for (index, label) in self.tabs.iter().enumerate() {
-            let cell = self.cell(origin, index);
-            let size = View::<M>::size(label);
-            let at = Point::new(
-                cell.x() + (cell.width() - size.width) / 2,
-                cell.y() + (cell.height() - size.height) / 2,
-            );
-            View::<M>::render(label, at);
-            if self.selected == Some(index) {
-                let mark = Rect::new(cell.x() + GAP, cell.y(), cell.width() - 2 * GAP, 3);
-                Renderer::fill_rect(mark, true);
-            }
-            if self.focused == Some(index) {
-                draw_ring(cell, Shape::Rounded(GAP / 2));
-            }
-        }
+/// What the bar reports: kind `tabs`, its `count`, the `selected` cell and
+/// the `focused` one, `-1` for none.
+fn report(count: usize, selected: Option<usize>) -> Report {
+    #[cfg(feature = "inspect")]
+    {
+        let number = |value: i32| crate::host::inspect::Num::new(value);
+        let count = number(count as i32);
+        let selected = number(selected.map_or(-1, |index| index as i32));
+        Report::new("tabs", "")
+            .state("count", count.as_str())
+            .state("selected", selected.as_str())
+            .focused_index()
     }
-
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        self.focused = None;
-        let Some(on_select) = self.on_select else {
-            return;
-        };
-        for index in 0..self.tabs.len() {
-            let cell = self.cell(origin, index);
-            if out.declare(cell, InputMask::DEFAULT, Trigger::Message(on_select(index))) {
-                self.focused = Some(index);
-            }
-        }
+    #[cfg(not(feature = "inspect"))]
+    {
+        let _ = (count, selected);
+        Report::new("tabs", "")
     }
 }

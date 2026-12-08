@@ -25,18 +25,18 @@
 //! through, as the fake counts its own.
 
 use alloc::boxed::Box;
-use alloc::string::ToString;
-
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use super::ops::{DrawOp, RectKind, RowCells};
 use super::state::{UPDATES, push};
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{
-    Button, Canvas, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint, HintWord, Host,
-    IconRef, Ink, InputSource, RowField, Shape, SwipeDir, TextMetrics, ThemeMetric,
+    Chrome, ControlState, FontId, FontRole, FontStyle, Hint, HintWord, Host, IconRef, Ink,
+    RowField, Shape, Surface, TextMetrics, ThemeMetric,
 };
+
+mod input;
 
 /// Wraps a host, recording every draw call before passing it on.
 pub struct Recorder<H: Host + 'static> {
@@ -53,14 +53,13 @@ impl<H: Host + 'static> Recorder<H> {
         Box::leak(Box::new(Recorder { inner }))
     }
 
-    /// The host underneath, for anything this wrapper does not model — reading
-    /// the framebuffer, say.
+    /// The host underneath, for anything this wrapper does not model: the framebuffer, say.
     pub fn inner(&self) -> &'static H {
         self.inner
     }
 }
 
-impl<H: Host + 'static> Canvas for Recorder<H> {
+impl<H: Host + 'static> Surface for Recorder<H> {
     fn screen_size(&self) -> Size {
         self.inner.screen_size()
     }
@@ -71,9 +70,8 @@ impl<H: Host + 'static> Canvas for Recorder<H> {
     }
 
     fn draw_text(&self, origin: Point, text: &str, font: FontId, style: FontStyle) {
-        // A font this build omitted draws nothing, and recording it would put
-        // text in the log that never reached the panel — which is exactly the
-        // sort of thing a UI test would then try to tap.
+        // A font this build omitted draws nothing; recording it would log text
+        // that never reached the panel, which a UI test would then try to tap.
         if font.0 != 0 {
             push(DrawOp::Text {
                 origin,
@@ -340,61 +338,5 @@ impl<H: Host + 'static> Chrome for Recorder<H> {
     fn request_update(&self) {
         UPDATES.with(|count| count.set(count.get() + 1));
         self.inner.request_update();
-    }
-}
-
-impl<H: Host + 'static> InputSource for Recorder<H> {
-    fn was_pressed(&self, button: Button) -> bool {
-        self.inner.was_pressed(button)
-    }
-
-    fn is_pressed(&self, button: Button) -> bool {
-        self.inner.is_pressed(button)
-    }
-
-    fn was_released(&self, button: Button) -> bool {
-        self.inner.was_released(button)
-    }
-
-    fn has_touch(&self) -> bool {
-        self.inner.has_touch()
-    }
-
-    fn tap(&self) -> Option<Point> {
-        self.inner.tap()
-    }
-
-    fn touch_held(&self) -> Option<Point> {
-        self.inner.touch_held()
-    }
-
-    fn touch_released(&self) -> bool {
-        self.inner.touch_released()
-    }
-
-    fn swipe(&self) -> SwipeDir {
-        self.inner.swipe()
-    }
-
-    fn was_back_gesture(&self) -> bool {
-        self.inner.was_back_gesture()
-    }
-
-    fn was_home_gesture(&self) -> bool {
-        self.inner.was_home_gesture()
-    }
-
-    fn has_left_right_keys(&self) -> bool {
-        self.inner.has_left_right_keys()
-    }
-
-    fn swipe_moves_selection(&self) -> bool {
-        self.inner.swipe_moves_selection()
-    }
-}
-
-impl<H: Host + 'static> Clock for Recorder<H> {
-    fn millis(&self) -> u32 {
-        self.inner.millis()
     }
 }

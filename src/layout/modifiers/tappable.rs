@@ -2,9 +2,14 @@
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Theme, ThemeMetric};
-use crate::view::{InputMask, Interactions, Trigger, View};
+use crate::screen::Holds;
+use crate::view::{Element, InputMask, Interactions, Node, Stacking, Trigger};
 
 /// Makes any view report a touch as a message.
+///
+/// Built by [`on_tap`](crate::Modifiers::on_tap),
+/// [`on_touch`](crate::Modifiers::on_touch) and
+/// [`on_long_press`](crate::Modifiers::on_long_press).
 ///
 /// The visible size is unchanged; only the *hit* area grows, to at least the
 /// theme's minimum touch target. A 6px "−" glyph is a legitimate control but an
@@ -25,27 +30,43 @@ pub struct Tappable<V, M> {
     child: V,
     message: M,
     mask: InputMask,
+    /// The long-press timing, when `mask` asks for one: set where the mask is
+    /// chosen, so a tappable that never accepts a long press links none of it.
+    holds: Option<Holds<M>>,
 }
 
 impl<V, M> Tappable<V, M> {
     /// `child`, sending `message` when tapped or activated.
-    pub fn new(child: V, message: M) -> Self {
+    pub(crate) fn new(child: V, message: M) -> Self {
+        Tappable::masked(child, message, InputMask::DEFAULT)
+    }
+
+    /// `child`, sending `message` for `mask`, which has no long press.
+    pub(crate) fn masked(child: V, message: M, mask: InputMask) -> Self {
         Tappable {
             child,
             message,
-            mask: InputMask::DEFAULT,
+            mask,
+            holds: None,
         }
     }
 
     /// Replaces the accepted input kinds, which are [`InputMask::DEFAULT`] (a
     /// tap plus button focus) until this is called.
+    ///
+    /// A mask with [`InputMask::LONG_PRESS`] also has the runtime time a held
+    /// finger on this tree, as [`Interactions::declare`] does for one.
+    #[inline(always)]
     pub fn accepting(mut self, mask: InputMask) -> Self {
         self.mask = mask;
+        self.holds = mask.contains(InputMask::LONG_PRESS).then(Holds::new);
         self
     }
 }
 
-impl<V: View<M>, M: Clone> View<M> for Tappable<V, M> {
+#[cfg(not(feature = "engine"))]
+impl<V: Node<M>, M: Clone> crate::view::engine::ANode<M> for Tappable<V, M> {}
+impl<V: Node<M>, M: Clone> Node<M> for Tappable<V, M> {
     fn measure(&mut self, available: Size) {
         self.child.measure(available);
     }
@@ -59,20 +80,28 @@ impl<V: View<M>, M: Clone> View<M> for Tappable<V, M> {
     }
 
     fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        // The child goes first, so wrapping a container still resolves to the
-        // innermost control when both cover the point.
+        if let Some(holds) = self.holds {
+            out.watch_holds(holds);
+        }
+        // Before the child, so wrapping a container still resolves to the
+        // innermost control: the later declaration wins where both reach.
+        let drawn = self.child.bounds(origin);
+        let mask = self.mask.union(InputMask::GROWN);
+        out.declare_watched(drawn, mask, Trigger::Message(self.message.clone()));
         self.child.interactions(origin, out);
-
-        let area = touch_area(self.child.bounds(origin));
-        out.declare(area, self.mask, Trigger::Message(self.message.clone()));
     }
 
-    fn is_flexible(&self) -> bool {
-        self.child.is_flexible()
+    fn stacking(&self) -> Stacking {
+        self.child.stacking()
     }
+}
 
-    fn contributes_cross_size(&self) -> bool {
-        self.child.contributes_cross_size()
+#[cfg(not(feature = "engine"))]
+impl<V: Node<M>, M: Clone> crate::view::engine::AnElement<M> for Tappable<V, M> {}
+impl<V: Node<M>, M: Clone> Element<M> for Tappable<V, M> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }
 

@@ -1,7 +1,7 @@
 //! Flexible empty space.
 
 use crate::geometry::{Point, Size};
-use crate::view::View;
+use crate::view::{Element, Node, Stacking};
 
 /// Absorbs the space its siblings do not use, pushing whatever follows to the
 /// far end of the stack.
@@ -32,7 +32,9 @@ impl Spacer {
     }
 }
 
-impl<M> View<M> for Spacer {
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for Spacer {}
+impl<M> Node<M> for Spacer {
     fn measure(&mut self, available: Size) {
         self.measured = available;
     }
@@ -43,14 +45,23 @@ impl<M> View<M> for Spacer {
 
     fn render(&self, _origin: Point) {}
 
-    fn is_flexible(&self) -> bool {
-        true
+    /// Flexible, and not counted across: a spacer records whatever it was
+    /// offered, including across the stacking axis, and letting that count
+    /// would make an `HStack` as tall as the space it was offered instead of
+    /// as tall as its content.
+    fn stacking(&self) -> Stacking {
+        Stacking {
+            flexible: true,
+            counts_across: false,
+        }
     }
+}
 
-    /// A spacer records whatever it was offered, including across the stacking
-    /// axis. Letting that count would make an `HStack` as tall as the space it
-    /// was offered instead of as tall as its content.
-    fn contributes_cross_size(&self) -> bool {
-        false
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for Spacer {}
+impl<M> Element<M> for Spacer {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }

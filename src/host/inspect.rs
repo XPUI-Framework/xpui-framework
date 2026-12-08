@@ -4,7 +4,7 @@
 //! button New is prominent", rather than by pixels. Each visible component
 //! reports its kind, its bounds, its label and its state as it renders, with
 //! [`describe!`](crate::describe). The host decides what to do with it:
-//! [`Canvas::describe`](crate::host::Canvas::describe) does nothing by
+//! [`Surface::describe`](crate::host::Surface::describe) does nothing by
 //! default, and the dessen backend hands it to the runner's `dsn_describe`.
 //!
 //! Without the feature the macro expands to nothing, its arguments included,
@@ -99,6 +99,65 @@ pub(crate) fn bold(font: crate::host::Font) -> &'static str {
 #[cfg(feature = "inspect")]
 pub(crate) fn yes(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
+}
+
+/// Paints `paint` with every report inside it left out: a report that
+/// stands for its whole view, its children's no longer reported.
+#[cfg(feature = "inspect")]
+pub(crate) fn silently(paint: impl FnOnce()) {
+    let depth = silence::depth();
+    silence::set_depth(depth.saturating_add(1));
+    paint();
+    silence::set_depth(depth);
+}
+
+/// Whether a report now would be left out, inside [`silently`].
+#[cfg(feature = "inspect")]
+pub(crate) fn silenced() -> bool {
+    silence::depth() > 0
+}
+
+/// How deep in [`silently`] painting is, on a device: one thread, load and
+/// store only.
+#[cfg(all(
+    feature = "inspect",
+    not(all(any(test, feature = "testing"), not(target_os = "none")))
+))]
+mod silence {
+    use core::sync::atomic::{AtomicU8, Ordering};
+
+    static DEPTH: AtomicU8 = AtomicU8::new(0);
+
+    pub(super) fn depth() -> u8 {
+        DEPTH.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn set_depth(depth: u8) {
+        DEPTH.store(depth, Ordering::Relaxed);
+    }
+}
+
+/// **Thread-local under test**, as the clip stack is: cases run on parallel
+/// threads, and one case's silence would hide another's reports.
+#[cfg(all(
+    feature = "inspect",
+    any(test, feature = "testing"),
+    not(target_os = "none")
+))]
+mod silence {
+    use core::cell::Cell;
+
+    thread_local! {
+        static DEPTH: Cell<u8> = const { Cell::new(0) };
+    }
+
+    pub(super) fn depth() -> u8 {
+        DEPTH.with(Cell::get)
+    }
+
+    pub(super) fn set_depth(depth: u8) {
+        DEPTH.with(|cell| cell.set(depth));
+    }
 }
 
 #[cfg(all(test, feature = "inspect"))]

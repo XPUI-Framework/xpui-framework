@@ -2,8 +2,8 @@
 
 use alloc::string::String;
 
-use crate::geometry::{Point, Size};
-use crate::view::{Interactions, View};
+use crate::layout::{Modifiers, Report};
+use crate::view::{Element, View};
 use crate::widgets::{List, ListRow};
 
 /// A boolean setting, drawn as a row whose value reads as one of two words.
@@ -61,33 +61,23 @@ impl<M: Clone> Toggle<M> {
     pub fn into_row(mut self) -> Option<ListRow<M>> {
         self.row.take()
     }
-
-    /// Materialises the row when no `on_change` was given, so a display-only
-    /// toggle still draws.
-    fn realise(&mut self) {
-        if let Some(row) = self.row.take() {
-            self.list = List::new().push(row);
-        }
-    }
 }
 
-impl<M: Clone> View<M> for Toggle<M> {
-    fn measure(&mut self, available: Size) {
-        self.realise();
-        self.list.measure(available);
-    }
+impl<M: Clone + 'static> View for Toggle<M> {
+    type Message = M;
 
-    fn size(&self) -> Size {
-        self.list.size()
-    }
-
-    fn render(&self, origin: Point) {
-        crate::describe!("toggle", crate::Rect { origin, size: self.list.size() }, self.list.row_title(0),
-            "state" => if self.on { "on" } else { "off" });
-        self.list.render(origin);
-    }
-
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        self.list.interactions(origin, out);
+    fn body(self) -> impl Element<M> {
+        let list = match self.row {
+            Some(row) => List::new().push(row),
+            None => self.list,
+        };
+        let state = if self.on { "on" } else { "off" };
+        // The row's title is kept only where a report reads it.
+        #[cfg(feature = "inspect")]
+        let title = list.row_title(0);
+        #[cfg(not(feature = "inspect"))]
+        let title = "";
+        let report = Report::new("toggle", title).state("state", state);
+        list.report(report)
     }
 }

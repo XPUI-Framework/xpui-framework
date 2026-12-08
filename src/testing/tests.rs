@@ -6,7 +6,7 @@ use super::{
     Recorder, hold, next_frame, ops_log, press, release, reset, set_millis, set_swipe, updates,
 };
 use crate::geometry::Rect;
-use crate::host::{Button, Canvas, Chrome, InputSource, SwipeDir};
+use crate::host::{Button, Chrome, InputSource, Surface, SwipeDir};
 
 #[test]
 fn a_recorded_dither_marks_the_shade_the_fake_marks() {

@@ -1,9 +1,13 @@
 //! The arrow that leads back: a shaft and a head, in strokes wide enough to
 //! read on a 1-bit panel at arm's length.
 
-use crate::geometry::{Point, Rect, Size};
-use crate::host::{Font, Ink, Renderer};
-use crate::view::View;
+use core::marker::PhantomData;
+
+use crate::geometry::{Point, Rect};
+use crate::host::{Font, Ink, Surface};
+use crate::layout::Modifiers;
+use crate::view::{Element, View};
+use crate::widgets::Pen;
 
 /// The arrow back: a shaft and two head strokes, pointing left.
 ///
@@ -16,25 +20,25 @@ use crate::view::View;
 /// # xpui::testing::install();
 /// let back: HStack<()> = hstack![8; BackArrow::new(), Text::new("Settings").bold()];
 /// ```
-pub struct BackArrow {
+pub struct BackArrow<M> {
     edge: Option<i32>,
     right: bool,
-    measured: Size,
+    message: PhantomData<fn() -> M>,
 }
 
-impl Default for BackArrow {
+impl<M> Default for BackArrow<M> {
     fn default() -> Self {
         BackArrow::new()
     }
 }
 
-impl BackArrow {
+impl<M> BackArrow<M> {
     /// An arrow as tall as a line of interface text.
     pub fn new() -> Self {
         BackArrow {
             edge: None,
             right: false,
-            measured: Size::ZERO,
+            message: PhantomData,
         }
     }
 
@@ -49,7 +53,11 @@ impl BackArrow {
         self.edge = Some(edge.max(0));
         self
     }
+}
 
+/// The arrow's drawing, apart from any tree: free of the message type, so a
+/// backend's icon set names `BackArrow::draw` without one.
+impl BackArrow<()> {
     /// How wide the arrow's strokes are on a square of `edge` pixels.
     ///
     /// Three from a 12-pixel edge, so the arrow next to any body text is
@@ -60,60 +68,86 @@ impl BackArrow {
         ((edge + 4) / 9).max(floor)
     }
 
-    /// Draws the arrow in the square at the top left of `rect`, its edge the
-    /// shorter of `rect`'s sides.
-    pub fn draw(rect: Rect) {
-        Self::draw_facing(rect, false);
+    /// Draws the arrow on `canvas`, in the square at the top left of `rect`,
+    /// its edge the shorter of `rect`'s sides.
+    pub fn draw<C: Surface + ?Sized>(canvas: &C, rect: Rect) {
+        Self::draw_facing(canvas, rect, false);
     }
 
     /// [`draw`](Self::draw), pointing right when `right`.
-    pub fn draw_facing(rect: Rect, right: bool) {
-        let edge = rect.height().min(rect.width());
-        if edge < 8 {
-            return;
+    pub fn draw_facing<C: Surface + ?Sized>(canvas: &C, rect: Rect, right: bool) {
+        if let Some((width, strokes)) = strokes(rect, right) {
+            for (from, to) in strokes {
+                canvas.draw_thick_line(from, to, width, Ink::Black);
+            }
         }
-        let width = Self::stroke_width(edge);
-        let shaft = edge * 3 / 4;
-        let head = shaft / 2;
-        // Inset by half a stroke, so the wide tip stays inside the square.
-        let inset = (edge - shaft) / 2 + width / 2;
-        let (x, back) = match right {
-            false => (rect.x() + inset, 1),
-            true => (rect.x() + edge - 1 - inset, -1),
-        };
-        let tip = Point::new(x, rect.y() + edge / 2);
-        let tail = tip.offset(back * (shaft - width / 2), 0);
-        Renderer::draw_thick_line(tip, tail, width, Ink::Black);
-        Renderer::draw_thick_line(tip, tip.offset(back * head, -head), width, Ink::Black);
-        Renderer::draw_thick_line(tip, tip.offset(back * head, head), width, Ink::Black);
+    }
+
+    /// [`draw_facing`](Self::draw_facing) on the installed host, as XPUI's
+    /// own bar draws it.
+    pub(crate) fn draw_on_host(rect: Rect, right: bool) {
+        #[cfg(not(xpui_static_host))]
+        Self::draw_facing(crate::host::current(), rect, right);
+        #[cfg(xpui_static_host)]
+        Self::draw_facing(&crate::host::current(), rect, right);
     }
 }
 
-impl<M> View<M> for BackArrow {
-    fn measure(&mut self, _available: Size) {
+/// The three strokes of an arrow in the square at the top left of `rect`,
+/// and their width: the shaft first, then the head's upper and lower
+/// strokes, all from the tip. `None` below an 8-pixel edge.
+fn strokes(rect: Rect, right: bool) -> Option<(i32, [(Point, Point); 3])> {
+    let edge = rect.height().min(rect.width());
+    if edge < 8 {
+        return None;
+    }
+    let width = BackArrow::stroke_width(edge);
+    let shaft = edge * 3 / 4;
+    let head = shaft / 2;
+    // Inset by half a stroke, so the wide tip stays inside the square.
+    let inset = (edge - shaft) / 2 + width / 2;
+    let (x, back) = match right {
+        false => (rect.x() + inset, 1),
+        true => (rect.x() + edge - 1 - inset, -1),
+    };
+    let tip = Point::new(x, rect.y() + edge / 2);
+    let tail = tip.offset(back * (shaft - width / 2), 0);
+    Some((
+        width,
+        [
+            (tip, tail),
+            (tip, tip.offset(back * head, -head)),
+            (tip, tip.offset(back * head, head)),
+        ],
+    ))
+}
+
+impl<M> View for BackArrow<M> {
+    type Message = M;
+
+    fn body(self) -> impl Element<M> {
         let edge = self.edge.unwrap_or_else(|| Font::ui().line_height());
-        self.measured = Size::new(edge, edge);
-    }
-
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn render(&self, origin: Point) {
-        let rect = Rect::new(
-            origin.x,
-            origin.y,
-            self.measured.width,
-            self.measured.height,
-        );
-        BackArrow::draw_facing(rect, self.right);
+        let right = self.right;
+        // A frame of 0 fixes nothing, and the canvas would take what it is
+        // offered: no edge is no arrow.
+        (edge > 0).then(|| {
+            crate::widgets::Canvas::new(move |pen: &Pen, bounds: Rect| {
+                if let Some((width, strokes)) = strokes(bounds, right) {
+                    for (from, to) in strokes {
+                        pen.line(from, to, width, Ink::Black);
+                    }
+                }
+            })
+            .frame(edge, edge)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{self, DrawOp};
+    use crate::geometry::Size;
+    use crate::testing::{self, DrawOp, Node};
 
     fn widths() -> Vec<i32> {
         testing::ops_log()
@@ -129,7 +163,7 @@ mod tests {
     fn three_strokes_from_one_tip() {
         testing::install();
         testing::reset();
-        BackArrow::draw(Rect::new(0, 0, 27, 27));
+        BackArrow::draw(&testing::TestHost, Rect::new(0, 0, 27, 27));
         let lines: Vec<_> = testing::ops_log()
             .iter()
             .filter_map(|op| match op {
@@ -149,7 +183,7 @@ mod tests {
         testing::install();
         let ends = |right: bool| {
             testing::reset();
-            BackArrow::draw_facing(Rect::new(0, 0, 27, 27), right);
+            BackArrow::draw_facing(&testing::TestHost, Rect::new(0, 0, 27, 27), right);
             testing::ops_log()
                 .iter()
                 .filter_map(|op| match op {
@@ -177,7 +211,7 @@ mod tests {
         assert_eq!(BackArrow::stroke_width(11), 2, "never a hairline");
         testing::install();
         testing::reset();
-        BackArrow::draw(Rect::new(0, 0, 200, 30));
+        BackArrow::draw(&testing::TestHost, Rect::new(0, 0, 200, 30));
         assert_eq!(widths(), [3, 3, 3]);
     }
 
@@ -185,20 +219,64 @@ mod tests {
     fn it_is_as_tall_as_a_line_of_interface_text() {
         testing::install();
         testing::reset();
-        let mut arrow = BackArrow::new();
-        View::<()>::measure(&mut arrow, Size::new(300, 300));
+        let mut arrow = testing::lower::<()>(BackArrow::new());
+        arrow.measure(Size::new(300, 300));
         let line = Font::ui().line_height();
-        assert_eq!(View::<()>::size(&arrow), Size::new(line, line));
-        let mut sized = BackArrow::new().size(40);
-        View::<()>::measure(&mut sized, Size::new(300, 300));
-        assert_eq!(View::<()>::size(&sized), Size::new(40, 40));
+        assert_eq!(arrow.size(), Size::new(line, line));
+        let mut sized = testing::lower::<()>(BackArrow::new().size(40));
+        sized.measure(Size::new(300, 300));
+        assert_eq!(sized.size(), Size::new(40, 40));
+        let mut none = testing::lower::<()>(BackArrow::new().size(0));
+        none.measure(Size::new(300, 300));
+        assert_eq!(none.size(), Size::ZERO, "no edge takes no room");
+    }
+
+    /// A canvas that keeps only the strokes' widths: anything else drawn on
+    /// it is nothing the arrow should have drawn.
+    struct Strokes(core::cell::RefCell<Vec<i32>>);
+
+    impl Surface for Strokes {
+        fn screen_size(&self) -> Size {
+            Size::new(480, 800)
+        }
+        fn clear(&self) {}
+        fn draw_text(&self, _: Point, _: &str, _: crate::host::FontId, _: crate::host::FontStyle) {}
+        fn fill_rect(&self, _: Rect, _: bool) {}
+        fn stroke_rect(&self, _: Rect) {}
+        fn draw_line(&self, _: Point, _: Point) {}
+        fn fill_rect_dither(&self, _: Rect, _: bool) {}
+        fn scrim(&self, _: Rect) {}
+        fn set_clip(&self, _: Option<Rect>) {}
+        fn draw_image(&self, _: Point, _: &[u8], _: Size) {}
+        fn draw_icon(&self, _: Point, _: crate::host::IconRef) {}
+        fn icon_size(&self, _: crate::host::IconRef) -> i32 {
+            0
+        }
+        fn draw_thick_line(&self, _: Point, _: Point, width: i32, _: Ink) {
+            self.0.borrow_mut().push(width);
+        }
+    }
+
+    /// The strokes land on the canvas handed in, and none on the installed
+    /// host: a backend's icon set draws the arrow on itself, installed or not.
+    #[test]
+    fn it_draws_on_the_canvas_it_is_handed() {
+        testing::install();
+        testing::reset();
+        let strokes = Strokes(core::cell::RefCell::new(Vec::new()));
+        BackArrow::draw(&strokes, Rect::new(0, 0, 27, 27));
+        assert_eq!(*strokes.0.borrow(), [3, 3, 3]);
+        assert!(
+            testing::ops_log().is_empty(),
+            "nothing on the installed host"
+        );
     }
 
     #[test]
     fn too_small_an_edge_draws_nothing() {
         testing::install();
         testing::reset();
-        BackArrow::draw(Rect::new(0, 0, 6, 6));
+        BackArrow::draw(&testing::TestHost, Rect::new(0, 0, 6, 6));
         assert!(testing::ops_log().is_empty());
     }
 }

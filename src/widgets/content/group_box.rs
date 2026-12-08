@@ -1,11 +1,11 @@
 //! A captioned box around other views.
 
-use alloc::boxed::Box;
 use alloc::string::String;
 
-use super::{box_padding, caption_font, draw_box};
-use crate::geometry::{Point, Rect, Size};
-use crate::view::{Interactions, View};
+use super::{box_padding, caption_font};
+use crate::host::{Ink, Shape};
+use crate::layout::{Alignment2D, HStack, Modifiers, Paint, Report, Spacer, VStack, ZStack};
+use crate::view::{AnyElement, Element, View, ViewExt};
 use crate::widgets::Text;
 
 /// A box with a small caption, holding a group of views: a chart and what it
@@ -26,107 +26,73 @@ use crate::widgets::Text;
 ///     .accessory(Text::new("3 of 9"))
 /// # ;
 /// ```
-pub struct GroupBox<M> {
-    content: Box<dyn View<M>>,
-    caption: Option<Text>,
-    accessory: Option<Box<dyn View<M>>>,
-    measured: Size,
+pub struct GroupBox<'a, M> {
+    content: AnyElement<'a, M>,
+    caption: String,
+    accessory: Option<AnyElement<'a, M>>,
 }
 
-impl<M> GroupBox<M> {
+impl<'a, M> GroupBox<'a, M> {
     /// A box captioned `caption`, holding `content`.
-    pub fn new(caption: impl Into<String>, content: impl View<M> + 'static) -> Self {
-        let caption: String = caption.into();
+    pub fn new(caption: impl Into<String>, content: impl Element<M> + 'a) -> Self
+    where
+        M: 'static,
+    {
         GroupBox {
-            content: Box::new(content),
-            caption: (!caption.is_empty()).then(|| Text::new(caption).font(caption_font())),
+            content: content.boxed(),
+            caption: caption.into(),
             accessory: None,
-            measured: Size::ZERO,
         }
     }
 
     /// `view` at the right of the caption.
-    pub fn accessory(mut self, view: impl View<M> + 'static) -> Self {
-        self.accessory = Some(Box::new(view));
+    pub fn accessory(mut self, view: impl Element<M> + 'a) -> Self
+    where
+        M: 'static,
+    {
+        self.accessory = Some(view.boxed());
         self
-    }
-
-    /// How tall the caption row is, or 0 without one.
-    fn head(&self) -> i32 {
-        let caption = self
-            .caption
-            .as_ref()
-            .map_or(0, |c| View::<M>::size(c).height);
-        let accessory = self.accessory.as_ref().map_or(0, |a| a.size().height);
-        match caption.max(accessory) {
-            0 => 0,
-            tall => tall + box_padding() / 2,
-        }
-    }
-
-    /// Where the content and the accessory go, in a box at `origin`.
-    fn places(&self, origin: Point) -> (Point, Point) {
-        let pad = box_padding();
-        let accessory = self.accessory.as_ref().map_or(0, |a| a.size().width);
-        (
-            origin.offset(pad, pad + self.head()),
-            origin.offset(self.measured.width - pad - accessory, pad),
-        )
     }
 }
 
-impl<M> View<M> for GroupBox<M> {
-    fn measure(&mut self, available: Size) {
+impl<'a, M: 'static> View for GroupBox<'a, M> {
+    type Message = M;
+
+    /// The caption and the accessory along the top, the accessory at most
+    /// half the width and the caption cut to what it leaves; the content
+    /// under them; a rounded outline round it all, as wide as offered.
+    fn body(self) -> impl Element<M> {
         let pad = box_padding();
-        let inner = Size::new((available.width - 2 * pad).max(0), available.height);
-        let mut left = inner.width;
-        if let Some(accessory) = self.accessory.as_mut() {
-            accessory.measure(Size::new(inner.width / 2, inner.height));
-            left -= accessory.size().width + pad;
-        }
-        if let Some(caption) = self.caption.as_mut() {
-            View::<M>::measure(caption, Size::new(left.max(0), inner.height));
-        }
-        let head = self.head();
-        let room = Size::new(inner.width, (inner.height - head - 2 * pad).max(0));
-        self.content.measure(room);
-        let height = 2 * pad + head + self.content.size().height;
-        self.measured = Size::new(available.width.max(0), height);
-    }
-
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn render(&self, origin: Point) {
-        crate::describe!(
-            "group",
-            Rect {
-                origin,
-                size: self.measured
-            },
-            self.caption.as_ref().map_or("", |caption| caption.as_str())
-        );
-        draw_box(Rect {
-            origin,
-            size: self.measured,
+        let report = Report::new("group", &self.caption);
+        let shown = !self.caption.is_empty() || self.accessory.is_some();
+        let caption = shown.then(|| {
+            // The caption takes what the accessory and the gap leave, on the
+            // leading edge of all of it, so the accessory ends the row.
+            let caption =
+                (!self.caption.is_empty()).then(|| Text::new(self.caption).font(caption_font()));
+            ZStack::new()
+                .align(Alignment2D::TOP_LEADING)
+                .push(row())
+                .push(caption)
+                .flexible()
         });
-        let pad = box_padding();
-        if let Some(caption) = &self.caption {
-            View::<M>::render(caption, origin.offset(pad, pad));
-        }
-        let (content, accessory) = self.places(origin);
-        if let Some(view) = &self.accessory {
-            view.render(accessory);
-        }
-        self.content.render(content);
+        let accessory = self.accessory.map(|view| view.max_width_share(1, 2));
+        let head = caption.map(|caption| HStack::new(pad).push(caption).push_some(accessory));
+        let column = VStack::new(pad / 2)
+            .push_some(head)
+            .push(self.content.flexible())
+            .padding(pad);
+        ZStack::new()
+            .align(Alignment2D::TOP_LEADING)
+            .push(row())
+            .push(column)
+            .background(Shape::Rounded(pad / 2), Paint::Stroke(1, Ink::Black))
+            .report(report)
     }
+}
 
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        let (content, accessory) = self.places(origin);
-        if let Some(view) = self.accessory.as_mut() {
-            view.interactions(accessory, out);
-        }
-        self.content.interactions(content, out);
-    }
+/// A row of no height as wide as it is offered: what makes the box, and the
+/// caption's room, as wide as there is.
+fn row<'a, M: 'static>() -> HStack<'a, M> {
+    HStack::new(0).push(Spacer::new())
 }

@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use crate::geometry::{Point, Size};
-use crate::view::{Children, Interactions, View};
+use crate::view::{Children, Element, Interactions, Node};
 
 /// A view for each item, pushed into a stack as that many children.
 ///
@@ -22,28 +22,30 @@ use crate::view::{Children, Interactions, View};
 ///     ForEach::new(shelves, Text::new),
 /// ];
 /// ```
-pub struct ForEach<M> {
-    children: Vec<Box<dyn View<M>>>,
+pub struct ForEach<'a, M> {
+    children: Vec<Box<dyn Node<M> + 'a>>,
     measured: Size,
 }
 
-impl<M: 'static> ForEach<M> {
-    /// The view `make` builds for each of `items`.
-    pub fn new<T, V: View<M> + 'static>(
+impl<'a, M: 'a> ForEach<'a, M> {
+    /// The element `make` builds for each of `items`.
+    pub fn new<T, E: Element<M> + 'a>(
         items: impl IntoIterator<Item = T>,
-        make: impl Fn(T) -> V,
+        make: impl Fn(T) -> E,
     ) -> Self {
         ForEach {
             children: items
                 .into_iter()
-                .map(|item| Box::new(make(item)) as Box<dyn View<M>>)
+                .map(|item| Box::new(Element::lower(make(item))) as Box<dyn Node<M> + 'a>)
                 .collect(),
             measured: Size::ZERO,
         }
     }
 }
 
-impl<M> View<M> for ForEach<M> {
+#[cfg(not(feature = "engine"))]
+impl<'a, M> crate::view::engine::ANode<M> for ForEach<'a, M> {}
+impl<'a, M> Node<M> for ForEach<'a, M> {
     fn measure(&mut self, available: Size) {
         let mut size = Size::ZERO;
         for child in &mut self.children {
@@ -76,8 +78,27 @@ impl<M> View<M> for ForEach<M> {
         }
     }
 
-    fn into_children(self) -> Children<Self, M> {
+    fn take_many<'b>(&mut self) -> Option<Vec<Box<dyn Node<M> + 'b>>>
+    where
+        Self: 'b,
+    {
+        Some(core::mem::take(&mut self.children))
+    }
+
+    fn into_children<'b>(self) -> Children<'b, Self, M>
+    where
+        Self: 'b,
+    {
         Children::Many(self.children)
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::AnElement<M> for ForEach<'_, M> {}
+impl<M> Element<M> for ForEach<'_, M> {
+    #[inline(always)]
+    fn lower(self) -> impl crate::view::Node<M> {
+        self
     }
 }
 
@@ -104,6 +125,35 @@ mod tests {
             })
             .collect();
         assert_eq!(xs, [0, 16, 38, 60]);
+    }
+
+    /// Chosen in a branch, boxed, mapped or optional, it is still the
+    /// stack's children: none of them turns it into a column.
+    #[test]
+    fn wrapped_it_is_still_the_stacks_children() {
+        use crate::view::{Either, ViewExt};
+        testing::install();
+        let three = || ForEach::new(0..3, |_| Text::new("bb"));
+        let wide = Size::new(6 + 3 * 12 + 3 * 10, 17);
+        let mut chosen: HStack<()> = hstack![10; Text::new("a"), Either::<_, Text>::First(three())];
+        chosen.measure(Size::new(300, 100));
+        assert_eq!(chosen.size(), wide, "in an `Either`");
+        let mut boxed: HStack<()> = hstack![10; Text::new("a"), three().boxed()];
+        boxed.measure(Size::new(300, 100));
+        assert_eq!(boxed.size(), wide, "boxed");
+        let mut mapped: HStack<u8> = hstack![10; Text::new("a"), three().map(|()| 1u8)];
+        mapped.measure(Size::new(300, 100));
+        assert_eq!(mapped.size(), wide, "mapped");
+        let mut some: HStack<()> = hstack![10; Text::new("a"), Some(three())];
+        some.measure(Size::new(300, 100));
+        assert_eq!(some.size(), wide, "in a `Some`");
+        let mut none: HStack<()> = hstack![10; Text::new("a"), None::<Text>, Text::new("a")];
+        none.measure(Size::new(300, 100));
+        assert_eq!(
+            none.size(),
+            Size::new(6 + 10 + 6, 17),
+            "`None` is no child, and no gap"
+        );
     }
 
     #[test]
