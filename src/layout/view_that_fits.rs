@@ -1,8 +1,9 @@
 //! The first of two views that fits the width it is offered.
 
 use crate::geometry::{Point, Size};
-use crate::layout::UNBOUNDED;
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::layout::INFINITY;
+use crate::view::engine::Seal;
+use crate::view::{Interactions, Node, Stacking, View};
 
 /// Shows `first` when its natural width fits the width offered, and `second`
 /// otherwise: a figure in a large font, or in a smaller one when the large
@@ -13,12 +14,23 @@ use crate::view::{Element, Interactions, Node, Stacking};
 /// interacts. Nest another `ViewThatFits` as `second` for more alternatives.
 ///
 /// ```rust
-/// # use xpui::{Font, Text, ViewThatFits};
-/// # xpui::testing::install();
-/// let figure = ViewThatFits::new(
-///     Text::new("1,204").font(Font::title().bold()),
-///     Text::new("1,204").font(Font::ui().bold()),
-/// );
+/// # use xpui::testing::{self, Node};
+/// # use xpui::{Font, Point, Size, Text, ViewThatFits};
+/// testing::install();
+/// # assert_ne!(Font::title().id(), Font::ui().id(), "two faces to tell apart");
+/// let drawn_in = |width| {
+///     testing::reset();
+///     let figure = ViewThatFits::new(
+///         Text::new("1,204").font(Font::title().bold()),
+///         Text::new("1,204").font(Font::ui().bold()),
+///     );
+///     let mut figure = testing::lower::<()>(figure);
+///     figure.measure(Size::new(width, 100));
+///     figure.render(Point::ORIGIN);
+///     testing::drawn_text()[0].3
+/// };
+/// assert_eq!(drawn_in(480), Font::title().id().0, "room for the large one");
+/// assert_eq!(drawn_in(30), Font::ui().id().0, "too narrow: the smaller one");
 /// ```
 pub struct ViewThatFits<A, B> {
     first: A,
@@ -45,7 +57,7 @@ struct Fits<A, B> {
 impl<A: Node<M>, B: Node<M>, M> crate::view::engine::ANode<M> for Fits<A, B> {}
 impl<A: Node<M>, B: Node<M>, M> Node<M> for Fits<A, B> {
     fn measure(&mut self, available: Size) {
-        self.first.measure(Size::new(UNBOUNDED, available.height));
+        self.first.measure(Size::new(INFINITY, available.height));
         self.fits = self.first.size().width <= available.width;
         match self.fits {
             true => self.first.measure(available),
@@ -82,14 +94,17 @@ impl<A: Node<M>, B: Node<M>, M> Node<M> for Fits<A, B> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<A: Element<M>, B: Element<M>, M> crate::view::engine::AnElement<M> for ViewThatFits<A, B> {}
-impl<A: Element<M>, B: Element<M>, M> Element<M> for ViewThatFits<A, B> {
+impl<A: View<M>, B: View<M>, M> View<M> for ViewThatFits<A, B> {
     #[inline(always)]
-    fn lower(self) -> impl Node<M> {
+    fn body(self) -> impl View<M> {
+        self
+    }
+
+    #[inline(always)]
+    fn lower(self, _: Seal) -> impl Node<M> {
         Fits {
-            first: self.first.lower(),
-            second: self.second.lower(),
+            first: self.first.lower(Seal),
+            second: self.second.lower(Seal),
             fits: true,
         }
     }
@@ -101,31 +116,30 @@ mod tests {
     use crate::host::Font;
     use crate::testing;
     use crate::view::View;
-    use crate::widgets::{PushButton, Text};
+    use crate::widgets::{Button, Text};
 
     fn chosen(width: i32) -> Size {
         testing::install();
         let large = Text::new("1,204").font(Font::title().bold());
         let small = Text::new("1,204").font(Font::ui().bold());
-        let mut fits = Element::<()>::lower(ViewThatFits::new(large, small));
+        let mut fits = View::<()>::lower(ViewThatFits::new(large, small), Seal);
         fits.measure(Size::new(width, 100));
         fits.size()
     }
 
-    /// Either alternative is any element, a view of the app's own or a
+    /// Either alternative is any view, a component of the app's own or a
     /// control, and only the one shown declares its taps.
     #[test]
-    fn either_alternative_is_any_element() {
+    fn either_alternative_is_any_view() {
         struct Figure;
-        impl View for Figure {
-            type Message = u8;
-            fn body(self) -> impl Element<u8> {
+        impl View<u8> for Figure {
+            fn body(self) -> impl View<u8> {
                 Text::new("1,204")
             }
         }
         testing::install();
-        let button = PushButton::new("Open", 1u8);
-        let mut fits = Element::<u8>::lower(ViewThatFits::new(Figure, button));
+        let button = Button::new("Open", 1u8);
+        let mut fits = View::<u8>::lower(ViewThatFits::new(Figure, button), Seal);
         let mut out = Interactions::new(0);
         fits.measure(Size::new(1, 100));
         fits.interactions(Point::ORIGIN, &mut out);

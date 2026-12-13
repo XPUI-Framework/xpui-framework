@@ -1,7 +1,7 @@
 //! Flexible empty space.
 
 use crate::geometry::{Point, Size};
-use crate::view::{Element, Node, Stacking};
+use crate::view::{Node, Stacking, View};
 
 /// Absorbs the space its siblings do not use, pushing whatever follows to the
 /// far end of the stack.
@@ -57,11 +57,6 @@ impl<M> Node<M> for Spacer {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for Spacer {}
-impl<M> Element<M> for Spacer {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M> View<M> for Spacer {
+    crate::view::primitive!(M);
 }

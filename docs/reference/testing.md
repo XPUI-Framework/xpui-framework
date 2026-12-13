@@ -67,7 +67,7 @@ and reads the log on another reads an empty log.
 **Example — measuring a widget**
 
 ```rust
-use xpui::{Text, Element, testing};
+use xpui::{Text, View, testing};
 use xpui::testing::Node;
 
 testing::install();
@@ -118,7 +118,7 @@ pushed onto the log that [`ops_log`](recording.md#testingops_log) returns.
 | `Surface` | Records every call as a [`DrawOp`](recording.md#testingdrawop). The panel is [`SCREEN_WIDTH`](#metrics) by [`SCREEN_HEIGHT`](#metrics). Text in font id `0`, a font the build omitted, is not recorded. An icon measures its requested size. |
 | `TextMetrics` | Fixed metrics per font role; see [`line_height`](#metrics) and [`text_width`](#metrics). |
 | `Chrome` | Answers every `ThemeMetric` with the [constants](#metrics), and records the header, hints, lists, dialogs and bars instead of painting them. A dialog's rows stack from a quarter of the way down, one list row each. Each `request_update` adds one to [`updates`](#counters). |
-| `Navigator` | Counts: `finish` adds to [`finishes`](#counters), and `present` adds to [`presents`](#counters) and hands the screen back, refused. The title is `"Test"`. |
+| `Navigator` | Counts: `dismiss` adds to [`dismissals`](#counters), and `present` adds to [`presents`](#counters) and hands the screen back, refused. The title is `"Test"`. |
 | `InputSource` | Reports only what a test injected with [`press`](driving.md#testingpress), [`hold`](driving.md#testinghold) and [`set_swipe`](driving.md#testingset_swipe). Nothing is consumed by reading: an edge reads the same all frame, until [the frame ends](driving.md#testingnext_frame). No touch panel, no taps and no gestures. |
 | `Clock` | Reads the time [`set_millis`](driving.md#testingset_millis) set; `0` until then. |
 
@@ -130,7 +130,7 @@ run on it. To drive a screen through the fake, call
 
 ## `testing::reset`
 
-Forgets every recorded draw, pending input, input flag and counter, and the app's [`SelectionStyle`](crate::SelectionStyle).
+Forgets every recorded draw, pending input, input flag and counter, every metric [`set_metric`] set, and a [`SelectionStyle`](crate::SelectionStyle) a test left in force mid-frame.
 
 ```text
 pub fn reset()
@@ -140,23 +140,24 @@ Call it at the start of each test, and again just before the frame a test is
 about to assert on, so the log holds that frame only. It ends the frame, as
 [`next_frame`](driving.md#testingnext_frame) does, and clears the log, a pending press,
 swipe or hold, both flags (`set_has_left_right_keys`,
-`set_swipe_moves_selection`) and the three counters. The clock
+`set_swipe_moves_selection`) and the four counters. The clock
 [`set_millis`](driving.md#testingset_millis) moved stays where it is.
 
 **See also:** [`testing::ops_log`](recording.md#testingops_log), [`testing::install`](#testinginstall)
 
 ## Counters
 
-What a screen asked of the fake's `Navigator` and `Chrome`, counted since the
+What a screen asked of the fake's `Navigator`, `Chrome` and `Surface`, counted since the
 last [`reset`](#testingreset). They count only while the fake is the navigator:
 `App::new` installs its own, so a screen inside an `App` is counted by
-[`updates`](#counters) and not by the other two.
+[`updates`](#counters) and [`refreshes`](#counters), not by the other two.
 
 | Counter | Abstract | Returns |
 |---|---|---|
-| `testing::finishes` | How many times a screen asked to be finished since the last `reset`. | `u32` |
+| `testing::dismissals` | How many times a screen asked to be finished since the last `reset`. | `u32` |
 | `testing::updates` | How many repaints were requested since the last `reset`. | `u32` |
 | `testing::presents` | How many screens were offered to the navigator since the last `reset`. | `u32` |
+| `testing::refreshes` | How many times what was drawn was handed to the panel mid-frame, as a `Popup` shown does, since the last `reset`. | `u32` |
 
 ## Metrics
 
@@ -210,10 +211,10 @@ assert_eq!(testing::text_width("Wi-Fi", 0), testing::text_width("abcde", 0));
 
 ## `testing::lower`
 
-The node `element` lowers to: what the runtime would measure, walk and paint.
+The node `view` lowers to: what the runtime would measure, walk and paint.
 
 ```text
-pub fn lower<M>(element: impl crate::Element<M>) -> impl Node<M>
+pub fn lower<M>(view: impl crate::View<M>) -> impl Node<M>
 ```
 
 ## `testing::Node`
@@ -259,7 +260,7 @@ fn interactions(&mut self, origin: Point, out: &mut Interactions<M>)
 #### `testing::Node::stacking`
 
 How this view takes part in the layout of the stack it is in:
-[`Stacking::FIXED`](#testingstackingfixed) unless it says otherwise.
+[`Stacking::FIXED`](#testingstacking) unless it says otherwise.
 
 ```text
 fn stacking(&self) -> Stacking

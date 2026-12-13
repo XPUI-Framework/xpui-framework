@@ -1,15 +1,19 @@
-//! Controls drawn from the shared primitives: a button, a label, the way
-//! back, and a badge.
+//! Controls drawn from the shared primitives: a button, a bar's icon
+//! button, a label, the way back, a badge, and a list of tags.
 
 mod back_button;
 mod badge;
+mod bar_button;
 mod label;
 mod push_button;
+mod tag_list;
 
 pub use back_button::BackButton;
 pub use badge::{Badge, BadgeState};
+pub use bar_button::BarButton;
 pub use label::{Label, LabelStyle};
-pub use push_button::{ButtonStyle, PushButton};
+pub use push_button::{Button, ButtonStyle};
+pub use tag_list::TagList;
 
 use crate::host::{Theme, ThemeMetric};
 

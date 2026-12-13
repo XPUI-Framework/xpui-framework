@@ -1,11 +1,11 @@
 //! A dialog offering a list of choices.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Renderer, Theme};
-use crate::view::{Element, InputMask, Interactions, Node, Scrim, Trigger};
+use crate::view::{InputMask, Interactions, Node, Scrim, Trigger, View};
 
 /// A centred dialog offering a list of options, drawn by the host's theme so
 /// it matches the host's own dialogs.
@@ -33,9 +33,9 @@ use crate::view::{Element, InputMask, Interactions, Node, Scrim, Trigger};
 ///     .on_select(Msg::Chose)
 ///     .on_dismiss(Msg::Dismiss);
 /// ```
-pub struct Modal<M> {
-    title: String,
-    options: Vec<String>,
+pub struct Modal<'a, M> {
+    title: Cow<'a, str>,
+    options: Vec<Cow<'a, str>>,
     selected: usize,
     scrim: Scrim,
     /// Set by [`on_select`](Modal::on_select); without one the dialog still
@@ -51,10 +51,10 @@ pub struct Modal<M> {
     measured: Size,
 }
 
-impl<M: Clone> Modal<M> {
+impl<'a, M: Clone> Modal<'a, M> {
     /// A dialog titled `title` offering `options`, the first selected.
-    pub fn new<S: Into<String>>(
-        title: impl Into<String>,
+    pub fn new<S: Into<Cow<'a, str>>>(
+        title: impl Into<Cow<'a, str>>,
         options: impl IntoIterator<Item = S>,
     ) -> Self {
         Modal {
@@ -71,8 +71,8 @@ impl<M: Clone> Modal<M> {
 
     /// A dialog for choosing one value from several, the same dialog as
     /// [`new`](Modal::new) under a name that reads better at a settings row.
-    pub fn picker<S: Into<String>>(
-        title: impl Into<String>,
+    pub fn picker<S: Into<Cow<'a, str>>>(
+        title: impl Into<Cow<'a, str>>,
         options: impl IntoIterator<Item = S>,
     ) -> Self {
         Self::new(title, options)
@@ -80,8 +80,8 @@ impl<M: Clone> Modal<M> {
 
     /// A yes/no question, opening with focus on the first of `choices`, so the
     /// confirming one goes first.
-    pub fn confirm<S: Into<String>>(
-        title: impl Into<String>,
+    pub fn confirm<S: Into<Cow<'a, str>>>(
+        title: impl Into<Cow<'a, str>>,
         choices: impl IntoIterator<Item = S>,
     ) -> Self {
         Self::new(title, choices)
@@ -156,7 +156,7 @@ impl<M: Clone> Modal<M> {
     fn row_rect(&self, index: usize) -> Option<Rect> {
         Theme::option_popup_row_rect(
             &self.title,
-            &|i| self.options.get(i).map(String::as_str),
+            &|index| self.options.get(index).map(|option| &**option),
             self.options.len(),
             index,
         )
@@ -164,8 +164,8 @@ impl<M: Clone> Modal<M> {
 }
 
 #[cfg(not(feature = "engine"))]
-impl<M: Clone> crate::view::engine::ANode<M> for Modal<M> {}
-impl<M: Clone> Node<M> for Modal<M> {
+impl<M: Clone> crate::view::engine::ANode<M> for Modal<'_, M> {}
+impl<M: Clone> Node<M> for Modal<'_, M> {
     fn measure(&mut self, available: Size) {
         // The theme centres the dialog and sizes it to its content, so the
         // widget occupies the whole area as far as layout is concerned.
@@ -190,7 +190,7 @@ impl<M: Clone> Node<M> for Modal<M> {
 
         Theme::draw_option_popup(
             &self.title,
-            &|i| self.options.get(i).map(String::as_str),
+            &|index| self.options.get(index).map(|option| &**option),
             self.options.len(),
             self.highlighted(),
         );
@@ -225,11 +225,6 @@ impl<M: Clone> Node<M> for Modal<M> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M: Clone> crate::view::engine::AnElement<M> for Modal<M> {}
-impl<M: Clone> Element<M> for Modal<M> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M: Clone> View<M> for Modal<'_, M> {
+    crate::view::primitive!(M);
 }

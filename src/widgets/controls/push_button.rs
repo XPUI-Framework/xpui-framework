@@ -1,15 +1,27 @@
 //! A capsule button.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
 use super::bar_height;
 use crate::geometry::Insets;
 use crate::host::{Ink, Shape};
-use crate::layout::{Modifiers, Paint, Report};
-use crate::view::{AnyElement, Element, View, ViewExt};
+use crate::layout::{Description, Modifiers, NATURAL, Paint};
+use crate::view::{AnyView, View};
 use crate::widgets::Text;
 
-/// How a [`PushButton`] is drawn.
+/// How a [`Button`] is drawn.
+///
+/// ```rust
+/// # use xpui::{Button, ButtonStyle, HStack, hstack};
+/// # #[derive(Clone)]
+/// # enum Msg { Skip, Save }
+/// # xpui::testing::install();
+/// let _: HStack<Msg> = hstack![8;
+///     Button::new("Skip", Msg::Skip).style(ButtonStyle::Plain),
+///     Button::new("Save", Msg::Save).style(ButtonStyle::Prominent),
+/// ];
+/// assert_eq!(ButtonStyle::default(), ButtonStyle::Bordered);
+/// ```
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum ButtonStyle {
     /// Its label alone: for a secondary action set among others.
@@ -23,8 +35,8 @@ pub enum ButtonStyle {
 
 /// What a button shows.
 enum Content<'a, M> {
-    Title(Text),
-    Label(AnyElement<'a, M>),
+    Title(Text<'a>),
+    Label(AnyView<'a, M>),
 }
 
 /// A button: a label in a capsule as tall as the screen's bar, that sends a
@@ -32,29 +44,29 @@ enum Content<'a, M> {
 ///
 /// [`ButtonStyle::Bordered`] unless told otherwise; the screen standards ask
 /// for one [`Prominent`](ButtonStyle::Prominent) button per screen, for its
-/// next step. It joins the focus order, and is ringed while it holds focus.
+/// next step. It joins the focus order, and is marked while it holds focus.
 /// Its tap target is at least the theme's minimum touch size.
 ///
-/// Named `PushButton` because [`Button`](crate::Button) is the hardware key.
+/// SwiftUI's `Button`; the hardware keys are [`Key`](crate::Key).
 ///
 /// ```rust
-/// # use xpui::{ButtonStyle, PushButton};
+/// # use xpui::{ButtonStyle, Button};
 /// # #[derive(Clone)]
 /// # enum Msg { NewShelf, Help }
 /// # xpui::testing::install();
-/// PushButton::new("New Shelf", Msg::NewShelf).style(ButtonStyle::Prominent);
-/// PushButton::new("?", Msg::Help);
+/// Button::new("New Shelf", Msg::NewShelf).style(ButtonStyle::Prominent);
+/// Button::new("How to Play", Msg::Help);
 /// ```
-pub struct PushButton<'a, M> {
+pub struct Button<'a, M> {
     content: Content<'a, M>,
     message: M,
     style: ButtonStyle,
 }
 
-impl<'a, M> PushButton<'a, M> {
+impl<'a, M> Button<'a, M> {
     /// A button titled `title` that sends `message`.
-    pub fn new(title: impl Into<String>, message: M) -> Self {
-        PushButton {
+    pub fn new(title: impl Into<Cow<'a, str>>, message: M) -> Self {
+        Button {
             content: Content::Title(Text::new(title).bold()),
             message,
             style: ButtonStyle::Bordered,
@@ -62,11 +74,11 @@ impl<'a, M> PushButton<'a, M> {
     }
 
     /// A button showing `view` rather than a title, that sends `message`.
-    pub fn label(view: impl Element<M> + 'a, message: M) -> Self
+    pub fn label(view: impl View<M> + 'a, message: M) -> Self
     where
         M: 'static,
     {
-        PushButton {
+        Button {
             content: Content::Label(view.boxed()),
             message,
             style: ButtonStyle::Bordered,
@@ -86,15 +98,6 @@ impl<'a, M> PushButton<'a, M> {
         self
     }
 
-    /// Outlined if it was solid, for a place the screen standards keep for
-    /// outlined actions: the bar's toolbar.
-    pub(crate) fn outlined(self) -> Self {
-        match self.style {
-            ButtonStyle::Prominent => self.style(ButtonStyle::Bordered),
-            _ => self,
-        }
-    }
-
     /// The title, or nothing for a button showing a view of its own.
     fn title(&self) -> &str {
         match &self.content {
@@ -104,20 +107,20 @@ impl<'a, M> PushButton<'a, M> {
     }
 }
 
-impl<M: Clone + 'static> View for PushButton<'_, M> {
-    type Message = M;
-
+impl<M: Clone + 'static> View<M> for Button<'_, M> {
     /// The content centred in a capsule as tall as the bar, half that height
-    /// clear at each end; ringed while it holds focus; a tap or Confirm sends
+    /// clear at each end; marked while it holds focus; a tap or Confirm sends
     /// the message.
-    fn body(self) -> impl Element<M> {
+    fn body(self) -> impl View<M> {
         let height = bar_height();
         let (style, label) = match self.style {
             ButtonStyle::Plain => ("plain", self.title()),
             ButtonStyle::Bordered => ("bordered", self.title()),
             ButtonStyle::Prominent => ("prominent", self.title()),
         };
-        let report = Report::new("button", label).state("style", style).focus();
+        let report = Description::new("button", label)
+            .state("style", style)
+            .focus();
         let ends = Insets {
             left: height / 2,
             right: height - height / 2,
@@ -126,20 +129,24 @@ impl<M: Clone + 'static> View for PushButton<'_, M> {
         };
         // `Padding` holds its child boxed, so both arms are one type.
         let content = match self.content {
-            Content::Title(text) => text.padding_edges(ends),
-            Content::Label(view) => view.padding_edges(ends),
+            Content::Title(text) => text.padding(ends),
+            Content::Label(view) => view.padding(ends),
         };
+        let solid = self.style == ButtonStyle::Prominent;
         let paint = match self.style {
             ButtonStyle::Plain => Paint::None,
             ButtonStyle::Bordered => Paint::Stroke(2, Ink::Black),
             ButtonStyle::Prominent => Paint::Fill(Ink::Black),
         };
-        let capsule = content.frame(0, height).background(Shape::Capsule, paint);
+        let capsule = content
+            .frame(NATURAL.height(height))
+            .background(Shape::Capsule, paint);
         capsule
             .on_tap(self.message)
             .focus_ring()
             .shape(Shape::Capsule)
+            .solid(solid)
             .reported(false)
-            .report(report)
+            .describe(report)
     }
 }

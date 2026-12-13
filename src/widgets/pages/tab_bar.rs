@@ -4,8 +4,11 @@ use alloc::vec::Vec;
 
 use crate::geometry::Insets;
 use crate::host::{Font, Ink, Shape};
-use crate::layout::{Alignment, HStack, Modifiers, Padding, RING_REACH, Report, Tappable, VStack};
-use crate::view::{Element, InputMask, View};
+use crate::layout::{
+    Cells, Description, INFINITY, LazyRow, Modifiers, NATURAL, Padding, RING_REACH, Tappable,
+    VStack,
+};
+use crate::view::View;
 use crate::widgets::controls::bar_height;
 use crate::widgets::{Divider, Label, LabelStyle, Rectangle};
 
@@ -15,23 +18,33 @@ const GAP: i32 = 8;
 /// How tall the selected cell's mark is, over the bar's line.
 const MARK: i32 = 3;
 
-/// How far a cell's focus may reach round it: 2 pixels clear of the bar's
-/// line along the top, the usual room elsewhere.
+/// How far a cell's focus may reach round it: in from the top, 2 pixels
+/// clear of the selected cell's mark; out at the sides; and no lower than
+/// the cell, so a tab bar at the panel's foot keeps its ring off the edge.
 const REACH: Insets = Insets {
-    top: -3,
+    top: -(MARK + 2),
     right: RING_REACH,
-    bottom: RING_REACH,
+    bottom: 0,
     left: RING_REACH,
+};
+
+/// Round a cell's label: above it, room for the mark, the ring 3 pixels
+/// wide and 2 clear either side of it; the same `GAP * 2` in all.
+const ROOM: Insets = Insets {
+    top: MARK + 2 + 3 + 2,
+    right: GAP,
+    bottom: GAP * 2 - (MARK + 2 + 3 + 2),
+    left: GAP,
 };
 
 /// A row of destinations, one cell each: a [`Label`], its icon over its
 /// title.
 ///
 /// With [`on_select`](TabBar::on_select) every cell is a tap target and in
-/// the focus order, and activating one sends `on_select(index)`; with
-/// [`on_touch`](TabBar::on_touch) the cells are tap targets only. The
-/// `selected` cell, if any, is marked with a bar along its top and a bold
-/// title. It takes the width it is offered, split evenly with a gap between
+/// the focus order, and activating one sends the message for its index. The
+/// `selected` cell, if any, is marked with a bar along its top; its title
+/// keeps the weight of the others, so a long one is cut no sooner when it is
+/// selected. It takes the width it is offered, split evenly with a gap between
 /// cells, and is never shorter than the screen's bar.
 ///
 /// ```rust
@@ -39,126 +52,115 @@ const REACH: Insets = Insets {
 /// # xpui::testing::install();
 /// # #[derive(Clone)] enum Msg { Open(usize) }
 /// # let (files, settings) = (IconRef::new(1), IconRef::new(2));
-/// # let _: TabBar<Msg> =
+/// # let _: TabBar<'_, Msg> =
 /// TabBar::new([Label::new(files, "Files"), Label::new(settings, "Settings")], Some(0))
 ///     .on_select(Msg::Open)
 /// # ;
 /// ```
-pub struct TabBar<M> {
-    /// Each cell's label, lowered, with the room round it.
-    tabs: Vec<Padding<'static, M>>,
+pub struct TabBar<'a, M> {
+    /// Each cell's label, styled.
+    tabs: Vec<Label<'a, M>>,
     selected: Option<usize>,
-    /// What a cell sends, from `on_select` or `on_touch`.
+    /// What a cell sends, from `on_select`.
     on_cell: Option<fn(usize) -> M>,
-    /// What a cell accepts: a tap and the focus, or a tap alone.
-    mask: InputMask,
 }
 
-impl<M> TabBar<M> {
+impl<'a, M> TabBar<'a, M> {
     /// A cell for each of `items`, with cell `selected` marked as showing.
-    pub fn new(items: impl IntoIterator<Item = Label<M>>, selected: Option<usize>) -> Self
+    pub fn new(items: impl IntoIterator<Item = Label<'a, M>>, selected: Option<usize>) -> Self
     where
         M: 'static,
     {
         let tabs = items
             .into_iter()
-            .enumerate()
-            .map(|(index, label)| {
-                let font = match selected == Some(index) {
-                    true => Font::ui_small().bold(),
-                    false => Font::ui_small(),
-                };
-                let label = label.style(LabelStyle::Vertical).title_font(font);
-                Padding::all(label, GAP)
+            .map(|label| {
+                label
+                    .style(LabelStyle::Vertical)
+                    .title_font(Font::ui_small())
             })
             .collect();
         TabBar {
             tabs,
             selected,
             on_cell: None,
-            mask: InputMask::DEFAULT,
         }
     }
 
     /// Sends `on_select(index)` for a tap on, or Confirm in, cell `index`.
-    ///
-    /// The last of this and [`on_touch`](TabBar::on_touch) called wins.
     pub fn on_select(mut self, on_select: fn(usize) -> M) -> Self {
         self.on_cell = Some(on_select);
-        self.mask = InputMask::DEFAULT;
         self
     }
 
-    /// Sends `on_touch(index)` for a tap on cell `index`, **without** joining
-    /// the focus order: for a screen whose keys move something else, so no
-    /// cell holds a focus ring the keys never move.
+    /// Sends `on_touch(index)` for cell `index`:
+    /// [`on_select`](TabBar::on_select), under its old name.
     ///
-    /// The last of this and [`on_select`](TabBar::on_select) called wins.
-    pub fn on_touch(mut self, on_touch: fn(usize) -> M) -> Self {
-        self.on_cell = Some(on_touch);
-        self.mask = InputMask::TAP;
-        self
+    /// A tap selects, then acts, on every board, and the keys reach every
+    /// cell, so the two are one.
+    #[deprecated(note = "use `on_select`, now the same: a tap selects, then acts, on every board")]
+    pub fn on_touch(self, on_touch: fn(usize) -> M) -> Self {
+        self.on_select(on_touch)
     }
 }
 
-impl<M: Clone + 'static> View for TabBar<M> {
-    type Message = M;
-
-    fn body(self) -> impl Element<M> {
-        let report = report(self.tabs.len(), self.selected);
-        let (selected, on_cell, mask) = (self.selected, self.on_cell, self.mask);
-        let cells = self
-            .tabs
-            .into_iter()
-            .enumerate()
-            .map(move |(index, label)| {
-                // A cell is its share of the row, its label in the middle: a
-                // label wider than that overflows it either side.
-                let cell = label
-                    .fill_width(Alignment::Center)
-                    .compressible(Alignment::Center);
-                // The selected cell's mark: a bar along its top, in from its sides.
-                let mark = (selected == Some(index)).then(|| {
-                    Rectangle::new()
-                        .fill(Ink::Black)
-                        .frame(0, MARK)
-                        .padding_edges(Insets::symmetric(GAP, 0))
-                        .report(Report::none())
-                });
-                // The cell starts where the mark does, so the mark lies over it.
-                let column = VStack::new(-MARK).push_some(mark);
-                let column = match on_cell {
-                    Some(on_cell) => column.push(
-                        Tappable::masked(cell, on_cell(index), mask)
-                            .focus_ring()
-                            .shape(Shape::Rounded(GAP / 2))
-                            .reach(REACH)
-                            .reported(false),
-                    ),
-                    None => column.push(cell),
-                };
-                column.flexible()
-            });
-        let row = HStack::new(GAP)
-            .align(Alignment::Center)
-            .extend(cells)
-            // Never shorter than the screen's bar.
-            .frame_min(0, bar_height());
-        let line = Divider::new().ink(Ink::Grey).report(Report::none());
+impl<M: Clone + 'static> View<M> for TabBar<'_, M> {
+    fn body(self) -> impl View<M> {
+        let count = self.tabs.len();
+        let report = report(count, self.selected);
+        // A cell is composed each time the row measures, walks or draws it,
+        // and dropped after: the bar keeps its labels, not its cells. The
+        // row is never shorter than the screen's bar.
+        let row = LazyRow::new(self, count, GAP, bar_height());
+        let line = Divider::new().ink(Ink::Grey).describe(Description::none());
         // The cells start on the line, so a selected cell's mark covers it.
-        VStack::new(-1).push(line).push(row).report(report)
+        VStack::with_room(-1, 2)
+            .push(line)
+            .push(row)
+            .describe(report)
+    }
+}
+
+impl<M: Clone + 'static> Cells<M> for TabBar<'_, M> {
+    #[inline(never)]
+    fn cell(&mut self, index: usize) -> impl View<M> + '_ {
+        let (selected, on_cell) = (self.selected, self.on_cell);
+        let label = self.tabs.get_mut(index);
+        // A cell is its share of the row, its label in the middle: a label
+        // wider than that overflows it either side.
+        let cell = Padding::new(label.map(Label::stacked), ROOM)
+            .frame(NATURAL.min_width(0).max_width(INFINITY));
+        // The selected cell's mark: a bar along its top, in from its sides.
+        let mark = (selected == Some(index)).then(|| {
+            Rectangle::new()
+                .fill(Ink::Black)
+                .frame(NATURAL.height(MARK))
+                .padding_edges(crate::Edges::HORIZONTAL, GAP)
+                .describe(Description::none())
+        });
+        // The cell starts where the mark does, so the mark lies over it.
+        let column = VStack::with_room(-MARK, 1 + mark.is_some() as usize).push(mark);
+        match on_cell {
+            Some(on_cell) => column.push(
+                Tappable::new(cell, on_cell(index))
+                    .focus_ring()
+                    .shape(Shape::Rounded(GAP / 2))
+                    .reach(REACH)
+                    .reported(false),
+            ),
+            None => column.push(cell),
+        }
     }
 }
 
 /// What the bar reports: kind `tabs`, its `count`, the `selected` cell and
 /// the `focused` one, `-1` for none.
-fn report(count: usize, selected: Option<usize>) -> Report {
+fn report(count: usize, selected: Option<usize>) -> Description {
     #[cfg(feature = "inspect")]
     {
         let number = |value: i32| crate::host::inspect::Num::new(value);
         let count = number(count as i32);
         let selected = number(selected.map_or(-1, |index| index as i32));
-        Report::new("tabs", "")
+        Description::new("tabs", "")
             .state("count", count.as_str())
             .state("selected", selected.as_str())
             .focused_index()
@@ -166,6 +168,6 @@ fn report(count: usize, selected: Option<usize>) -> Report {
     #[cfg(not(feature = "inspect"))]
     {
         let _ = (count, selected);
-        Report::new("tabs", "")
+        Description::new("tabs", "")
     }
 }

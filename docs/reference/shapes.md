@@ -227,18 +227,17 @@ pub fn square(mut self) -> Self
 
 #### `Path::stroke`
 
-Strokes it `width` pixels wide.
+Strokes it `width` pixels wide, at least one, whatever [`line_width`](modifiers.md#modifiersline_width) is in force round it.
+
+A path with no width of its own draws at the width of the nearest
+[`line_width`](modifiers.md#modifiersline_width) round it, else at the theme's
+[`Stroke`](theme.md), a pixel unless the backend says otherwise. Named here,
+its width is its own: `Path::stroke(1)` is one pixel under any `.line_width`.
+A wide stroke stays inside the space the path is given, as every XPUI
+stroke does: SwiftUI's `strokeBorder`, not its `stroke`.
 
 ```text
 pub fn stroke(mut self, width: i32) -> Self
-```
-
-#### `Path::centered_stroke`
-
-Centres a wide stroke on the line between the points, half on each side, rather than keeping it inside the space it is given: the points land where a 1-pixel stroke's do, and a `width`-wide stroke reaches `width / 2` pixels past them. For art matched to lines drawn by hand through the same points.
-
-```text
-pub fn centered_stroke(mut self) -> Self
 ```
 
 #### `Path::stroke_ink`
@@ -308,7 +307,7 @@ let square = Canvas::new(|pen: &Pen, bounds: Rect| pen.fill(bounds, Shape::Rect,
 let _: HStack<()> = hstack![0; square];
 ```
 
-## `SizedCanvas`
+## `modified::SizedCanvas`
 
 A `Canvas` at a size of its own: built by `Canvas::sized`.
 
@@ -339,7 +338,8 @@ pub fn fill(&self, rect: Rect, shape: Shape, ink: Ink)
 
 #### `Pen::stroke`
 
-Outlines `shape` inside `rect`, `width` pixels wide, in `ink`.
+Outlines `shape` inside `rect`, `width` pixels wide, in `ink`; a hairline,
+`width` 1, as wide as a glyph's pen draws one.
 
 ```text
 pub fn stroke(&self, rect: Rect, shape: Shape, width: i32, ink: Ink)
@@ -347,7 +347,8 @@ pub fn stroke(&self, rect: Rect, shape: Shape, width: i32, ink: Ink)
 
 #### `Pen::line`
 
-A line from `from` to `to`, `width` pixels wide, in `ink`.
+A line from `from` to `to`, `width` pixels wide, in `ink`; a black hairline,
+`width` 1, as wide as a glyph's pen draws one.
 
 ```text
 pub fn line(&self, from: Point, to: Point, width: i32, ink: Ink)
@@ -355,10 +356,10 @@ pub fn line(&self, from: Point, to: Point, width: i32, ink: Ink)
 
 #### `Pen::fill_triangle`
 
-The triangle `a`, `b`, `c`, filled in `ink`.
+The triangle `first`, `second`, `third`, filled in `ink`.
 
 ```text
-pub fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink)
+pub fn fill_triangle(&self, first: Point, second: Point, third: Point, ink: Ink)
 ```
 
 #### `Pen::image`

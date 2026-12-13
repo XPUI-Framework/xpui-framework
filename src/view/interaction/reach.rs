@@ -9,7 +9,7 @@ impl<M> Interaction<M> {
     /// Where a touch reaches this control.
     ///
     /// [`rect`](Interaction::rect), or for a control that asked for a
-    /// finger's reach, as [`Tappable`](crate::Tappable) does, the theme's
+    /// finger's reach, as [`Tappable`](crate::modified::Tappable) does, the theme's
     /// minimum touch target centred on it.
     pub fn reach(&self) -> Rect {
         match self.mask.contains(InputMask::GROWN) {

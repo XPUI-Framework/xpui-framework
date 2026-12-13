@@ -22,7 +22,7 @@ a row in a screen somebody else wrote are the same row:
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{App, List, ListRow, NavigationScreen, Element, testing};
+use xpui::{App, List, ListRow, NavigationScreen, View, testing};
 use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
@@ -35,7 +35,7 @@ struct Settings;
 impl Screen for Settings {
     type Message = Message;
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Wi-Fi").value("Off").on_tap(Message::Open(0)))
@@ -82,12 +82,12 @@ application to `present` another, and the application owns the stack:
 
 ```rust
 # use xpui::screen::Screen;
-# use xpui::{List, ListRow, NavigationScreen, Text, Element, present, vstack};
+# use xpui::{List, ListRow, NavigationScreen, Text, View, present, vstack};
 # #[derive(Clone, Copy)] enum Message { Open }
 struct Detail;
 # impl Screen for Detail {
 #     type Message = ();
-#     fn body(&self) -> impl Element<()> {
+#     fn body(&self) -> impl View<()> {
 #         NavigationScreen::new(vstack![0; Text::new("Wi-Fi")]).title("Wi-Fi")
 #     }
 #     fn update(&mut self, _: ()) {}
@@ -96,7 +96,7 @@ struct Detail;
 # struct Settings;
 # impl Screen for Settings {
 #     type Message = Message;
-#     fn body(&self) -> impl Element<Message> {
+#     fn body(&self) -> impl View<Message> {
 #         NavigationScreen::new(List::new().push(ListRow::new("Wi-Fi").on_tap(Message::Open)))
 #     }
 fn update(&mut self, message: Message) {
@@ -133,24 +133,24 @@ The answer is one call, and it is not discoverable from the reference:
 
 ```rust
 # use xpui::screen::Screen;
-# use xpui::{App, Button, NavigationScreen, Text, Element, testing, vstack};
+# use xpui::{App, Key, NavigationScreen, Text, View, testing, vstack};
 # struct Menu;
 # impl Screen for Menu {
 #     type Message = ();
-#     fn body(&self) -> impl Element<()> { NavigationScreen::new(vstack![0; Text::new("Menu")]) }
+#     fn body(&self) -> impl View<()> { NavigationScreen::new(vstack![0; Text::new("Menu")]) }
 #     fn update(&mut self, _: ()) {}
 # }
 # testing::install();
 # testing::reset();
 // Back still arrives everywhere. The root simply declines to finish.
 let mut app = App::new(Menu).keep_root();
-testing::press(Button::Back);
+testing::press(Key::Back);
 app.tick();
 assert!(app.is_running(), "the root kept it");
 
 // Without it, the same key ends the application.
 let mut plain = App::new(Menu);
-testing::press(Button::Back);
+testing::press(Key::Back);
 plain.tick();
 assert!(!plain.is_running(), "and this is what a firmware went to the pin over");
 ```
@@ -165,7 +165,7 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use xpui::screen::Screen;
-use xpui::{App, NavigationScreen, ScrollView, Text, Element, testing, vstack};
+use xpui::{App, NavigationScreen, ScrollView, Text, View, testing, vstack};
 use xpui::testing::Node;
 
 struct About {
@@ -175,14 +175,14 @@ struct About {
 impl About {
     fn new() -> Self {
         // Built once, when the screen is. `body` runs on every frame.
-        Self { lines: (1..=40).map(|n| alloc::format!("Line {n}")).collect() }
+        Self { lines: (1..=40).map(|number| alloc::format!("Line {number}")).collect() }
     }
 }
 
 impl Screen for About {
     type Message = ();
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         let mut lines = vstack![10];
         // Taller than the panel on purpose. Content that fits scrolls no
         // further than content with no ScrollView around it, so a test built
@@ -213,7 +213,7 @@ assert_eq!(offset, 0, "and it opens at the top");
 **One `ScrollView` per screen.** The offset lives in the runtime beside focus,
 so a second one would share the first one's position.
 
-A `ScrollView` measures its content against `UNBOUNDED` height — a large
+A `ScrollView` measures its content against `INFINITY` height — a large
 sentinel rather than `i32::MAX`, because several views echo the height they
 were offered and three of them added together must not wrap into a negative.
 That is why layout arithmetic here saturates, and it is worth knowing before

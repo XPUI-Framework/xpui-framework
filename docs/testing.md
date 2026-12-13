@@ -26,7 +26,7 @@ Every item in `xpui::testing`, with its declaration, is in
 ```rust
 # #[derive(Clone, Copy)] enum Msg { Step(i32) }
 # struct Brightness { level: i32 }
-# impl Brightness { fn update(&mut self, m: Msg) { match m { Msg::Step(d) => self.level = (self.level + d).clamp(0, 100) } } }
+# impl Brightness { fn update(&mut self, message: Msg) { match message { Msg::Step(delta) => self.level = (self.level + delta).clamp(0, 100) } } }
 let mut screen = Brightness { level: 40 };
 screen.update(Msg::Step(-1));
 assert_eq!(screen.level, 39);
@@ -48,12 +48,12 @@ testing, focus, scrolling and dispatch, exactly as a thumb does.
 ```rust
 # use xpui::host::Host;
 # use xpui::testing::{Drive, Ui};
-# use xpui::{NavigationScreen, Screen, Text, Element, vstack};
+# use xpui::{NavigationScreen, Screen, Text, View, vstack};
 # struct Menu;
 # impl Menu { fn new() -> Menu { Menu } }
 # impl Screen for Menu {
 #     type Message = ();
-#     fn body(&self) -> impl Element<()> { NavigationScreen::new(vstack![0; Text::new("Lists")]) }
+#     fn body(&self) -> impl View<()> { NavigationScreen::new(vstack![0; Text::new("Lists")]) }
 #     fn update(&mut self, _message: ()) {}
 # }
 fn opens_the_list_screen<H: Host + Drive + 'static>(backend: &'static H) {
@@ -87,12 +87,12 @@ lifecycle, and the state a widget was drawn in. A golden small enough to read
 in a diff is a golden somebody reviews.
 
 ```rust
-# use xpui::{Screen, Text, Element};
+# use xpui::{Screen, Text, View};
 # struct Settings;
 # impl Settings { fn new() -> Settings { Settings } }
 # impl Screen for Settings {
 #     type Message = ();
-#     fn body(&self) -> impl Element<()> { Text::new("Settings") }
+#     fn body(&self) -> impl View<()> { Text::new("Settings") }
 #     fn update(&mut self, _message: ()) {}
 # }
 # fn main() {

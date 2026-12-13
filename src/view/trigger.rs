@@ -20,6 +20,14 @@ use crate::screen::Rules;
 /// message depends on *where* the touch landed or how far the keys moved it —
 /// the framework converts the position and calls the constructor, so no screen
 /// re-derives slider geometry.
+///
+/// The engine's: without the `engine` feature an app cannot name it, and
+/// its controls say what they send through their own constructors.
+///
+#[cfg_attr(not(feature = "engine"), doc = "```compile_fail,E0412")]
+#[cfg_attr(feature = "engine", doc = "```ignore")]
+/// let _: Option<xpui::Trigger<()>> = None;
+/// ```
 pub enum Trigger<M> {
     /// A message the widget built when the tree was built.
     Message(M),
@@ -70,10 +78,10 @@ pub struct Adjust<M> {
 /// Named at the call, so the two numbers cannot trade places unseen.
 ///
 /// ```
-/// use xpui::{Reading, Trigger};
+/// use xpui::{Reading, Slider};
 /// # #[derive(Clone)] enum Msg { Set(i32) }
-/// let slider = Trigger::value(Msg::Set, Reading { value: 40, max: 100 });
-/// assert_eq!(slider.current_value(), Some(40));
+/// let volume = Slider::new(Reading { value: 40, max: 100 }).on_change(Msg::Set);
+/// # let _ = volume;
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reading {
@@ -84,7 +92,7 @@ pub struct Reading {
 }
 
 /// A message constructor: a function pointer, or a closure for a control seen
-/// through [`ViewExt::map`](crate::view::ViewExt::map), since composing two
+/// through [`Modifiers::map`](crate::Modifiers::map), since composing two
 /// function pointers is not a function pointer.
 enum Make<M> {
     Plain(fn(i32) -> M),
@@ -108,7 +116,7 @@ impl<M> Make<M> {
 
 impl<M: 'static> Adjust<M> {
     /// This control with its messages translated, for
-    /// [`ViewExt::map`](crate::view::ViewExt::map): one small allocation per
+    /// [`Modifiers::map`](crate::Modifiers::map): one small allocation per
     /// touch frame, only for components that wrap a value control.
     pub(crate) fn map<P: 'static>(self, convert: impl Fn(M) -> P + Copy + 'static) -> Adjust<P> {
         Adjust {
@@ -123,12 +131,12 @@ impl<M: 'static> Adjust<M> {
 }
 
 impl<M> Adjust<M> {
-    /// The message for a touch at `x` on `track`: the value there for an
+    /// The message for a touch at `touch_x` on `track`: the value there for an
     /// absolute control, a step of nothing for a relative one.
-    pub(crate) fn touched(&self, track: Rect, x: i32) -> M {
+    pub(crate) fn touched(&self, track: Rect, touch_x: i32) -> M {
         match self.relative {
             true => self.make.call(0),
-            false => self.make.call(value_at(track, x, self.max)),
+            false => self.make.call(value_at(track, touch_x, self.max)),
         }
     }
 
@@ -259,12 +267,13 @@ impl<M> Trigger<M> {
 impl<M: Clone> Trigger<M> {
     /// Resolves to a message, or `None` for [`Trigger::Back`], which has none.
     ///
-    /// `x` is the touch position, ignored by controls that do not depend on it.
+    /// `touch_x` is the touch position, ignored by controls that do not
+    /// depend on it.
     ///
     /// Public so a test can assert what a control *would* send without driving
     /// the whole runtime.
-    pub fn resolve(&self, rect: Rect, x: i32) -> Option<M> {
-        self.resolve_at(rect, Point::new(x, rect.y() + rect.height() / 2))
+    pub fn resolve(&self, rect: Rect, touch_x: i32) -> Option<M> {
+        self.resolve_at(rect, Point::new(touch_x, rect.y() + rect.height() / 2))
     }
 
     /// Resolves to a message for a touch at `point`, in screen coordinates.
@@ -290,16 +299,16 @@ fn clamped(value: i32, max: i32) -> i32 {
     value.clamp(0, max.max(0))
 }
 
-/// The value a touch at `x` represents within `track`, rounded to nearest.
+/// The value a touch at `touch_x` represents within `track`, rounded to nearest.
 ///
 /// The inset and knob width come from the theme rather than from constants
 /// here: the host draws the knob, and a copy of its dimensions would keep
 /// converting touches against the old geometry the day the theme changed it.
-pub fn value_at(track: Rect, x: i32, max: i32) -> i32 {
+pub fn value_at(track: Rect, touch_x: i32, max: i32) -> i32 {
     let inset = Theme::metric(ThemeMetric::SliderSideInset);
     let knob = Theme::metric(ThemeMetric::SliderKnobWidth);
 
     let usable = (track.width() - inset * 2 - knob).max(1);
-    let offset = (x - track.x() - inset - knob / 2).clamp(0, usable);
+    let offset = (touch_x - track.x() - inset - knob / 2).clamp(0, usable);
     (offset * max + usable / 2) / usable
 }

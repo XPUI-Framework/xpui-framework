@@ -1,12 +1,13 @@
 //! A slider flanked by `-` and `+` steps.
 
 use crate::host::{Theme, ThemeMetric};
-use crate::layout::{Adjustable, Alignment, HStack, Modifiers, Report};
-use crate::view::{Element, Reading, View};
+use crate::layout::{Adjustable, Alignment, Description, HStack, Modifiers, NATURAL, tap_only};
+use crate::view::engine::Seal;
+use crate::view::{Reading, View};
 use crate::vstack;
 use crate::widgets::header_line::HeaderLine;
 use crate::widgets::{Slider, Text};
-use alloc::string::String;
+use alloc::borrow::Cow;
 
 /// The row every adjustable setting uses: fine steps at each end, a draggable
 /// track between them.
@@ -25,7 +26,7 @@ use alloc::string::String;
 ///     .on_change(Msg::Brightness)    // dragged or tapped on the track
 ///     .on_step(Msg::BrightnessStep); // -1 or +1 from the end glyphs
 /// ```
-pub struct Stepper<M> {
+pub struct Stepper<'a, M> {
     value: i32,
     max: i32,
     change: Option<fn(i32) -> M>,
@@ -33,10 +34,10 @@ pub struct Stepper<M> {
     /// The unit shown after the number, when this stepper draws one at all.
     readout: Option<&'static str>,
     /// The name on the header line, when this stepper carries its own.
-    title: Option<String>,
+    title: Option<Cow<'a, str>>,
 }
 
-impl<M: Clone + 'static> Stepper<M> {
+impl<'a, M: Clone + 'static> Stepper<'a, M> {
     /// A stepper over 0..=100.
     pub fn new(value: i32) -> Self {
         Stepper::ranged(Reading { value, max: 100 })
@@ -69,7 +70,7 @@ impl<M: Clone + 'static> Stepper<M> {
     /// Names the control on the same line as its number.
     ///
     /// See [`Slider::title`](crate::Slider::title).
-    pub fn title(mut self, title: impl Into<String>) -> Self {
+    pub fn title(mut self, title: impl Into<Cow<'a, str>>) -> Self {
         self.title = Some(title.into());
         self
     }
@@ -110,27 +111,32 @@ impl<M: Clone + 'static> Stepper<M> {
             slider = slider.on_change(make);
         }
 
+        let square = NATURAL.width(row_height).height(row_height);
         let mut stack = HStack::new(gap);
         if let Some(minus) = self.nudge(-1) {
             // `Text` is a `View<M>` for every `M`, so the message type has to
             // be named before the modifier chain can resolve.
-            // Touch-only: the row as a whole is the focus stop, so buttons
-            // never land on a bare glyph.
-            stack = stack.push(
-                Modifiers::<M>::frame(Text::new("-"), row_height, row_height).on_touch(minus),
-            );
+            // A tap target on every board: the row as a whole is the one
+            // focus stop, and Left and Right do what the glyphs do, so the
+            // keys never land on a bare glyph.
+            stack = stack.push(tap_only(
+                Modifiers::<M>::frame(Text::new("-"), square),
+                minus,
+            ));
         }
         stack = stack.push(slider.flexible());
         if let Some(plus) = self.nudge(1) {
-            stack = stack
-                .push(Modifiers::<M>::frame(Text::new("+"), row_height, row_height).on_touch(plus));
+            stack = stack.push(tap_only(
+                Modifiers::<M>::frame(Text::new("+"), square),
+                plus,
+            ));
         }
 
         stack.align(Alignment::Center)
     }
 }
 
-impl<M: Clone + 'static> Stepper<M> {
+impl<'a, M: Clone + 'static> Stepper<'a, M> {
     /// What a glyph `delta` steps away sends: the nudge when there is one,
     /// otherwise the value that far along, held inside the range.
     fn nudge(&self, delta: i32) -> Option<M> {
@@ -152,20 +158,18 @@ impl<M: Clone + 'static> Stepper<M> {
     }
 }
 
-impl<M: Clone + 'static> View for Stepper<M> {
-    type Message = M;
-
+impl<M: Clone + 'static> View<M> for Stepper<'_, M> {
     /// The header line over the glyph row, as **one** focus stop that Left
     /// and Right adjust. Without it a stepper would be three stops (minus,
     /// track, plus) and Up/Down would walk through glyphs instead of between
     /// settings.
-    fn body(self) -> impl Element<M> {
+    fn body(self) -> impl View<M> {
         let reading = self.reading();
-        let report = Report::new("stepper", self.title.as_deref().unwrap_or(""))
+        let report = Description::new("stepper", self.title.as_deref().unwrap_or(""))
             .value(reading.value, reading.max);
         let row = self.row();
         let header = HeaderLine::new(self.title, self.readout, reading);
-        let control = Element::lower(vstack![0; header, row]);
+        let control = View::lower(vstack![0; header, row], Seal);
         // Relative when the screen asked for nudges, with the track's own
         // setter so an open edit can commit an absolute value; absolute
         // otherwise; and no stop when nothing could change it.
@@ -174,6 +178,6 @@ impl<M: Clone + 'static> View for Stepper<M> {
             (None, Some(make)) => Adjustable::new(control, make, reading),
             (None, None) => Adjustable::inert(control),
         }
-        .report(report)
+        .describe(report)
     }
 }

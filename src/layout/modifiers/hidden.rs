@@ -1,31 +1,23 @@
 //! A view that keeps its space but shows nothing.
 
 use crate::geometry::{Point, Size};
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::view::engine::Seal;
+use crate::view::{Interactions, Node, Stacking, View};
 
-/// A view that, while hidden, keeps its place in the layout but draws and
-/// declares nothing.
+/// A view that keeps its place in the layout but draws and declares nothing:
+/// a blank as large as the view, for room a component keeps the same
+/// whatever it shows.
 ///
-/// Built by [`hidden_if`](crate::Modifiers::hidden_if). Unlike leaving the
-/// view out, nothing around it moves when it comes and goes, which on
-/// e-paper is the difference between a repaint of one control and of the
-/// whole row.
-///
-/// ```rust
-/// # use xpui::{Modifiers, Text};
-/// # xpui::testing::install();
-/// # let solved = false;
-/// Modifiers::<()>::hidden_if(Text::new("Solved!"), !solved);
-/// ```
-pub struct Hidden<V> {
+/// Not public: an app leaves a view out with
+/// [`visible`](crate::Modifiers::visible), which takes its space too.
+pub(crate) struct Hidden<V> {
     child: V,
-    hidden: bool,
 }
 
-impl<V> Hidden<V> {
-    /// `child`, hidden while `hidden` holds.
-    pub(crate) fn new(child: V, hidden: bool) -> Self {
-        Hidden { child, hidden }
+/// `view`'s space, with nothing drawn or declared in it.
+pub(crate) fn hidden<M, V: View<M>>(view: V) -> Hidden<impl Node<M>> {
+    Hidden {
+        child: View::lower(view, Seal),
     }
 }
 
@@ -40,28 +32,15 @@ impl<V: Node<M>, M> Node<M> for Hidden<V> {
         self.child.size()
     }
 
-    fn render(&self, origin: Point) {
-        if !self.hidden {
-            self.child.render(origin);
-        }
-    }
+    fn render(&self, _origin: Point) {}
 
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        if !self.hidden {
-            self.child.interactions(origin, out);
-        }
-    }
+    fn interactions(&mut self, _origin: Point, _out: &mut Interactions<M>) {}
 
     fn stacking(&self) -> Stacking {
         self.child.stacking()
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Hidden<V> {}
-impl<V: Node<M>, M> Element<M> for Hidden<V> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Hidden<V> {
+    crate::view::primitive!(M);
 }

@@ -35,6 +35,12 @@ pub fn thick_line<C: Surface + ?Sized>(canvas: &C, from: Point, to: Point, width
 }
 
 /// The default [`Surface::fill_triangle`].
-pub fn fill_triangle<C: Surface + ?Sized>(canvas: &C, a: Point, b: Point, c: Point, ink: Ink) {
-    shapes::triangle(canvas, a, b, c, ink);
+pub fn fill_triangle<C: Surface + ?Sized>(
+    canvas: &C,
+    first: Point,
+    second: Point,
+    third: Point,
+    ink: Ink,
+) {
+    shapes::triangle(canvas, first, second, third, ink);
 }

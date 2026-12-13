@@ -18,6 +18,15 @@
 /// feature, and without it expands to nothing, its arguments included, so a
 /// shipped build carries none of it. An app that draws a component itself
 /// reports it the same way.
+///
+/// ```rust
+/// # use xpui::{Point, Rect, Size};
+/// xpui::testing::install();
+/// let bounds = Rect { origin: Point::ORIGIN, size: Size::new(40, 20) };
+/// xpui::describe!("gauge", bounds, "Battery", "level" => "72");
+/// let read = xpui::testing::descriptions().pop().unwrap();
+/// assert_eq!((read.kind.as_str(), read.prop("level")), ("gauge", Some("72")));
+/// ```
 #[cfg(feature = "inspect")]
 #[macro_export]
 macro_rules! describe {

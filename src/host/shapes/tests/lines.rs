@@ -22,9 +22,9 @@ fn a_thick_line_is_as_many_pixels_across_as_its_width() {
 #[test]
 fn a_triangle_covers_its_corners_and_nothing_outside_them() {
     let canvas = Pixels::new();
-    let (a, b, c) = (Point::new(4, 4), Point::new(40, 4), Point::new(4, 40));
-    canvas.fill_triangle(c, a, b, Ink::Black);
-    for corner in [a, b, c] {
+    let (first, second, third) = (Point::new(4, 4), Point::new(40, 4), Point::new(4, 40));
+    canvas.fill_triangle(third, first, second, Ink::Black);
+    for corner in [first, second, third] {
         assert_eq!(canvas.at(corner.x, corner.y), INK, "{corner:?}");
     }
     assert_eq!(canvas.at(10, 10), INK, "the inside");
@@ -80,8 +80,8 @@ fn a_flat_bottom_edge_is_whole_in_any_corner_order() {
     ];
     for corners in orders {
         let canvas = Pixels::new();
-        let [a, b, c] = corners.map(|(x, y)| Point::new(x, y));
-        canvas.fill_triangle(a, b, c, Ink::Black);
+        let [first, second, third] = corners.map(|(x, y)| Point::new(x, y));
+        canvas.fill_triangle(first, second, third, Ink::Black);
         assert_eq!(canvas.row(18), 9, "{corners:?}");
         assert_eq!(canvas.inked(), 45, "{corners:?}: one to nine, row by row");
     }

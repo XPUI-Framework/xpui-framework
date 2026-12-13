@@ -62,7 +62,7 @@ and [`App`](app.md#app) keeps a stack of them.
 **Example — the minimal screen**
 
 ```rust
-use xpui::{NavigationScreen, Screen, Stepper, Text, Element, vstack};
+use xpui::{NavigationScreen, Screen, Stepper, Text, View, vstack};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -77,7 +77,7 @@ struct Brightness {
 impl Screen for Brightness {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(vstack![12;
             Text::new("Brightness"),
             Stepper::new(self.level).on_change(Msg::Set).on_step(Msg::Step),
@@ -105,7 +105,7 @@ assert_eq!(screen.level, 39);
 **Example — a timeout in `tick`**
 
 ```rust
-use xpui::{App, Element, Screen, Text, millis, testing};
+use xpui::{App, Screen, Text, View, millis, testing};
 
 const IDLE_MS: u32 = 30_000;
 
@@ -128,7 +128,7 @@ impl Screen for Reader {
         (!self.dimmed && idle).then_some(Msg::Idle)
     }
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         Text::new(if self.dimmed { "Dimmed" } else { "Chapter 1" })
     }
 
@@ -151,7 +151,7 @@ assert!(app.is_dirty(), "its message was applied, and the panel follows");
 **Example — claiming keys and swipes**
 
 ```rust
-use xpui::{App, Button, Screen, SwipeDir, Text, Element, testing};
+use xpui::{App, Key, Screen, SwipeDir, Text, View, testing};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -165,7 +165,7 @@ struct Book {
 impl Screen for Book {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         Text::new("It was a dark and stormy night.")
     }
 
@@ -175,10 +175,10 @@ impl Screen for Book {
         }
     }
 
-    fn on_key(&self, key: Button) -> Option<Msg> {
+    fn on_key(&self, key: Key) -> Option<Msg> {
         match key {
-            Button::PageForward | Button::Right => Some(Msg::Turn(1)),
-            Button::PageBack | Button::Left => Some(Msg::Turn(-1)),
+            Key::PageForward | Key::Right => Some(Msg::Turn(1)),
+            Key::PageBack | Key::Left => Some(Msg::Turn(-1)),
             _ => None, // everything else keeps the runtime's meaning
         }
     }
@@ -193,13 +193,13 @@ impl Screen for Book {
 }
 
 let book = Book { page: 0 };
-assert!(matches!(book.on_key(Button::PageForward), Some(Msg::Turn(1))));
+assert!(matches!(book.on_key(Key::PageForward), Some(Msg::Turn(1))));
 assert!(book.on_swipe(SwipeDir::Up).is_none());
 
 // Back was not claimed, so it still leaves the book.
 testing::install();
 let mut app = App::new(book);
-testing::press(Button::Back);
+testing::press(Key::Back);
 app.tick();
 assert!(!app.is_running());
 ```
@@ -207,7 +207,7 @@ assert!(!app.is_running());
 **Example — closing on a tap outside**
 
 ```rust
-use xpui::{Point, Screen, Text, Element, finish_screen};
+use xpui::{Point, Screen, Text, View, dismiss};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -219,13 +219,13 @@ struct Saved;
 impl Screen for Saved {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         Text::new("Saved")
     }
 
     fn update(&mut self, message: Msg) {
         match message {
-            Msg::Dismiss => finish_screen(),
+            Msg::Dismiss => dismiss(),
         }
     }
 
@@ -246,7 +246,7 @@ assert!(Saved.on_background_tap(Point::new(10, 700)).is_some());
 
 ```rust
 use core::sync::atomic::{AtomicBool, Ordering};
-use xpui::{App, Button, Screen, Text, Element, testing};
+use xpui::{App, Key, Screen, Text, View, testing};
 
 static SCANNING: AtomicBool = AtomicBool::new(false);
 
@@ -254,7 +254,7 @@ struct Home;
 
 impl Screen for Home {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         Text::new("Home")
     }
     fn update(&mut self, _message: ()) {}
@@ -265,7 +265,7 @@ struct Networks;
 impl Screen for Networks {
     type Message = ();
 
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         Text::new("Scanning")
     }
 
@@ -285,7 +285,7 @@ let mut app = App::new(Home);
 app.push(Networks);
 assert!(SCANNING.load(Ordering::Relaxed));
 
-testing::press(Button::Back);
+testing::press(Key::Back);
 app.tick();
 assert!(!SCANNING.load(Ordering::Relaxed));
 assert_eq!(app.depth(), 1);
@@ -294,14 +294,14 @@ assert_eq!(app.depth(), 1);
 **Example — an overlay**
 
 ```rust
-use xpui::{App, NavigationScreen, OverlayPanel, Screen, Text, Element, testing, vstack};
+use xpui::{App, NavigationScreen, OverlayPanel, Screen, Text, View, testing, vstack};
 use xpui::testing::Node;
 
 struct Library;
 
 impl Screen for Library {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         NavigationScreen::new(vstack![12; Text::new("Dune"), Text::new("Emma"), Text::new("Ivanhoe")])
     }
     fn update(&mut self, _message: ()) {}
@@ -314,7 +314,7 @@ struct Sort;
 
 impl Screen for Sort {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         OverlayPanel::new(vstack![0; Text::new("By title")])
     }
     fn update(&mut self, _message: ()) {}
@@ -346,13 +346,13 @@ host reports none, so this calls `App::home_gesture`, as a host with a home key
 of its own would.
 
 ```rust
-use xpui::{App, Screen, Text, Element, finish_screen, testing};
+use xpui::{App, Screen, Text, View, dismiss, testing};
 
 struct Page(&'static str);
 
 impl Screen for Page {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         Text::new(self.0)
     }
     fn update(&mut self, _message: ()) {}
@@ -362,7 +362,7 @@ struct Frontlight;
 
 impl Screen for Frontlight {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         Text::new("Frontlight")
     }
     fn update(&mut self, _message: ()) {}
@@ -370,7 +370,7 @@ impl Screen for Frontlight {
         true
     }
     fn handle_home_gesture(&mut self) -> bool {
-        finish_screen();
+        dismiss();
         true
     }
 }
@@ -408,7 +408,7 @@ flip, so a message applied twice does no harm.
 Describes the screen.
 
 ```text
-fn body(&self) -> impl Element<Self::Message>
+fn body(&self) -> impl View<Self::Message>
 ```
 
 What a screen shows is a function of its state alone. State changes only in
@@ -419,7 +419,9 @@ else: no clock, no file, no device, and no device writes. Time reaches a
 screen as a message from [`tick`](#screentick): read
 [`millis`](renderer.md#millis) there or in `update`, never in a body. A `Cell`
 or `RefCell` the body writes through `&self` breaks the rule by the side door:
-what it would hold is a field that `update` sets.
+what it would hold is a field that `update` sets. Under the `testing` feature
+the runtime holds a body to it: a tree that changed with no update between two
+builds panics, naming the rule, so the test that drives the screen fails.
 
 The tree a body returns is measured, walked and dropped, and the next frame
 builds another, so there is no stored tree to disagree with the screen's
@@ -438,7 +440,7 @@ fn update(&mut self, message: Self::Message)
 The only place state changes. The runtime asks for a repaint after every call,
 so no screen calls `request_update` here. This is also where a screen asks for
 navigation, with [`present`](navigation.md#present) and
-[`finish_screen`](navigation.md#finish_screen).
+[`dismiss`](navigation.md#dismiss).
 
 ### Provided methods
 
@@ -447,15 +449,15 @@ navigation, with [`present`](navigation.md#present) and
 A key, offered to the screen before the runtime applies its own meaning.
 
 ```text
-fn on_key(&self, key: Button) -> Option<Self::Message>
+fn on_key(&self, key: Key) -> Option<Self::Message>
 ```
 
 Return a message to consume the key, or `None` to leave it to the runtime:
 Up and Down move focus, Confirm sends the focused control's message, Left and
 Right nudge a value, and Back closes an open dialog or finishes the screen.
-Every `Button` is offered, `Power`, `NavNext`, `NavPrevious` and the four
+Every `Key` is offered, `Power`, `NavNext`, `NavPrevious` and the four
 `Screen*` directions included, though the runtime gives those no meaning of its
-own. The system back gesture arrives here as `Button::Back`. A key claimed here
+own. The system back gesture arrives here as `Key::Back`. A key claimed here
 repeats while it is held, 500 ms after the press and every 500 ms after that.
 It is offered first even while a value is open for editing or a dialog is up,
 so a screen claiming Up takes it away from the edit, and a screen claiming Back
@@ -466,11 +468,13 @@ keeps it from the dialog.
 A swipe, offered to the screen before the runtime gives it its own meaning.
 
 ```text
-fn on_swipe(&self, _direction: SwipeDir) -> Option<Self::Message>
+fn on_swipe(&self, direction: SwipeDir) -> Option<Self::Message>
 ```
 
-Unclaimed, an up or down swipe moves focus, in whichever direction the host's
-`swipe_moves_selection` chooses, and a left or right one does nothing. No swipe
+Unclaimed, an up or down swipe turns a [`ScrollView`](layout.md#scrollview)'s
+page, or, on a screen with nothing that scrolls, moves focus by one control,
+in whichever direction the host's `swipe_moves_selection` chooses; a left or
+right one does nothing. No swipe
 is offered before the screen's first paint, or while a value is open.
 
 #### `Screen::on_background_tap`
@@ -570,6 +574,9 @@ The screen over this one was popped and this one shows again: build what
 fn on_uncover(&mut self)
 ```
 
+The popped screen is already dropped, so what it held is free for what this
+builds.
+
 #### `Screen::on_exit`
 
 The screen is being popped. A push that hides it calls `on_cover` instead.
@@ -579,7 +586,9 @@ fn on_exit(&mut self)
 ```
 
 A screen covered by a push is not told. It is called before the screen is
-dropped, while the stack still holds the screens below it.
+dropped, while the stack still holds the screens below it. The screen is
+dropped before the one beneath is uncovered, or a replacement it presented
+enters.
 
 #### `Screen::handle_home_gesture`
 
@@ -591,7 +600,7 @@ fn handle_home_gesture(&mut self) -> bool
 
 Return `true` to consume it, and `App` does nothing more. Return `false`, the
 default, and `App` pops every screen down to the root. An overlay claims it and
-calls `finish_screen`, so the gesture closes the overlay and nothing else.
+calls `dismiss`, so the gesture closes the overlay and nothing else.
 `App::tick` reads the gesture from the host's input and offers it here, so no
 screen and no host reads it; a host with another way home calls
 [`App::home_gesture`](app.md#apphome_gesture).

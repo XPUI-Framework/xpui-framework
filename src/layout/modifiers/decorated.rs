@@ -2,7 +2,7 @@
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Ink, Renderer, Shape};
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::view::{Interactions, Node, Stacking, View};
 
 /// How a [`background`](crate::Modifiers::background) paints its shape: not
 /// at all, filled, or outlined. An [`Ink`] is a fill.
@@ -33,7 +33,7 @@ impl From<Ink> for Paint {
 /// # xpui::testing::install();
 /// Modifiers::<()>::padding(Text::new("Done").foreground(Ink::White), 8)
 ///     .background(Shape::Capsule, Ink::Black);
-/// Modifiers::<()>::padding(Text::new("Cover"), 4).border(Shape::Rect, 1);
+/// Modifiers::<()>::padding(Text::new("Cover"), 4).border(1);
 /// ```
 pub struct Decorated<V> {
     child: V,
@@ -113,7 +113,10 @@ impl<V: Node<M>, M> Node<M> for Decorated<V> {
             }
             Some(0) => self.child.render(origin),
             Some(width) if self.behind => {
-                Renderer::stroke_shape(bounds, self.shape, width, self.ink);
+                // An outline of its own: a border round it restyles it.
+                if let Some(width) = super::outline::own(width) {
+                    Renderer::stroke_shape(bounds, self.shape, width, self.ink);
+                }
                 self.child.render(origin);
             }
             Some(width) => {
@@ -132,25 +135,21 @@ impl<V: Node<M>, M> Node<M> for Decorated<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Decorated<V> {}
-impl<V: Node<M>, M> Element<M> for Decorated<V> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Decorated<V> {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{self, DrawOp};
+    use crate::view::engine::Seal;
     use crate::{Modifiers, Text};
 
-    fn shapes(view: impl Element<()>) -> Vec<Option<i32>> {
+    fn shapes(view: impl View<()>) -> Vec<Option<i32>> {
         testing::install();
         testing::reset();
-        let mut node = Element::lower(view);
+        let mut node = View::lower(view, Seal);
         node.measure(Size::new(200, 100));
         node.render(Point::ORIGIN);
         testing::ops_log()
@@ -178,8 +177,8 @@ mod tests {
             shapes(Text::new("a").background(Shape::Capsule, Paint::None)),
             []
         );
-        assert_eq!(shapes(Text::new("a").border(Shape::Rect, 0)), []);
-        assert_eq!(shapes(Text::new("a").border(Shape::Rect, 1)), [Some(1)]);
+        assert_eq!(shapes(Text::new("a").border(0)), []);
+        assert_eq!(shapes(Text::new("a").border(1)), [Some(1)]);
     }
 
     /// An outline is drawn in the ink its paint names.
@@ -188,7 +187,7 @@ mod tests {
         testing::install();
         testing::reset();
         let view = Text::new("a").background(Shape::Capsule, Paint::Stroke(2, Ink::Grey));
-        let mut node = Element::<()>::lower(view);
+        let mut node = View::<()>::lower(view, Seal);
         node.measure(Size::new(200, 100));
         node.render(Point::ORIGIN);
         let inks: Vec<Ink> = testing::ops_log()

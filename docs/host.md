@@ -21,7 +21,7 @@ Implement all five on one type and it satisfies `Host` automatically:
 
 ```rust,no_run
 # use xpui::host::{
-#     Button, Surface, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint, IconRef,
+#     Key, Surface, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint, IconRef,
 #     InputSource,
 #     RowField, SwipeDir, TextMetrics, ThemeMetric,
 # };
@@ -85,9 +85,9 @@ impl Chrome for MyBackend {
 }
 
 impl InputSource for MyBackend {
-#   fn was_pressed(&self, _button: Button) -> bool { false }
-#   fn is_pressed(&self, _button: Button) -> bool { false }
-#   fn was_released(&self, _button: Button) -> bool { false }
+#   fn was_pressed(&self, _button: Key) -> bool { false }
+#   fn is_pressed(&self, _button: Key) -> bool { false }
+#   fn was_released(&self, _button: Key) -> bool { false }
 #   fn has_touch(&self) -> bool { false }
 #   fn has_left_right_keys(&self) -> bool { false }
 #   fn has_keys(&self) -> bool { true }

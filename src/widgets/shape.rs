@@ -3,8 +3,8 @@
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Ink, Renderer, Shape};
-use crate::layout::UNBOUNDED;
-use crate::view::{Element, Node, Stacking};
+use crate::layout::INFINITY;
+use crate::view::{Node, Stacking, View};
 
 /// How a shape view paints, and the size it took.
 struct Painted {
@@ -28,11 +28,7 @@ impl Painted {
         // Greedy, as a shape is: it takes what it is offered, and nothing of
         // an unbounded axis.
         let take = |extent: i32| {
-            if extent >= UNBOUNDED {
-                0
-            } else {
-                extent.max(0)
-            }
+            if extent >= INFINITY { 0 } else { extent.max(0) }
         };
         self.measured = Size::new(take(available.width), take(available.height));
     }
@@ -103,17 +99,8 @@ macro_rules! shape_view {
         }
 
 
-        #[cfg(not(feature = "engine"))]
-        impl<M> crate::view::engine::AnElement<M> for $name {}
-        impl<M> Element<M> for $name {
-
-            #[inline(always)]
-            fn lower(self) -> impl crate::view::Node<M> {
-
-                self
-
-            }
-
+        impl<M> View<M> for $name {
+            crate::view::primitive!(M);
         }
     };
 }
@@ -126,9 +113,10 @@ shape_view!(
     /// [`background`](crate::Modifiers::background).
     ///
     /// ```rust
-    /// # use xpui::{Ink, Modifiers, Rectangle};
+    /// # use xpui::prelude::*;
+    /// # use xpui::Rectangle;
     /// # xpui::testing::install();
-    /// Modifiers::<()>::frame(Rectangle::new().fill(Ink::Grey), 40, 8);
+    /// Modifiers::<()>::frame(Rectangle::new().fill(Ink::Grey), NATURAL.width(40).height(8));
     /// ```
     Rectangle,
     "the rectangle"
@@ -237,7 +225,7 @@ mod tests {
     #[test]
     fn an_unbounded_axis_takes_nothing() {
         let mut bar = Rectangle::new();
-        let ops = drawn(&mut bar, Size::new(30, UNBOUNDED));
+        let ops = drawn(&mut bar, Size::new(30, INFINITY));
         assert_eq!(Node::<()>::size(&bar), Size::new(30, 0));
         assert!(ops.is_empty(), "{ops:?}");
         let mut ring = Circle::new().stroke(2);

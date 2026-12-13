@@ -4,13 +4,13 @@
 mod navigation;
 mod overlay;
 
-pub(crate) use navigation::link_back_arrow;
 pub use navigation::{HintMode, NavigationScreen};
+pub(crate) use navigation::{bar_reach, content_area, link_back_arrow, link_network_sign};
 pub use overlay::OverlayPanel;
 
 use crate::geometry::Point;
-use crate::host::{Button, SwipeDir};
-use crate::view::Element;
+use crate::host::{Key, SwipeDir};
+use crate::view::View;
 
 mod driver;
 mod routing;
@@ -24,7 +24,7 @@ pub(crate) use runtime::{Holds, Rules, Scrolls};
 /// changes it.
 ///
 /// ```rust
-/// # use xpui::{Reading, Screen, Slider, Toggle, Element, vstack};
+/// # use xpui::{Reading, Screen, Slider, Toggle, View, vstack};
 /// # struct Panel { on: bool, brightness: i32 }
 /// #[derive(Clone, Copy)]
 /// enum Msg { Toggle(bool), Brightness(i32) }
@@ -32,7 +32,7 @@ pub(crate) use runtime::{Holds, Rules, Scrolls};
 /// impl Screen for Panel {
 ///     type Message = Msg;
 ///
-///     fn body(&self) -> impl Element<Msg> {
+///     fn body(&self) -> impl View<Msg> {
 ///         vstack![12;
 ///             Toggle::new("Frontlight", self.on, "On", "Off").on_change(Msg::Toggle),
 ///             Slider::new(Reading { value: self.brightness, max: 100 }).on_change(Msg::Brightness),
@@ -62,13 +62,14 @@ pub trait Screen {
     /// no clock, no file, no device. Time arrives as a message from
     /// [`tick`](Screen::tick): read [`millis`](crate::millis) there or in
     /// `update`, never here. A `Cell` or `RefCell` the body writes through
-    /// `&self` breaks the rule by the side door.
+    /// `&self` breaks the rule by the side door. Under `testing`, a tree that
+    /// changes with no update between two builds panics.
     ///
     /// Called once per paint and once per frame that carries input. Built
-    /// fresh rather than stored because `loop_` and `render` may run on
+    /// fresh rather than stored because `run_loop` and `render` may run on
     /// different tasks with no lock between them: a stored tree is one task
     /// walking what the other is replacing.
-    fn body(&self) -> impl Element<Self::Message>;
+    fn body(&self) -> impl View<Self::Message>;
 
     /// Applies a message.
     ///
@@ -81,11 +82,11 @@ pub trait Screen {
     /// Return a message to consume it.
     ///
     /// Consulted **first**, so a screen that wants Up/Down for something other
-    /// than moving focus simply says so. Every [`Button`] is offered, the ones
+    /// than moving focus simply says so. Every [`Key`] is offered, the ones
     /// the runtime has no meaning for included, and the system back gesture
-    /// arrives as [`Button::Back`]. Auto-repeat applies to whatever is claimed
+    /// arrives as [`Key::Back`]. Auto-repeat applies to whatever is claimed
     /// here.
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
         let _ = key;
         None
     }
@@ -95,8 +96,11 @@ pub trait Screen {
     /// Return a message to consume it.
     ///
     /// Consulted **first**, so a screen that pages on a swipe — a reader, say —
-    /// simply claims it and the runtime does not move focus.
-    fn on_swipe(&self, _direction: SwipeDir) -> Option<Self::Message> {
+    /// simply claims it and the runtime does not move focus. Unclaimed, a
+    /// vertical swipe turns a [`ScrollView`](crate::ScrollView)'s page, or,
+    /// on a screen with nothing that scrolls, moves focus by one control.
+    fn on_swipe(&self, direction: SwipeDir) -> Option<Self::Message> {
+        let _ = direction;
         None
     }
 
@@ -166,6 +170,8 @@ pub trait Screen {
 
     /// The screen over this one was popped and this one shows again: build
     /// what [`on_cover`](Screen::on_cover) let go, before the next frame.
+    ///
+    /// The popped screen is already dropped, so what it held is free.
     fn on_uncover(&mut self) {}
 
     /// The screen is being popped. A push that hides it calls

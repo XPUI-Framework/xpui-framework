@@ -2,6 +2,7 @@
 //! width, overlap their neighbours.
 
 use super::*;
+use crate::NATURAL;
 use crate::geometry::{Point, Rect, Size};
 use crate::layout::{HStack, Modifiers};
 use crate::testing::{self, MIN_TOUCH_SIZE};
@@ -14,7 +15,9 @@ const ICON: [u8; 72] = [0; 72];
 /// to 44: every grown area reaches 12 px into its neighbours.
 fn narrow_row() -> (Interactions<u8>, [Rect; 3]) {
     testing::install();
-    let cell = |message: u8| Modifiers::<u8>::frame(Rectangle::new(), 20, 20).on_tap(message);
+    let cell = |message: u8| {
+        Modifiers::<u8>::frame(Rectangle::new(), NATURAL.width(20).height(20)).on_tap(message)
+    };
     let mut row = testing::lower(HStack::new(0).push(cell(0)).push(cell(1)).push(cell(2)));
     Node::<u8>::measure(&mut row, Size::new(60, 20));
     let mut out = Interactions::new(usize::MAX);
@@ -62,7 +65,7 @@ fn a_narrow_tab_takes_every_tap_inside_its_own_bounds() {
     // 101 less three gaps of 8 is 77: four cells of 19, each tap grown 12 px
     // out each side, past the 8-px gap and into the next cell.
     let tabs = (0..4).map(|_| Label::image(Image::new(&ICON, 24, 24), "T"));
-    let mut bar = testing::lower(TabBar::new(tabs, None).on_touch(|index| index));
+    let mut bar = testing::lower(TabBar::new(tabs, None).on_select(|index| index));
     Node::<usize>::measure(&mut bar, Size::new(101, 400));
     let mut out = Interactions::new(usize::MAX);
     Node::<usize>::interactions(&mut bar, Point::new(0, 100), &mut out);
@@ -89,8 +92,9 @@ fn a_narrow_tab_takes_every_tap_inside_its_own_bounds() {
 #[test]
 fn a_control_inside_a_tappable_container_takes_its_own_touches() {
     testing::install();
-    let inner = Modifiers::<u8>::frame(Rectangle::new(), 20, 20).on_tap(1);
-    let mut container = testing::lower(Modifiers::<u8>::frame(inner, 60, 60).on_tap(0));
+    let inner = Modifiers::<u8>::frame(Rectangle::new(), NATURAL.width(20).height(20)).on_tap(1);
+    let mut container =
+        testing::lower(Modifiers::<u8>::frame(inner, NATURAL.width(60).height(60)).on_tap(0));
     Node::<u8>::measure(&mut container, Size::new(60, 60));
     let mut out = Interactions::new(usize::MAX);
     Node::<u8>::interactions(&mut container, Point::new(100, 100), &mut out);
@@ -110,4 +114,32 @@ fn a_control_inside_a_tappable_container_takes_its_own_touches() {
     ] {
         assert_eq!(resolve(&out, at, InputMask::TAP), Some(0), "{at:?}");
     }
+}
+
+/// Previous and Next walk a row from each of three controls side by side;
+/// with nothing focused they walk nothing.
+#[test]
+fn controls_side_by_side_walk_a_row() {
+    let (out, _) = narrow_row();
+    for focus in 0..3 {
+        assert!(walks_a_row(&out, focus), "from {focus}");
+    }
+    assert!(!walks_a_row(&out, usize::MAX));
+}
+
+/// Beside means level and apart: not the row under, and not a control drawn
+/// inside the row, which is level with it but no step along it.
+#[test]
+fn beside_is_level_and_apart() {
+    let row = Rect::new(0, 0, 100, 20);
+    assert!(
+        beside(row, Rect::new(100, 0, 40, 20)),
+        "the control after it"
+    );
+    assert!(beside(Rect::new(100, 0, 40, 20), row), "and before it");
+    assert!(!beside(row, Rect::new(0, 20, 100, 20)), "the row under it");
+    assert!(
+        !beside(row, Rect::new(80, 2, 16, 16)),
+        "a control inside it"
+    );
 }

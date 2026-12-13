@@ -1,10 +1,10 @@
 //! The clock and the battery, as a line of text.
 
+use alloc::borrow::Cow;
 use alloc::string::String;
-use core::marker::PhantomData;
 
-use crate::layout::{HStack, Modifiers, Report};
-use crate::view::{Either, Element, View};
+use crate::layout::{Description, HStack, Modifiers};
+use crate::view::{Either, View};
 use crate::widgets::{Padded, Text};
 
 /// How a clock shows the hour: the reader's choice, which the app passes in.
@@ -29,27 +29,26 @@ pub enum ClockFormat {
 /// ```rust
 /// # use xpui::{ClockFormat, StatusText};
 /// # xpui::testing::install();
-/// let status = StatusText::<()>::new()
+/// let status = StatusText::new()
 ///     .clock(21, 41, ClockFormat::TwelveHour)
 ///     .middle("Wi-Fi")
 ///     .battery(87);
 /// assert_eq!(status.text(), "9:41 PM  Wi-Fi  87%");
 /// ```
-pub struct StatusText<M> {
+pub struct StatusText<'a> {
     clock: Option<(u8, u8, ClockFormat)>,
-    middle: Option<String>,
+    middle: Option<Cow<'a, str>>,
     battery: Option<u8>,
     line: String,
-    message: PhantomData<fn() -> M>,
 }
 
-impl<M> Default for StatusText<M> {
+impl Default for StatusText<'_> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<M> StatusText<M> {
+impl<'a> StatusText<'a> {
     /// A status line with nothing on it yet.
     pub fn new() -> Self {
         StatusText {
@@ -57,7 +56,6 @@ impl<M> StatusText<M> {
             middle: None,
             battery: None,
             line: String::new(),
-            message: PhantomData,
         }
     }
 
@@ -69,7 +67,7 @@ impl<M> StatusText<M> {
     }
 
     /// `text` between the time and the charge.
-    pub fn middle(mut self, text: impl Into<String>) -> Self {
+    pub fn middle(mut self, text: impl Into<Cow<'a, str>>) -> Self {
         self.middle = Some(text.into());
         self.restyle()
     }
@@ -122,18 +120,16 @@ impl<M> StatusText<M> {
     }
 }
 
-impl<M: 'static> View for StatusText<M> {
-    type Message = M;
-
+impl<M: 'static> View<M> for StatusText<'_> {
     /// The line in interface text, cut to the width it is offered; nothing
     /// known is a line of no size, still one child in a stack.
-    fn body(self) -> impl Element<M> {
+    fn body(self) -> impl View<M> {
         if self.line.is_empty() {
             return Either::First(HStack::new(0));
         }
-        let report = Report::new("text", &self.line)
+        let report = Description::new("text", &self.line)
             .state("role", "status")
             .whole();
-        Either::Second(Text::new(self.line).report(report))
+        Either::Second(Text::new(self.line).describe(report))
     }
 }

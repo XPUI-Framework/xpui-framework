@@ -52,10 +52,6 @@ impl<V: Node<M>, M> Node<M> for Probe<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Probe<V> {}
-impl<V: Node<M>, M> crate::view::Element<M> for Probe<V> {
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<V: Node<M>, M> crate::View<M> for Probe<V> {
+    crate::view::primitive!(M);
 }

@@ -1,13 +1,15 @@
 //! A drop-down panel over the current screen.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
 use crate::geometry::{Insets, Point, Rect, Size};
 use crate::host::{Ink, Renderer, ScreenChrome, Shape, Theme, ThemeMetric};
 use crate::layout::{
-    Alignment, Alignment2D, Compressible, Frame, Modifiers, Padding, Report, VStack,
+    Alignment2D, Compressible, Description, FixedFrame, Framed, INFINITY, Modifiers, NATURAL,
+    Padding, VStack,
 };
-use crate::view::{Element, InputMask, Interactions, Node, Scrim, Stacking, Trigger, View};
+use crate::view::engine::Seal;
+use crate::view::{InputMask, Interactions, Node, Scrim, Stacking, Trigger, View};
 use crate::widgets::Rectangle;
 
 /// Thickness of the rule marking the panel's bottom edge.
@@ -44,7 +46,7 @@ pub struct OverlayPanel<'a, M> {
     /// The content, inset into the band under the header.
     content: Padding<'a, M>,
     /// `None` defers to the activity's localized title.
-    title: Option<String>,
+    title: Option<Cow<'a, str>>,
     /// Sent when the preserved screen below the panel is tapped.
     scrim_tap: Option<M>,
     /// How that preserved screen is painted.
@@ -53,7 +55,7 @@ pub struct OverlayPanel<'a, M> {
 
 impl<'a, M: Clone + 'static> OverlayPanel<'a, M> {
     /// A panel holding `content`, dropping down over the screen beneath.
-    pub fn new(content: impl Element<M> + 'a) -> Self {
+    pub fn new(content: impl View<M> + 'a) -> Self {
         let side = Theme::metric(ThemeMetric::ContentSidePadding);
         let header =
             Theme::metric(ThemeMetric::TopPadding) + Theme::metric(ThemeMetric::HeaderHeight);
@@ -103,40 +105,40 @@ impl<'a, M: Clone + 'static> OverlayPanel<'a, M> {
     /// Overrides the header title.
     ///
     /// Prefer the activity's own, already translated, title.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
+    pub fn title(mut self, title: impl Into<Cow<'a, str>>) -> Self {
         self.title = Some(title.into());
         self
     }
 }
 
-impl<'a, M: Clone + 'static> View for OverlayPanel<'a, M> {
-    type Message = M;
-
+impl<'a, M: Clone + 'static> View<M> for OverlayPanel<'a, M> {
     /// The band, cleared and edged, over the strip below it, where the screen
     /// it dropped over still shows: both the dimming and the dismiss target
     /// are that strip, so the region a tap closes is the region that looks
     /// tappable.
-    fn body(self) -> impl Element<M> {
+    fn body(self) -> impl View<M> {
         let report =
-            Report::new("dialog", self.title.as_deref().unwrap_or("")).state("role", "panel");
+            Description::new("dialog", self.title.as_deref().unwrap_or("")).state("role", "panel");
         // A solid rule along the bottom edge, so the panel reads as a
         // drop-down over the content rather than a partial repaint.
-        let edge =
-            Modifiers::<M>::frame(Rectangle::new(), 0, EDGE_THICKNESS).report(Report::none());
+        let edge = Modifiers::<M>::frame(Rectangle::new(), NATURAL.height(EDGE_THICKNESS))
+            .describe(Description::none());
         // As wide as it is offered, and no taller, whatever the content:
         // what does not fit runs off the band's bottom. The frame keeps the
         // band to its own height in the stack, where only the strip grows.
-        let band = Frame::new(
-            Compressible::vertical(Element::lower(
+        let band = Framed::fixed(
+            Compressible::vertical(View::lower(
                 self.content.background_view(Header(self.title)),
+                Seal,
             ))
-            .fill_width(Alignment::Start),
+            .frame(NATURAL.max_width(INFINITY).alignment(Alignment2D::LEADING)),
+            FixedFrame::NATURAL,
         )
         // Clears only the band, so the screen underneath survives.
         .background(Shape::Rect, Ink::White)
         .overlay(edge)
         .align(Alignment2D::BOTTOM_LEADING)
-        .report(report);
+        .describe(report);
         let below = Below {
             dim: self.scrim == Scrim::Dim,
             tap: self.scrim_tap,
@@ -148,11 +150,11 @@ impl<'a, M: Clone + 'static> View for OverlayPanel<'a, M> {
 
 /// The screen's header, drawn by the host across the top of the panel: the
 /// title given, or the screen's own.
-struct Header(Option<String>);
+struct Header<'a>(Option<Cow<'a, str>>);
 
 #[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::ANode<M> for Header {}
-impl<M> Node<M> for Header {
+impl<M> crate::view::engine::ANode<M> for Header<'_> {}
+impl<M> Node<M> for Header<'_> {
     fn measure(&mut self, _available: Size) {}
 
     fn size(&self) -> Size {
@@ -167,13 +169,8 @@ impl<M> Node<M> for Header {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for Header {}
-impl<M> Element<M> for Header {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<M> View<M> for Header<'_> {
+    crate::view::primitive!(M);
 }
 
 /// The strip below the panel, as much as it is offered, dimmed or left as
@@ -225,11 +222,6 @@ impl<M: Clone> Node<M> for Below<M> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M: Clone> crate::view::engine::AnElement<M> for Below<M> {}
-impl<M: Clone> Element<M> for Below<M> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<M: Clone> View<M> for Below<M> {
+    crate::view::primitive!(M);
 }

@@ -4,9 +4,10 @@ use alloc::boxed::Box;
 
 use super::App;
 use crate::geometry::Point;
-use crate::host::{Renderer, ValueMode, set_value_mode};
+use crate::host::{Renderer, ValueMode, Walk, set_value_mode};
 use crate::screen::{Driver, Runtime, Screen};
-use crate::view::{Element, Node};
+use crate::view::engine::Seal;
+use crate::view::{Node, View};
 
 /// The screen a splash is: its view, painted on a clear panel, and nothing
 /// to do. A driver of its own rather than a [`Screen`] in a [`Runtime`], so
@@ -17,13 +18,13 @@ struct Splash<V>(V);
 impl<V: Node<()>> Driver for Splash<V> {
     fn on_enter(&mut self) {}
 
-    fn loop_(&mut self) {}
+    fn run_loop(&mut self) {}
 
     fn on_exit(&mut self) {}
 
     fn render(&mut self) {
         Renderer::clear();
-        set_value_mode(ValueMode::None);
+        set_value_mode(ValueMode::None, Walk::Column);
         self.0.measure(Renderer::screen_size());
         self.0.render(Point::ORIGIN);
     }
@@ -54,12 +55,12 @@ impl App {
     /// still gets the screen, on the first [`tick`](App::tick).
     ///
     /// ```rust
-    /// # use xpui::{App, LoadingView, Screen, Text, Element};
+    /// # use xpui::{App, LoadingView, Screen, Text, View};
     /// # use xpui::testing::Node;
     /// # struct Puzzle;
     /// # impl Screen for Puzzle {
     /// #     type Message = ();
-    /// #     fn body(&self) -> impl Element<()> { Text::new("Puzzle") }
+    /// #     fn body(&self) -> impl View<()> { Text::new("Puzzle") }
     /// #     fn update(&mut self, _: ()) {}
     /// # }
     /// # xpui::testing::install();
@@ -69,10 +70,10 @@ impl App {
     /// assert_eq!(app.depth(), 1);
     /// ```
     pub fn splash<S: Screen + 'static>(
-        view: impl Element<()> + 'static,
+        view: impl View<()> + 'static,
         build: impl FnOnce() -> S + 'static,
     ) -> Self {
-        let mut app = App::start(Box::new(Splash(Element::lower(view))));
+        let mut app = App::start(Box::new(Splash(View::lower(view, Seal))));
         app.build = Some(Box::new(move || {
             Box::new(Runtime::new(build())) as Box<dyn Driver>
         }));
@@ -100,7 +101,7 @@ fn swap_in(app: &mut App) -> bool {
     let screen = build();
     // Popped before the push, so the splash's slot goes to the screen and the
     // screen is the root, with no way back to a message.
-    drop(app.pop(false));
+    drop(app.pop());
     app.push_driver(screen, false);
     true
 }
@@ -109,14 +110,15 @@ fn swap_in(app: &mut App) -> bool {
 mod tests {
     use super::Splash;
     use crate::screen::Driver;
-    use crate::view::Element;
+    use crate::view::View;
+    use crate::view::engine::Seal;
     use crate::{LoadingView, testing};
 
     #[test]
     fn a_splash_is_its_view_painted_on_a_clear_panel() {
         // What a splash keeps on the heap is its view: no screen runtime,
         // whose focus, scroll and input handling a splash never uses.
-        let view = Element::lower(LoadingView::<()>::new("Making a puzzle"));
+        let view = View::lower(LoadingView::new("Making a puzzle"), Seal);
         let alone = size_of_val(&view);
         testing::install();
         testing::reset();

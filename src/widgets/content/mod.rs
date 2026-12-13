@@ -8,7 +8,8 @@ mod stat_tile;
 
 pub use group_box::GroupBox;
 pub use labeled_content::LabeledContent;
-pub use progress_view::ProgressView;
+pub(crate) use progress_view::Ring;
+pub use progress_view::{Circular, Linear, ProgressView};
 pub use stat_tile::StatTile;
 
 use crate::host::{Font, Theme, ThemeMetric};

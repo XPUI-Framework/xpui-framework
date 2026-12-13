@@ -9,8 +9,9 @@ use super::metrics::{
 };
 use super::ops::{DrawOp, RectKind};
 use super::state::{
-    CAN_GO_BACK, FINISHES, HAS_KEYS, HAS_LEFT_RIGHT_KEYS, HAS_TOUCHSCREEN, HELD, HOME_GESTURE, NOW,
-    PRESENTS, PRESSED, SWIPE, SWIPE_MOVES_SELECTION, UNAVAILABLE_TEXT, mark_read, push,
+    CAN_GO_BACK, FINISHES, HAS_KEYS, HAS_LEFT_RIGHT_KEYS, HAS_TOUCHSCREEN, HELD, HOME_GESTURE,
+    LONG, NOW, PRESENTS, PRESSED, REFRESHES, SWIPE, SWIPE_MOVES_SELECTION, UNAVAILABLE_TEXT,
+    mark_read, push,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{
@@ -18,7 +19,7 @@ use crate::host::{
     TextMetrics,
 };
 use crate::screen::Driver;
-use crate::{Button, SwipeDir};
+use crate::{Key, SwipeDir};
 
 /// The fake host.
 pub struct TestHost;
@@ -172,17 +173,18 @@ impl Surface for TestHost {
     }
 
     fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink) {
+        // As wide as it is drawn: a width of 0 is a pixel on every host.
         push(DrawOp::ThickLine {
             from,
             to,
-            width,
+            width: width.max(1),
             ink,
         });
     }
 
-    fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink) {
+    fn fill_triangle(&self, first: Point, second: Point, third: Point, ink: Ink) {
         push(DrawOp::Triangle {
-            corners: [a, b, c],
+            corners: [first, second, third],
             ink,
         });
     }
@@ -199,6 +201,10 @@ impl Surface for TestHost {
             style,
             ink,
         });
+    }
+
+    fn refresh(&self) {
+        REFRESHES.with(|count| count.set(count.get() + 1));
     }
 }
 
@@ -234,7 +240,7 @@ impl Navigator for TestHost {
         "Test"
     }
 
-    fn finish(&self) {
+    fn dismiss(&self) {
         FINISHES.with(|count| count.set(count.get() + 1));
     }
 
@@ -256,18 +262,28 @@ impl Navigator for TestHost {
 /// reads the same all frame, and `next_frame`, `reset` or the next write after
 /// a read is what ends it.
 impl InputSource for TestHost {
-    fn was_pressed(&self, button: Button) -> bool {
+    fn was_pressed(&self, button: Key) -> bool {
         mark_read();
         PRESSED.with(|pressed| pressed.get() == Some(button))
     }
 
-    fn is_pressed(&self, button: Button) -> bool {
+    fn is_pressed(&self, button: Key) -> bool {
         // A level, not an edge: it stays true until the test lets go, which is
         // what auto-repeat reads.
         HELD.with(|held| held.get() == Some(button))
     }
 
-    fn was_released(&self, _button: Button) -> bool {
+    fn long_pressed(&self, button: Key) -> bool {
+        LONG.with(|long| long.get() == Some(true))
+            && PRESSED.with(|pressed| pressed.get() == Some(button))
+    }
+
+    fn double_pressed(&self, button: Key) -> bool {
+        LONG.with(|long| long.get() == Some(false))
+            && PRESSED.with(|pressed| pressed.get() == Some(button))
+    }
+
+    fn was_released(&self, _button: Key) -> bool {
         false
     }
 

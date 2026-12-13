@@ -1,17 +1,21 @@
-//! Many views from one closure, pushed into a stack as its children.
+//! Many views from one closure, pushed into a stack as its children, or
+//! handed to a [`LazyVStack`](crate::LazyVStack) to build as they show.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use crate::geometry::{Point, Size};
-use crate::view::{Children, Element, Interactions, Node};
+use crate::view::engine::Seal;
+use crate::view::{Children, Interactions, Node, View};
 
-/// A view for each item, pushed into a stack as that many children.
+/// A view for each item: the items and the closure that makes one, kept
+/// until something builds them.
 ///
-/// Built once, when the tree is: pushed into a [`VStack`](crate::VStack),
-/// [`HStack`](crate::HStack) or [`ZStack`](crate::ZStack), it becomes that
-/// stack's children, spaced and aligned as the stack's own. Standing alone it
-/// lays them out top to bottom.
+/// Pushed into a [`VStack`](crate::VStack), [`HStack`](crate::HStack) or
+/// [`ZStack`](crate::ZStack), it becomes that stack's children, every one
+/// built when the tree is, spaced and aligned as the stack's own. Standing
+/// alone it lays them out top to bottom. Over a range of indices, handed to a
+/// [`LazyVStack`](crate::LazyVStack), only the rows in sight are built.
 ///
 /// ```rust
 /// # use xpui::{ForEach, Text, VStack, vstack};
@@ -22,33 +26,109 @@ use crate::view::{Children, Element, Interactions, Node};
 ///     ForEach::new(shelves, Text::new),
 /// ];
 /// ```
-pub struct ForEach<'a, M> {
-    children: Vec<Box<dyn Node<M> + 'a>>,
+pub struct ForEach<I, F> {
+    pub(crate) items: I,
+    pub(crate) make: F,
+}
+
+impl<I: IntoIterator, F> ForEach<I, F> {
+    /// The view `make` builds for each of `items`.
+    pub fn new<E>(items: I, make: F) -> Self
+    where
+        F: Fn(I::Item) -> E,
+    {
+        ForEach { items, make }
+    }
+}
+
+impl<M, I, F, E> View<M> for ForEach<I, F>
+where
+    I: IntoIterator,
+    F: Fn(I::Item) -> E,
+    E: View<M>,
+{
+    fn body(self) -> impl View<M> {
+        spread(self)
+    }
+
+    #[inline(always)]
+    fn lower(self, _: Seal) -> impl Node<M> {
+        spread(self)
+    }
+}
+
+/// What a [`ForEach`] lowers to: its items, each lowered by `build` when a
+/// stack takes them or when it is laid out on its own.
+pub(crate) struct Spread<I, G, N> {
+    items: Option<I>,
+    build: G,
+    /// Built on the first measure, when it stands alone.
+    nodes: Vec<N>,
     measured: Size,
 }
 
-impl<'a, M: 'a> ForEach<'a, M> {
-    /// The element `make` builds for each of `items`.
-    pub fn new<T, E: Element<M> + 'a>(
-        items: impl IntoIterator<Item = T>,
-        make: impl Fn(T) -> E,
-    ) -> Self {
-        ForEach {
-            children: items
+fn spread<M, I, F, E>(each: ForEach<I, F>) -> impl Node<M> + View<M>
+where
+    I: IntoIterator,
+    F: Fn(I::Item) -> E,
+    E: View<M>,
+{
+    let make = each.make;
+    let build = move |item| View::lower(make(item), Seal);
+    Spread {
+        items: Some(each.items),
+        nodes: none_from(&build),
+        build,
+        measured: Size::ZERO,
+    }
+}
+
+/// An empty list of what `build` makes, so the node's type is named by it.
+fn none_from<A, N>(_: &impl Fn(A) -> N) -> Vec<N> {
+    Vec::new()
+}
+
+impl<I: IntoIterator, G: Fn(I::Item) -> N, N> Spread<I, G, N> {
+    /// Its views, built if they are not yet.
+    fn built(&mut self) -> &mut Vec<N> {
+        if let Some(items) = self.items.take() {
+            self.nodes.extend(items.into_iter().map(&self.build));
+        }
+        &mut self.nodes
+    }
+
+    /// Its views, each in a box of its own, for a stack to take.
+    fn boxed<'b, M>(&mut self) -> Vec<Box<dyn Node<M> + 'b>>
+    where
+        N: Node<M> + 'b,
+    {
+        match self.items.take() {
+            Some(items) => items
                 .into_iter()
-                .map(|item| Box::new(Element::lower(make(item))) as Box<dyn Node<M> + 'a>)
+                .map(|item| (self.build)(item).into_box())
                 .collect(),
-            measured: Size::ZERO,
+            None => self.nodes.drain(..).map(Node::into_box).collect(),
         }
     }
 }
 
 #[cfg(not(feature = "engine"))]
-impl<'a, M> crate::view::engine::ANode<M> for ForEach<'a, M> {}
-impl<'a, M> Node<M> for ForEach<'a, M> {
+impl<M, I, G, N> crate::view::engine::ANode<M> for Spread<I, G, N>
+where
+    I: IntoIterator,
+    G: Fn(I::Item) -> N,
+    N: Node<M>,
+{
+}
+impl<M, I, G, N> Node<M> for Spread<I, G, N>
+where
+    I: IntoIterator,
+    G: Fn(I::Item) -> N,
+    N: Node<M>,
+{
     fn measure(&mut self, available: Size) {
         let mut size = Size::ZERO;
-        for child in &mut self.children {
+        for child in self.built() {
             child.measure(available);
             size = Size::new(
                 size.width.max(child.size().width),
@@ -64,7 +144,7 @@ impl<'a, M> Node<M> for ForEach<'a, M> {
 
     fn render(&self, origin: Point) {
         let mut at = origin;
-        for child in &self.children {
+        for child in &self.nodes {
             child.render(at);
             at = at.offset(0, child.size().height);
         }
@@ -72,7 +152,7 @@ impl<'a, M> Node<M> for ForEach<'a, M> {
 
     fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
         let mut at = origin;
-        for child in &mut self.children {
+        for child in &mut self.nodes {
             child.interactions(at, out);
             at = at.offset(0, child.size().height);
         }
@@ -82,24 +162,40 @@ impl<'a, M> Node<M> for ForEach<'a, M> {
     where
         Self: 'b,
     {
-        Some(core::mem::take(&mut self.children))
+        Some(self.boxed())
     }
 
-    fn into_children<'b>(self) -> Children<'b, Self, M>
+    fn into_children<'b>(mut self) -> Children<'b, Self, M>
     where
         Self: 'b,
     {
-        Children::Many(self.children)
+        Children::Many(self.boxed())
+    }
+
+    /// Straight into the stack's own list: built one at a time, with no list
+    /// of their own on the way.
+    fn push_into<'b>(mut self, children: &mut Vec<Box<dyn Node<M> + 'b>>)
+    where
+        Self: 'b,
+    {
+        match self.items.take() {
+            Some(items) => {
+                for item in items {
+                    children.push((self.build)(item).into_box());
+                }
+            }
+            None => children.extend(self.nodes.drain(..).map(Node::into_box)),
+        }
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for ForEach<'_, M> {}
-impl<M> Element<M> for ForEach<'_, M> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M, I, G, N> View<M> for Spread<I, G, N>
+where
+    I: IntoIterator,
+    G: Fn(I::Item) -> N,
+    N: Node<M>,
+{
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]
@@ -131,7 +227,8 @@ mod tests {
     /// stack's children: none of them turns it into a column.
     #[test]
     fn wrapped_it_is_still_the_stacks_children() {
-        use crate::view::{Either, ViewExt};
+        use crate::layout::Modifiers;
+        use crate::view::Either;
         testing::install();
         let three = || ForEach::new(0..3, |_| Text::new("bb"));
         let wide = Size::new(6 + 3 * 12 + 3 * 10, 17);
@@ -159,9 +256,19 @@ mod tests {
     #[test]
     fn standing_alone_it_is_a_column() {
         testing::install();
-        let mut column: ForEach<()> = ForEach::new(["x", "yy"], Text::new);
+        let mut column =
+            Node::<()>::into_box(View::lower(ForEach::new(["x", "yy"], Text::new), Seal));
         column.measure(Size::new(300, 300));
         assert_eq!(column.size(), Size::new(12, 34));
+        column.render(Point::ORIGIN);
+        let ys: Vec<i32> = testing::ops_log()
+            .into_iter()
+            .filter_map(|op| match op {
+                crate::testing::DrawOp::Text { origin, .. } => Some(origin.y),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ys, [0, 17], "one under the other");
         let mut layers: ZStack<()> = zstack![ForEach::new(0..2, |_| Text::new("z"))];
         layers.measure(Size::new(300, 300));
         assert_eq!(layers.size(), Size::new(6, 17), "laid over one another");

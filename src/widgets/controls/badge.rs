@@ -1,17 +1,22 @@
 //! A small plaque whose look says the state of what it labels.
 
-use alloc::string::String;
-
-use core::marker::PhantomData;
+use alloc::borrow::Cow;
 
 use crate::geometry::{Insets, Rect};
 use crate::host::{Font, Ink, Shape};
-use crate::layout::{Modifiers, Report};
-use crate::view::{Element, View};
+use crate::layout::{Description, Modifiers};
+use crate::view::View;
 use crate::widgets::Text;
 use crate::widgets::{Canvas, Pen};
 
 /// What a [`Badge`] says about the thing it labels.
+///
+/// ```rust
+/// # use xpui::{Badge, BadgeState};
+/// # xpui::testing::install();
+/// let _ = Badge::new("3").state(BadgeState::Done);
+/// assert_eq!(BadgeState::default(), BadgeState::Todo);
+/// ```
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum BadgeState {
     /// Still to do: an outlined plaque.
@@ -24,8 +29,12 @@ pub enum BadgeState {
     Wrong,
 }
 
-/// Room around the text, each side.
+/// Room above and below the text.
 const PAD: i32 = 4;
+
+/// Room across the text, each side: the widest edge, a wrong badge's `PAD`,
+/// and 2 px of paper inside it.
+const SIDE: i32 = PAD + 2;
 
 /// A short label on a rounded plaque, its state shown by the plaque itself
 /// rather than described in a sentence: a row's clue, a count, a tag.
@@ -39,23 +48,21 @@ const PAD: i32 = 4;
 /// # use xpui::{Badge, BadgeState};
 /// # xpui::testing::install();
 /// # let (count, met) = (3, true);
-/// Badge::<()>::new(xpui::join!(count)).state(if met { BadgeState::Done } else { BadgeState::Todo });
+/// Badge::new(xpui::join!(count)).state(if met { BadgeState::Done } else { BadgeState::Todo });
 /// ```
-pub struct Badge<M> {
-    text: Text,
+pub struct Badge<'a> {
+    text: Text<'a>,
     font: Font,
     state: BadgeState,
-    message: PhantomData<fn() -> M>,
 }
 
-impl<M> Badge<M> {
+impl<'a> Badge<'a> {
     /// A badge showing `text`, to do.
-    pub fn new(text: impl Into<String>) -> Self {
+    pub fn new(text: impl Into<Cow<'a, str>>) -> Self {
         Badge {
             text: Text::new(text).bold(),
             font: Font::ui().bold(),
             state: BadgeState::Todo,
-            message: PhantomData,
         }
     }
 
@@ -80,15 +87,16 @@ impl<M> Badge<M> {
     }
 }
 
-impl<M: 'static> View for Badge<M> {
-    type Message = M;
-
-    /// The text with `PAD` round it, at least as wide as it is tall, on a
-    /// plaque of rounded fills whose corners are a quarter of its height.
-    fn body(self) -> impl Element<M> {
+impl<M: 'static> View<M> for Badge<'_> {
+    /// The text with `PAD` above and below it and `SIDE` to each side, at
+    /// least as wide as it is tall, on a plaque of rounded fills whose
+    /// corners are a quarter of its height. Across, a glyph's ink reaches the
+    /// end of its advance, so paper is kept there in every state; above and
+    /// below, the line's own leading keeps it.
+    fn body(self) -> impl View<M> {
         let height = self.font.line_height() + 2 * PAD;
         let state = self.state;
-        let report = Report::new("badge", self.text.as_str()).state(
+        let report = Description::new("badge", self.text.as_str()).state(
             "state",
             match state {
                 BadgeState::Todo => "todo",
@@ -96,13 +104,23 @@ impl<M: 'static> View for Badge<M> {
                 BadgeState::Wrong => "wrong",
             },
         );
+        // At least as wide as it is tall: the width the text paints at is a
+        // font metric, so what a short text lacks is padding, split as
+        // centring splits it, the odd pixel on the right.
+        let text_width = self.font.text_width(self.text.as_str());
+        let slack = (height - text_width - 2 * SIDE).max(0);
+        let insets = Insets {
+            top: PAD,
+            right: SIDE + slack - slack / 2,
+            bottom: PAD,
+            left: SIDE + slack / 2,
+        };
         self.text
-            .padding(PAD)
-            .frame_min(height, 0)
+            .padding(insets)
             .background_view(Canvas::new(move |pen: &Pen, plaque: Rect| {
                 plaque_of(pen, plaque, state)
             }))
-            .report(report)
+            .describe(report)
     }
 }
 
@@ -116,14 +134,20 @@ fn plaque_of(pen: &Pen, plaque: Rect, state: BadgeState) {
         let shape = Shape::Rounded((radius - inset).max(0));
         pen.fill(plaque.inset(Insets::all(inset)), shape, ink);
     };
-    layer(0, Ink::Black);
+    // The edge's width, the white or grey inset inside the ink: a `.border`
+    // round it sets that width.
+    let edge = crate::layout::claim_outline;
     match state {
-        BadgeState::Todo => layer(2, Ink::White),
-        BadgeState::Done => {}
+        BadgeState::Todo => {
+            layer(0, Ink::Black);
+            layer(edge(2), Ink::White);
+        }
+        BadgeState::Done => layer(0, Ink::Black),
         // Grey only round the edge, inside a 1 px ink line: text over a
         // dither breaks up.
         BadgeState::Wrong => {
-            layer(1, Ink::Grey);
+            layer(0, Ink::Black);
+            layer(edge(1), Ink::Grey);
             layer(PAD, Ink::White);
         }
     }

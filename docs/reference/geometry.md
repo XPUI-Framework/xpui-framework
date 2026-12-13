@@ -1,7 +1,7 @@
 # Geometry
 
 The four value types layout and drawing share: a position, a size, a rectangle
-and an inset. All coordinates are `i32` logical screen pixels in the current
+and an inset; and the set of edges a modifier names. All coordinates are `i32` logical screen pixels in the current
 orientation, the same space the host draws in, with the origin at the top-left
 corner and `y` growing downwards.
 
@@ -19,12 +19,13 @@ from [`Theme::content_area`](theme.md#themecontent_area).
 | [`Size`](#size) | A width and height, clamped at zero by every constructor. |
 | [`Rect`](#rect) | A positioned, sized region. |
 | [`Insets`](#insets) | Space inset equally or individually on each edge. |
+| [`Edges`](#edges) | Some edges of a view, one or several, as SwiftUI's `Edge.Set`. |
 
 ## Edges and clamping
 
-**A rect's right and bottom edges are outside it.** A rect at `x` with width
-`w` covers the columns `x` to `x + w - 1`; [`Rect::right`](#rectright) is
-`x + w`, the first column outside. [`contains`](#rectcontains) and
+**A rect's right and bottom edges are outside it.** A rect at `x` with
+`width` covers the columns `x` to `x + width - 1`; [`Rect::right`](#rectright)
+is `x + width`, the first column outside. [`contains`](#rectcontains) and
 [`intersects`](#rectintersects) agree on this, so two rects that merely touch
 do not overlap, and rects laid edge to edge tile without a shared pixel.
 
@@ -372,13 +373,13 @@ the right and bottom edges as outside.
 ```rust
 use xpui::{Point, Rect};
 
-let a = Rect::new(0, 0, 100, 100);
+let square = Rect::new(0, 0, 100, 100);
 
-assert!(a.intersects(Rect::new(99, 99, 10, 10)));   // one pixel shared
-assert!(!a.intersects(Rect::new(100, 0, 10, 10)));  // touching the right edge
-assert!(!a.intersects(Rect::new(0, 100, 10, 10)));  // touching the bottom edge
-assert!(a.intersects(Rect::new(-10, -10, 200, 200))); // around it
-assert!(a.intersects(Rect::new(50, 50, 0, 0)));     // empty, but inside
+assert!(square.intersects(Rect::new(99, 99, 10, 10)));   // one pixel shared
+assert!(!square.intersects(Rect::new(100, 0, 10, 10)));  // touching the right edge
+assert!(!square.intersects(Rect::new(0, 100, 10, 10)));  // touching the bottom edge
+assert!(square.intersects(Rect::new(-10, -10, 200, 200))); // around it
+assert!(square.intersects(Rect::new(50, 50, 0, 0)));     // empty, but inside
 assert!(!Rect::new(50, 50, 0, 0).contains(Point::new(50, 50)));
 ```
 
@@ -401,7 +402,9 @@ pub struct Insets
 | `Insets::ZERO` | No inset on any edge. |
 
 Insets are not clamped: a negative one grows a rect under
-[`Rect::inset`](#rectinset). [`Padding`](layout.md#padding) takes one.
+[`Rect::inset`](#rectinset). [`modified::Padding`](layout.md#modifiedpadding) takes one, and so does
+[`padding`](modifiers.md#modifierspadding), which also takes a plain `i32`
+for the same inset on every edge.
 
 **Example — building insets**
 
@@ -472,4 +475,42 @@ let inner = Size::new(480, 40).shrink(insets.horizontal(), insets.vertical());
 assert_eq!(inner, Size::new(448, 32));
 ```
 
-**See also:** [`Rect::inset`](#rectinset), [`Padding`](layout.md#padding)
+**See also:** [`Rect::inset`](#rectinset), [`modified::Padding`](layout.md#modifiedpadding)
+
+## `Edges`
+
+Some edges of a view, one or several, as SwiftUI's `Edge.Set`.
+
+```text
+pub struct Edges(u8)
+```
+
+| Constant | Abstract |
+|---|---|
+| `Edges::TOP` | The top edge. |
+| `Edges::LEADING` | The leading (left) edge. |
+| `Edges::BOTTOM` | The bottom edge. |
+| `Edges::TRAILING` | The trailing (right) edge. |
+| `Edges::HORIZONTAL` | Leading and trailing. |
+| `Edges::VERTICAL` | Top and bottom. |
+| `Edges::ALL` | Every edge. |
+
+What [`padding_edges`](modifiers.md#modifierspadding_edges),
+[`margin_edges`](modifiers.md#modifiersmargin_edges) and
+[`border_edges`](modifiers.md#modifiersborder_edges) take, with an amount for
+the edges named and none for the others. Join edges with `|`. Leading is the
+left and trailing the right: XPUI lays out left to right only. `Edges` is
+`Copy`, `Debug` and `Eq`.
+
+```rust
+use xpui::{Edges, Modifiers, Text, VStack, vstack};
+
+# xpui::testing::install();
+let shelf: VStack<()> = vstack![0;
+    Text::new("Dune").padding_edges(Edges::TOP | Edges::LEADING, 4),
+    Text::new("Emma").border_edges(Edges::BOTTOM, 1),
+];
+```
+
+An amount on every edge needs no `Edges`: `.padding(8)`. Uneven amounts are
+an [`Insets`](#insets): `.padding(Insets { top: 4, left: 8, ..Insets::ZERO })`.

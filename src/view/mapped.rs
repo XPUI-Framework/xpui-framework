@@ -1,14 +1,15 @@
 //! A component's messages translated into its parent's, and the other
-//! chainable helpers every element has.
+//! chainable helpers every view has.
 
 use alloc::boxed::Box;
 
-use super::{AnyElement, Children, Element, Interactions, Node, Stacking};
+use super::engine::Seal;
+use super::{AnyView, Children, Interactions, Node, Stacking, View};
 use crate::geometry::{Point, Size};
 
 /// A component's view, with its messages translated into its parent's.
 ///
-/// Built by [`ViewExt::map`].
+/// Built by [`Modifiers::map`](crate::Modifiers::map).
 pub struct Mapped<V, N, M, F = fn(N) -> M> {
     inner: V,
     convert: F,
@@ -80,102 +81,50 @@ where
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V, N, M, F> crate::view::engine::AnElement<M> for Mapped<V, N, M, F>
+impl<V, N, M, F> View<M> for Mapped<V, N, M, F>
 where
     V: Node<N>,
     F: Fn(N) -> M + Copy + 'static,
     N: 'static,
     M: 'static,
 {
+    crate::view::primitive!(M);
 }
-impl<V, N, M, F> Element<M> for Mapped<V, N, M, F>
+
+/// [`Modifiers::boxed`](crate::Modifiers::boxed)'s body.
+#[inline(always)]
+pub(crate) fn boxed<'a, M, V: View<M> + 'a>(view: V) -> AnyView<'a, M>
 where
-    V: Node<N>,
-    F: Fn(N) -> M + Copy + 'static,
-    N: 'static,
-    M: 'static,
+    M: 'a,
 {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
+    AnyView(Node::into_box(view.lower(Seal)))
+}
+
+/// [`Modifiers::map`](crate::Modifiers::map)'s body.
+#[inline(always)]
+pub(crate) fn map<M, P, V: View<M>>(view: V, convert: fn(M) -> P) -> Mapped<impl Node<M>, M, P> {
+    Mapped {
+        inner: view.lower(Seal),
+        convert,
+        message: core::marker::PhantomData,
     }
 }
 
-/// Chainable helpers available on every view.
-pub trait ViewExt<M>: Element<M> {
-    /// Erase this view's type, for collecting views of different shapes.
-    fn boxed<'a>(self) -> AnyElement<'a, M>
-    where
-        Self: 'a,
-        M: 'a,
-    {
-        AnyElement(Box::new(self.lower()))
-    }
-
-    /// Translate this view's messages into another type.
-    ///
-    /// This is what lets a component own its state and its own message enum
-    /// while still composing into a screen:
-    ///
-    /// ```rust
-    /// # use xpui::{Modifiers, Text, VStack, Element, ViewExt, vstack};
-    /// # #[derive(Clone, Copy)]
-    /// # enum UnitMsg { Cycle }
-    /// # #[derive(Clone, Copy)]
-    /// # enum Msg { Units(UnitMsg) }
-    /// # struct Units;
-    /// # impl Units {
-    /// #     fn view(&self, _bytes: i32) -> impl Element<UnitMsg> + use<> {
-    /// #         Text::new("1 KiB").on_tap(UnitMsg::Cycle)
-    /// #     }
-    /// # }
-    /// # xpui::testing::install();
-    /// # let (units, free) = (Units, 1024);
-    /// # let _: VStack<Msg> =
-    /// vstack![8; units.view(free).map(Msg::Units)]
-    /// # ;
-    /// ```
-    fn map<P>(self, convert: fn(M) -> P) -> Mapped<impl Node<M>, M, P> {
-        Mapped {
-            inner: self.lower(),
-            convert,
-            message: core::marker::PhantomData,
-        }
-    }
-
-    /// Translate this view's messages into another type, handing `context`
-    /// along: the row a component stands for, so each row's messages say
-    /// which.
-    ///
-    /// ```rust
-    /// # use xpui::{Modifiers, Text, VStack, ViewExt, vstack};
-    /// #[derive(Clone, Copy)]
-    /// enum RowMsg { Open, Delete }
-    /// #[derive(Clone, Copy)]
-    /// enum Msg { Row(usize, RowMsg) }
-    ///
-    /// # xpui::testing::install();
-    /// let row = |index: usize| Text::new("Emma").on_tap(RowMsg::Open).map_with(index, Msg::Row);
-    /// let list: VStack<Msg> = vstack![8; row(0), row(1)];
-    /// # let _ = RowMsg::Delete;
-    /// ```
-    fn map_with<C, P>(
-        self,
-        context: C,
-        convert: fn(C, M) -> P,
-    ) -> Mapped<impl Node<M>, M, P, impl Fn(M) -> P + Copy + 'static>
-    where
-        C: Copy + 'static,
-        M: 'static,
-        P: 'static,
-    {
-        Mapped {
-            inner: self.lower(),
-            convert: move |message| convert(context, message),
-            message: core::marker::PhantomData,
-        }
+/// [`Modifiers::map_with`](crate::Modifiers::map_with)'s body.
+#[inline(always)]
+pub(crate) fn map_with<M, C, P, V: View<M>>(
+    view: V,
+    context: C,
+    convert: fn(C, M) -> P,
+) -> Mapped<impl Node<M>, M, P, impl Fn(M) -> P + Copy + 'static>
+where
+    C: Copy + 'static,
+    M: 'static,
+    P: 'static,
+{
+    Mapped {
+        inner: view.lower(Seal),
+        convert: move |message| convert(context, message),
+        message: core::marker::PhantomData,
     }
 }
-
-impl<M, E: Element<M>> ViewExt<M> for E {}

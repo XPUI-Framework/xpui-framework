@@ -1,8 +1,8 @@
 //! An icon that both shows and flips a boolean.
 
 use crate::host::{IconRef, Theme, ThemeMetric};
-use crate::layout::{Modifiers, Report};
-use crate::view::{Either, Element, View};
+use crate::layout::{Description, Modifiers, NATURAL};
+use crate::view::{Either, View};
 use crate::widgets::Icon;
 
 /// An icon whose fill shows a boolean, and whose tap flips it.
@@ -11,10 +11,9 @@ use crate::widgets::Icon;
 /// the *control* reserves the theme's minimum touch target, so two sitting
 /// side by side each own a full finger's worth of space.
 ///
-/// Touch only: it deliberately stays out of the button focus order. A panel
-/// meant for a finger should not grow focus stops that Up/Down has to walk
-/// past. Give the screen an [`on_key`](crate::Screen::on_key) mapping if the
-/// same action should also be reachable by button.
+/// Drawn for a finger, and a focus stop as every control is, ringed while it
+/// holds the focus: a tap selects it, then flips it, on every board, and
+/// where the board has keys they reach it and Confirm flips it.
 ///
 /// ```rust
 /// # use xpui::{IconRef, IconToggle};
@@ -58,19 +57,17 @@ impl<M: Clone> IconToggle<M> {
     }
 }
 
-impl<M: Clone + 'static> View for IconToggle<M> {
-    type Message = M;
-
-    fn body(self) -> impl Element<M> {
+impl<M: Clone + 'static> View<M> for IconToggle<M> {
+    fn body(self) -> impl View<M> {
         // The whole control takes the touch, not just the glyph: the frame is
         // the theme's minimum, so a tap needs no growing.
         let target = Theme::metric(ThemeMetric::MinTouchSize);
-        let control = Modifiers::<M>::frame(self.icon, target, target);
+        let control = Modifiers::<M>::frame(self.icon, NATURAL.width(target).height(target));
         let state = if self.on { "on" } else { "off" };
         let control = match self.message {
-            Some(message) => Either::First(control.on_touch(message)),
+            Some(message) => Either::First(control.on_tap(message).focus_ring()),
             None => Either::Second(control),
         };
-        control.report(Report::new("toggle", "").state("state", state))
+        control.describe(Description::new("toggle", "").state("state", state))
     }
 }

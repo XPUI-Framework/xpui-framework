@@ -1,11 +1,11 @@
 //! A titled group of content.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Theme, ThemeMetric};
-use crate::layout::{Modifiers, Report, VStack};
-use crate::view::{AnyElement, Element, Node, View, ViewExt};
+use crate::layout::{Description, Modifiers, VStack};
+use crate::view::{AnyView, Node, View};
 
 /// A heading with content beneath it, for splitting a screen into groups.
 ///
@@ -22,13 +22,13 @@ use crate::view::{AnyElement, Element, Node, View, ViewExt};
 /// Section::new(heading, list);
 /// ```
 pub struct Section<'a, M> {
-    title: String,
-    content: AnyElement<'a, M>,
+    title: Cow<'a, str>,
+    content: AnyView<'a, M>,
 }
 
 impl<'a, M: 'static> Section<'a, M> {
     /// `content` under a heading reading `title`.
-    pub fn new(title: impl Into<String>, content: impl Element<M> + 'a) -> Self {
+    pub fn new(title: impl Into<Cow<'a, str>>, content: impl View<M> + 'a) -> Self {
         Section {
             title: title.into(),
             content: content.boxed(),
@@ -36,34 +36,32 @@ impl<'a, M: 'static> Section<'a, M> {
     }
 }
 
-impl<'a, M: 'static> View for Section<'a, M> {
-    type Message = M;
-
-    fn body(self) -> impl Element<M> {
-        let report = Report::new("group", &self.title).state("role", "section");
+impl<'a, M: 'static> View<M> for Section<'a, M> {
+    fn body(self) -> impl View<M> {
+        let report = Description::new("group", &self.title).state("role", "section");
         VStack::new(Theme::metric(ThemeMetric::SpacingSmall))
             .push(SubHeader {
                 title: self.title,
                 measured: Size::ZERO,
             })
             .push(self.content.flexible())
-            .report(report)
+            .describe(report)
     }
 }
 
 /// The host's sub-header: drawn by the theme, as wide as it is offered and
 /// as tall as the theme's heading line (see `ThemeMetric::SubHeaderHeight`).
-struct SubHeader {
-    title: String,
+struct SubHeader<'a> {
+    title: Cow<'a, str>,
     measured: Size,
 }
 
 #[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::ANode<M> for SubHeader {}
-impl<M> Node<M> for SubHeader {
+impl<M> crate::view::engine::ANode<M> for SubHeader<'_> {}
+impl<M> Node<M> for SubHeader<'_> {
     fn measure(&mut self, available: Size) {
         let height = Theme::metric(ThemeMetric::SubHeaderHeight);
-        self.measured = Size::new(available.width, height);
+        self.measured = Size::exact(available.width, height);
     }
 
     fn size(&self) -> Size {
@@ -79,11 +77,6 @@ impl<M> Node<M> for SubHeader {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for SubHeader {}
-impl<M> Element<M> for SubHeader {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<M> View<M> for SubHeader<'_> {
+    crate::view::primitive!(M);
 }

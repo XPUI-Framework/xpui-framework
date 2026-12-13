@@ -30,7 +30,7 @@ piece does.
 Draws text: one line by default, cut with "…" to the width it is offered.
 
 ```text
-pub struct Text<S = String>
+pub struct Text<'a>
 ```
 
 ![Four lines in the interface face: Regular, Bold, Italic drawn upright, and Bold italic drawn bold, because this host has no italic cut](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/text_styles.png)
@@ -38,7 +38,6 @@ pub struct Text<S = String>
 | Builder | Sets | When not called |
 |---|---|---|
 | [`Text::new`](#textnew) | the string | — |
-| [`Text::shared`](#textshared) | the app's string, shared, not copied | — |
 | [`font`](#textfont) | the font | `Font::ui()`, the interface face |
 | [`bold`](#textbold) · [`italic`](#textitalic) | the style, replacing any set before | regular |
 | [`foreground`](#textforeground) | the ink | `Ink::Black` |
@@ -69,11 +68,10 @@ nothing.
 string to the host, so no backend paints it in another face over space nothing
 reserved.
 
-**It holds the string it was built with.** Build the string in `update` and
-keep it. A `format!` inside `body` runs on every paint and every frame carrying
-input, and brings `core::fmt` with it. Words the app keeps anyway, a book's
-title say, need no copy at all: [`Text::shared`](#textshared) draws an
-`Rc<str>` the app holds, a `Text<Rc<str>>` with every other method of `Text`.
+**It borrows the words it is given.** Build a string in `update`, keep it,
+and hand `body` a `&str` of it: nothing is copied. A `format!` inside `body`
+runs on every paint and every frame carrying input, and brings `core::fmt`
+with it; a `String` given to `Text::new` is kept as it is.
 
 > [!NOTE]
 > `bold` and `italic` each replace the style, so `.bold().italic()` is italic.
@@ -97,7 +95,7 @@ let styles: VStack<()> = vstack![8;
 **Example — a figure formatted once**
 
 ```rust
-use xpui::{NavigationScreen, Screen, Text, Element, vstack};
+use xpui::{NavigationScreen, Screen, Text, View, vstack};
 
 struct Battery {
     label: String, // "72%", rebuilt only when the level changes
@@ -106,7 +104,7 @@ struct Battery {
 impl Screen for Battery {
     type Message = u8;
 
-    fn body(&self) -> impl Element<u8> {
+    fn body(&self) -> impl View<u8> {
         NavigationScreen::new(vstack![8;
             Text::new("Battery"),
             Text::new(self.label.as_str()).bold(),
@@ -131,37 +129,16 @@ assert_eq!(screen.label, "72%");
 
 #### `Text::new`
 
-Text in the default interface font.
+Text in the default interface font: words the app keeps, borrowed for the frame, or words made for it, such as a `join!`.
 
 ```text
-pub fn new(content: impl Into<String>) -> Self
+pub fn new(content: impl Into<Cow<'a, str>>) -> Self
 ```
 
 It asks the installed host for the interface font, so a host must be installed
 first; the examples on this page install the test host for that reason. A
 string containing an interior NUL may render as empty: a host with a C boundary
 cannot pass it.
-
-#### `Text::shared`
-
-Text in the default interface font that shares `content` with the app: words it keeps, a book's title say, drawn every frame with no copy made. Every other method is [`Text`]'s.
-
-```text
-pub fn shared(content: Rc<str>) -> Self
-```
-
-```rust
-use std::rc::Rc;
-use xpui::{Font, Text, VStack, vstack};
-
-# xpui::testing::install();
-let title: Rc<str> = Rc::from("Dune");
-// Built every frame; the words stay the app's.
-let _row: VStack<()> = vstack![6;
-    Text::shared(title.clone()).bold(),
-    Text::new("Frank Herbert").font(Font::ui_small()),
-];
-```
 
 ### Lines
 
@@ -245,6 +222,15 @@ Draws italic.
 
 ```text
 pub fn italic(self) -> Self
+```
+
+#### `Text::visible`
+
+Shows the text only while `condition` holds, as
+[`Modifiers::visible`](crate::Modifiers::visible) does for any view.
+
+```text
+pub fn visible(self, condition: bool) -> Option<Self>
 ```
 
 **See also:** [`Font`](#font), [`FontRole`](#fontrole-1), [`ListRow`](lists.md#listrow)
@@ -346,25 +332,6 @@ pub fn draw_truncated<C: Surface + ?Sized>(canvas: &C, origin: Point, text: &str
 ```
 
 When not even the ellipsis fits, it draws nothing.
-
-#### `host::text_layout::next_line`
-
-Where the first line of a word-wrapped `text` ends: the byte length of
-the line, and the offset the next line starts at.
-
-```text
-pub fn next_line(text: &str, font: Font, width: i32) -> (usize, usize)
-```
-
-```rust
-use xpui::Font;
-use xpui::host::text_layout::next_line;
-# xpui::testing::install();
-let text = "the quick brown fox";
-let (end, next) = next_line(text, Font::ui(), 60);
-assert_eq!(&text[..end], "the quick");
-assert_eq!(&text[next..], "brown fox");
-```
 
 ## `Font`
 
@@ -483,7 +450,7 @@ A widget of your own that calls `Renderer::draw_text` directly makes the same
 check with [`is_available`](#fontis_available).
 
 ```rust
-use xpui::{Font, Point, Text, Element, testing};
+use xpui::{Font, Point, Text, View, testing};
 use xpui::testing::Node;
 
 testing::install();

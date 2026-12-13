@@ -136,8 +136,8 @@ pub enum DrawOp {
     /// The button hints in meaning order: back, confirm, previous, next.
     ///
     /// `None` is the host's own standard label for that slot, a word the host
-    /// owns is recorded as `<edit>`, `<done>` or `<cancel>`, and a blank slot is
-    /// an empty string.
+    /// owns is recorded as `<edit>`, `<done>`, `<cancel>`, `<left>` or
+    /// `<right>`, and a blank slot is an empty string.
     Hints([Option<String>; 4]),
     /// A determinate progress bar.
     ProgressBar {

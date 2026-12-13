@@ -70,7 +70,7 @@ goes nowhere. It is the shape a new backend starts from, and it installs.
 
 ```rust
 use xpui::host::{
-    self, Button, Surface, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint,
+    self, Key, Surface, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint,
     IconRef, InputSource, RowField, TextMetrics, ThemeMetric,
 };
 use xpui::{Point, Rect, Size, SwipeDir};
@@ -135,9 +135,9 @@ impl Chrome for Skeleton {
 }
 
 impl InputSource for Skeleton {
-    fn was_pressed(&self, _button: Button) -> bool { false }
-    fn is_pressed(&self, _button: Button) -> bool { false }
-    fn was_released(&self, _button: Button) -> bool { false }
+    fn was_pressed(&self, _button: Key) -> bool { false }
+    fn is_pressed(&self, _button: Key) -> bool { false }
+    fn was_released(&self, _button: Key) -> bool { false }
     fn has_touch(&self) -> bool { false }
     fn has_left_right_keys(&self) -> bool { false }
     fn has_keys(&self) -> bool { true }
@@ -198,12 +198,12 @@ rest through [`Input`](input.md#input-1).
 Whether `button` went down this frame.
 
 ```text
-fn was_pressed(&self, button: Button) -> bool
+fn was_pressed(&self, button: Key) -> bool
 ```
 
 An edge. The runtime starts key auto-repeat from it, timed against
 [`host::Clock::millis`](#hostclockmillis). `button` is a
-[`Button`](input.md#button), by meaning: a host maps its physical keys, and the
+[`Key`](input.md#key), by meaning: a host maps its physical keys, and the
 user's remapping, onto it.
 
 #### `host::InputSource::is_pressed`
@@ -211,18 +211,49 @@ user's remapping, onto it.
 Whether `button` is down, this frame included.
 
 ```text
-fn is_pressed(&self, button: Button) -> bool
+fn is_pressed(&self, button: Key) -> bool
 ```
 
 A level, true on the frame `was_pressed` is and on every frame after until the
 key comes up. Auto-repeat reads it.
+
+#### `host::InputSource::long_pressed`
+
+Whether `button`'s press this frame was held past the device's own long press,
+as a firmware that times its keys decides it.
+
+```text
+fn long_pressed(&self, button: Key) -> bool
+```
+
+Read with `was_pressed`: a held Confirm is the keys' long press, and the
+runtime sends what a finger's long press on the focused control sends, the
+message `.on_long_press` gave. Where nothing round the focused control takes a
+long press, the held Confirm is an ordinary one. The runtime times nothing
+itself: the firmware knows its own threshold, and the user may have set it.
+Provided, returning `false`, so a backend whose keys have no long press writes
+nothing.
+
+#### `host::InputSource::double_pressed`
+
+Whether `button` went down this frame for the second time in quick succession,
+as a firmware that tells one press from two decides it.
+
+```text
+fn double_pressed(&self, button: Key) -> bool
+```
+
+A double Confirm sends the focused control's `.on_double_press` message, the
+innermost `DOUBLE_PRESS` region drawn round it; where there is none, it is an
+ordinary Confirm. Read only when `long_pressed` is `false`. Provided, returning
+`false`: no backend reports one yet.
 
 #### `host::InputSource::was_released`
 
 Whether `button` came up this frame.
 
 ```text
-fn was_released(&self, button: Button) -> bool
+fn was_released(&self, button: Key) -> bool
 ```
 
 #### `host::InputSource::has_touch`
@@ -257,7 +288,7 @@ its behalf.
 
 #### `host::InputSource::has_keys`
 
-Whether the device has keys at all: any of the `Button`s.
+Whether the device has keys at all: any of the `Key`s.
 
 ```text
 fn has_keys(&self) -> bool
@@ -266,7 +297,8 @@ fn has_keys(&self) -> bool
 Without keys only a swipe that moves the selection can move the focus, so a
 screen starts with none and draws no focus ring until a key arrives after all,
 or such a swipe brings it in (on the first control going forward, the last
-going back).
+going back). In a scroll view a swipe turns a page instead and brings no
+focus in.
 
 > [!IMPORTANT]
 > **Deliberately not defaulted**, like `has_left_right_keys`: a touch-only
@@ -335,7 +367,7 @@ The system back gesture, an edge swipe on a touch device.
 fn was_back_gesture(&self) -> bool
 ```
 
-The runtime takes it as a press of `Button::Back`, offered to the screen first.
+The runtime takes it as a press of `Key::Back`, offered to the screen first.
 
 #### `host::InputSource::was_home_gesture`
 
@@ -361,10 +393,11 @@ fn swipe_moves_selection(&self) -> bool
 
 `false`, the default, means the swipe moves the *content*: swiping up walks
 **down** the list, as though dragging the page. `true` moves the focus with the
-swipe. Defaulted so a host need not implement it until there is a setting
-behind it.
+swipe. In a [`ScrollView`](layout.md#scrollview) the swipe turns a page the
+same way round: by default a swipe up shows what is below. Defaulted so a host
+need not implement it until there is a setting behind it.
 
-**See also:** [`Input`](input.md#input-1), [`Button`](input.md#button), [`SwipeDir`](input.md#swipedir)
+**See also:** [`Input`](input.md#input-1), [`Key`](input.md#key), [`SwipeDir`](input.md#swipedir)
 
 ## `host::Clock`
 
@@ -512,7 +545,7 @@ The second installable thing, apart from the host because it has a different
 owner: a backend crate supplies the host, and whoever owns the screen stack
 supplies the [`Navigator`](navigation.md#navigator). `App::new` installs itself,
 and a C++ firmware installs one that calls across its FFI. With none installed,
-`present` and `finish_screen` do nothing, and a debug build says so.
+`present` and `dismiss` do nothing, and a debug build says so.
 
 > [!WARNING]
 > **Safety.** The same contract as [`host::install`](#hostinstall): before any

@@ -41,7 +41,7 @@ impl Pixels {
             .borrow()
             .iter()
             .flatten()
-            .filter(|&&p| p == INK)
+            .filter(|&&pixel| pixel == INK)
             .count()
     }
 

@@ -2,7 +2,7 @@
 
 use crate::geometry::Rect;
 use crate::geometry::{Point, Size};
-use crate::view::{Element, Node};
+use crate::view::{Node, View};
 use crate::widgets::{Canvas, Pen};
 
 /// A [`Canvas`] at a size of its own: built by [`Canvas::sized`].
@@ -36,14 +36,6 @@ impl<F: Fn(&Pen, Rect), S: Fn(Size) -> Size, M> Node<M> for SizedCanvas<F, S> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<F: Fn(&Pen, Rect), S: Fn(Size) -> Size, M> crate::view::engine::AnElement<M>
-    for SizedCanvas<F, S>
-{
-}
-impl<F: Fn(&Pen, Rect), S: Fn(Size) -> Size, M> Element<M> for SizedCanvas<F, S> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<F: Fn(&Pen, Rect), S: Fn(Size) -> Size, M> View<M> for SizedCanvas<F, S> {
+    crate::view::primitive!(M);
 }

@@ -78,13 +78,13 @@ backend in.
 ```rust
 use xpui::host::Host;
 use xpui::testing::{Drive, Ui};
-use xpui::{Button, NavigationScreen, Screen, Text, Element, vstack};
+use xpui::{Key, NavigationScreen, Screen, Text, View, vstack};
 
 struct Menu;
 
 impl Screen for Menu {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         NavigationScreen::new(vstack![0; Text::new("Lists")])
     }
     fn update(&mut self, _message: ()) {}
@@ -96,7 +96,7 @@ fn opens_the_list_screen<H: Host + Drive + 'static>(backend: &'static H) {
     ui.tap_text("Lists");
     assert!(ui.visible_text().iter().any(|line| line == "Rows, subtitles, values"));
 
-    ui.press(Button::Back);
+    ui.press(Key::Back);
     assert_eq!(ui.depth(), 1);
 }
 ```
@@ -126,7 +126,7 @@ installs itself as the navigator.
 ### Acting
 
 Each of these is one frame, and returns the `Ui` so actions chain:
-`ui.tap_text("Wi-Fi").press(Button::Back)`.
+`ui.tap_text("Wi-Fi").press(Key::Back)`.
 
 #### `testing::Ui::tap_text`
 
@@ -168,7 +168,7 @@ For what has no text: a background, a scrim, a place outside a dialog.
 Presses and releases `button` in one frame.
 
 ```text
-pub fn press(&mut self, button: Button) -> &mut Self
+pub fn press(&mut self, button: Key) -> &mut Self
 ```
 
 #### `testing::Ui::swipe`
@@ -299,7 +299,7 @@ again. `Ui` calls it before each action's input, with a clock that moves on
 Reports `button` as pressed this frame.
 
 ```text
-fn inject_press(&self, button: Button)
+fn inject_press(&self, button: Key)
 ```
 
 #### `testing::Drive::inject_release`
@@ -307,7 +307,7 @@ fn inject_press(&self, button: Button)
 Reports `button` as released this frame.
 
 ```text
-fn inject_release(&self, button: Button)
+fn inject_release(&self, button: Key)
 ```
 
 #### `testing::Drive::inject_tap`
@@ -353,7 +353,7 @@ with no frame between them land in the same one.
 Reports one button press to the next frame the runtime reads input.
 
 ```text
-pub fn press(button: Button)
+pub fn press(button: Key)
 ```
 
 It reads the same for the whole frame, however often that frame asks, and is
@@ -363,14 +363,14 @@ replaces it.
 **Example — moving the focus down a list**
 
 ```rust
-use xpui::{App, Button, List, ListRow, NavigationScreen, Screen, Element, testing};
+use xpui::{App, Key, List, ListRow, NavigationScreen, Screen, View, testing};
 use xpui::testing::Node;
 
 struct Networks;
 
 impl Screen for Networks {
     type Message = usize;
-    fn body(&self) -> impl Element<usize> {
+    fn body(&self) -> impl View<usize> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Home").on_tap(0))
@@ -384,7 +384,7 @@ testing::install();
 let mut app = App::new(Networks);
 app.render();
 
-testing::press(Button::Down);
+testing::press(Key::Down);
 app.tick();
 testing::reset();
 app.render_if_dirty();
@@ -398,7 +398,7 @@ assert_eq!(testing::drawn_lists(), [(2, 1)], "the focus is on Office");
 Reports the edge *and* leaves the button down, as a finger does.
 
 ```text
-pub fn hold(button: Button)
+pub fn hold(button: Key)
 ```
 
 [`press`](#testingpress) alone is a key tapped so briefly that no frame saw it
@@ -430,17 +430,17 @@ read already ends the frame.
 **Example — a quiet frame after a press**
 
 ```rust
-use xpui::{Button, Input, testing};
+use xpui::{Key, Input, testing};
 
 testing::install();
 testing::reset();
 
-testing::press(Button::Confirm);
-assert!(Input::was_pressed(Button::Confirm));
-assert!(Input::was_pressed(Button::Confirm), "reading consumes nothing");
+testing::press(Key::Confirm);
+assert!(Input::was_pressed(Key::Confirm));
+assert!(Input::was_pressed(Key::Confirm), "reading consumes nothing");
 
 testing::next_frame();
-assert!(!Input::was_pressed(Button::Confirm), "an edge lasts one frame");
+assert!(!Input::was_pressed(Key::Confirm), "an edge lasts one frame");
 ```
 
 ## `testing::set_swipe`

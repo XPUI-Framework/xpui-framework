@@ -2,18 +2,26 @@
 
 use super::Recorder;
 use crate::geometry::Point;
-use crate::host::{Button, Clock, Host, InputSource, SwipeDir};
+use crate::host::{Clock, Host, InputSource, Key, SwipeDir};
 
 impl<H: Host + 'static> InputSource for Recorder<H> {
-    fn was_pressed(&self, button: Button) -> bool {
+    fn was_pressed(&self, button: Key) -> bool {
         self.inner.was_pressed(button)
     }
 
-    fn is_pressed(&self, button: Button) -> bool {
+    fn is_pressed(&self, button: Key) -> bool {
         self.inner.is_pressed(button)
     }
 
-    fn was_released(&self, button: Button) -> bool {
+    fn long_pressed(&self, button: Key) -> bool {
+        self.inner.long_pressed(button)
+    }
+
+    fn double_pressed(&self, button: Key) -> bool {
+        self.inner.double_pressed(button)
+    }
+
+    fn was_released(&self, button: Key) -> bool {
         self.inner.was_released(button)
     }
 

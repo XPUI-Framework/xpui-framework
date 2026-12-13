@@ -1,18 +1,20 @@
-//! The line under a [`NavigationScreen`]'s content: a hint or a footer, and
-//! when the hint shows.
+//! The lines under a [`NavigationScreen`]'s content: a footer, a hint under
+//! it, and when the hint shows.
 
+use alloc::borrow::Cow;
 use alloc::boxed::Box;
-use alloc::string::String;
 
 use super::NavigationScreen;
-use crate::geometry::{Point, Rect, Size};
+use crate::geometry::{Point, Size};
 use crate::host::{Font, Input, Theme, ThemeMetric};
-use crate::layout::CONTROL_SPACING;
-use crate::view::{Element, Interactions, Node};
+use crate::layout::layer::Footer;
+use crate::layout::layer::over;
+use crate::view::engine::Seal;
+use crate::view::{Interactions, Node, View};
 use crate::widgets::Text;
 
-/// When a [`NavigationScreen`]'s [`hint`](NavigationScreen::hint), the line
-/// under its content, shows.
+/// When a [`NavigationScreen`]'s [`hint`](NavigationScreen::hint), the bottom
+/// line under its content, shows.
 ///
 /// Set per screen with [`hint_mode`](NavigationScreen::hint_mode), before or
 /// after the hint: a root screen can go without a standing hint and still
@@ -32,20 +34,21 @@ pub enum HintMode {
 }
 
 impl<'a, M: 'static> NavigationScreen<'a, M> {
-    /// `view` as the one line under the content, centred, always shown: it
-    /// takes the place of any [`hint`](Self::hint).
+    /// `view` as the line under the content, centred, always shown, with
+    /// any [`hint`](Self::hint) under it.
     ///
     /// The content is given the content area less the footer's height and a
-    /// gap.
-    pub fn footer(mut self, view: impl Element<M> + 'a) -> Self {
-        self.line().second = Some(Box::new(Element::lower(view)));
+    /// gap, and the hint's and another gap when the hint keeps a line.
+    pub fn footer(mut self, view: impl View<M> + 'a) -> Self {
+        self.line().second = Some(Node::into_box(View::lower(view, Seal)));
         self
     }
 
-    /// The most useful next thing to do, as the line under the content:
+    /// The most useful next thing to do, as the bottom line, under the
+    /// content and any [`footer`](Self::footer):
     /// centred text, small unless [`hint_font`](Self::hint_font) says
     /// otherwise, shown as [`hint_mode`](Self::hint_mode) says.
-    pub fn hint(mut self, text: impl Into<String>) -> Self {
+    pub fn hint(mut self, text: impl Into<Cow<'a, str>>) -> Self {
         let font = self.hint_font.unwrap_or_else(Font::ui_small);
         self.hint = Some(Box::new(Text::new(text).font(font)));
         // Only a hint names the code that shows one, so a screen without
@@ -77,9 +80,9 @@ impl<'a, M: 'static> NavigationScreen<'a, M> {
         self
     }
 
-    /// Keeps the line under the content at least a button tall, the hint
-    /// at its bottom, so a hint that gives way to a button's
-    /// [`footer`](Self::footer) as the state changes moves nothing.
+    /// Keeps a button's room for the [`footer`](Self::footer), above the
+    /// hint, whether one is given or not, so a footer that comes and goes
+    /// as the state changes moves nothing.
     pub fn keep_button_room(mut self) -> Self {
         // The bar's height, which is a button's.
         self.line().tall = Theme::metric(ThemeMetric::HeaderHeight);
@@ -87,19 +90,32 @@ impl<'a, M: 'static> NavigationScreen<'a, M> {
     }
 }
 
-/// Makes a screen's hint the line under its content, as its mode says,
-/// unless a footer takes its place: called as the screen is measured.
+/// Makes a screen's hint the bottom line, as its mode says: called as the
+/// screen is measured.
 pub(super) type HintLine<M> = fn(&mut NavigationScreen<'_, M>);
 
+/// The content, the footer under it, and the hint under both.
+pub(super) type Lines<'a, M> = Footer<super::Child<'a, M>, super::Child<'a, M>>;
+
+/// `content` with no footer and no hint yet.
+pub(super) fn lines<M>(content: super::Child<'_, M>) -> Lines<'_, M> {
+    Footer {
+        gap: 0,
+        tall: 0,
+        child: content,
+        second: None,
+        second_at: Point::ORIGIN,
+        under: None,
+        under_at: Point::ORIGIN,
+    }
+}
+
 impl<'a, M> NavigationScreen<'a, M> {
-    /// The hint, if still there and no footer is given, made the line under
-    /// the content by `line`.
+    /// The hint, if still there, made the bottom line by `line`.
     #[inline(always)]
-    fn settle_hint(&mut self, line: impl FnOnce(Box<Text>) -> Option<Box<dyn Node<M> + 'a>>) {
-        if self.line().second.is_none()
-            && let Some(text) = self.hint.take()
-        {
-            self.line().second = line(text);
+    fn settle_hint(&mut self, line: impl FnOnce(Box<Text<'a>>) -> Option<Box<dyn Node<M> + 'a>>) {
+        if let Some(text) = self.hint.take() {
+            self.line().under = line(text);
         }
     }
 }
@@ -125,15 +141,15 @@ fn after_stray_tap<M: 'static>(screen: &mut NavigationScreen<'_, M>) {
 }
 
 /// A hint shown only after a tap on nothing, its line kept meanwhile.
-struct AfterStrayTap {
-    text: Text,
+struct AfterStrayTap<'a> {
+    text: Text<'a>,
     /// No tap on nothing has come, as the walk before painting found.
     waiting: bool,
 }
 
 #[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::ANode<M> for AfterStrayTap {}
-impl<M> Node<M> for AfterStrayTap {
+impl<M> crate::view::engine::ANode<M> for AfterStrayTap<'_> {}
+impl<M> Node<M> for AfterStrayTap<'_> {
     fn measure(&mut self, available: Size) {
         Node::<M>::measure(&mut self.text, available);
     }
@@ -143,7 +159,7 @@ impl<M> Node<M> for AfterStrayTap {
     }
 
     fn render(&self, origin: Point) {
-        crate::describe!("hint", Rect { origin, size: Node::<M>::size(&self.text) }, "",
+        crate::describe!("hint", crate::geometry::Rect { origin, size: Node::<M>::size(&self.text) }, "",
             "mode" => "after-stray-tap", "shown" => crate::host::inspect::yes(!self.waiting));
         if !self.waiting {
             Node::<M>::render(&self.text, origin);
@@ -156,13 +172,8 @@ impl<M> Node<M> for AfterStrayTap {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for AfterStrayTap {}
-impl<M> Element<M> for AfterStrayTap {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M> View<M> for AfterStrayTap<'_> {
+    crate::view::primitive!(M);
 }
 
 impl<'a, M> NavigationScreen<'a, M> {
@@ -174,33 +185,15 @@ impl<'a, M> NavigationScreen<'a, M> {
     }
 
     /// [`content_size`](Self::content_size) over `footer`, measured as the
-    /// screen will measure it.
-    pub fn content_size_over(footer: impl Element<M>) -> Size {
-        let content = super::content_area(true);
-        let mut footer = Element::lower(footer);
-        footer.measure(content.size);
-        areas(content, Some(footer.size())).0.size
+    /// screen will measure it, with no more room kept for the line than the
+    /// footer's own height: on a screen without a hint.
+    pub fn content_size_over(footer: impl View<M>) -> Size {
+        let content = Self::content_size();
+        let mut footer = View::lower(footer, Seal);
+        footer.measure(content);
+        // By the screen's own layer for the line under its content.
+        over(content, footer.size(), super::line_gap(), 0).0
     }
-}
-
-/// The area left in `content` and the footer's origin, for a footer
-/// `footer` big: at the bottom of `content`, a control's spacing under what
-/// is left, so a focus ring on either stays clear of the other.
-#[inline(always)]
-pub(super) fn areas(content: Rect, footer: Option<Size>) -> (Rect, Option<Point>) {
-    let Some(size) = footer else {
-        return (content, None);
-    };
-    let gap = Theme::metric(ThemeMetric::VerticalSpacing).max(CONTROL_SPACING);
-    let height = (content.height() - size.height - gap).max(0);
-    let at = Point::new(
-        content.x() + (content.width() - size.width) / 2,
-        content.bottom() - size.height,
-    );
-    (
-        Rect::new(content.x(), content.y(), content.width(), height),
-        Some(at),
-    )
 }
 
 #[cfg(test)]

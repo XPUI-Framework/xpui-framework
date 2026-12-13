@@ -46,6 +46,7 @@ pub(crate) mod inspect;
 mod linked;
 mod metrics;
 mod navigator;
+pub(crate) mod network;
 pub mod raster;
 mod shapes;
 pub(crate) mod stray;
@@ -56,12 +57,13 @@ mod value_mode;
 pub use canvas::{IconRef, Renderer, Surface};
 pub use chrome::{Chrome, ControlState, Hint, HintWord, RowField, ThemeMetric, request_update};
 pub use clock::{Clock, millis};
-pub use input::{Button, Input, InputSource, KeyRow, RowKey, SwipeDir};
+pub use input::{Input, InputSource, Key, KeyRow, RowKey, SwipeDir};
 pub use metrics::{Font, FontId, FontRole, FontStyle, TextMetrics};
-pub use navigator::{Navigator, finish_screen, present};
+pub use navigator::{Navigator, dismiss, present};
+pub use network::set_network_activity;
 pub use shapes::{Ink, Shape};
 pub use theme::{ScreenChrome, Theme};
-pub(crate) use value_mode::{ValueMode, set_value_mode, value_mode};
+pub(crate) use value_mode::{ValueMode, Walk, set_value_mode, value_mode, walk};
 
 /// Everything a backend must provide, as one object implementing all five traits.
 ///
@@ -178,6 +180,8 @@ pub unsafe fn install_navigator(navigator: &'static dyn Navigator) {
 /// Falls back to a no-op rather than panicking: a single-screen host has
 /// nowhere to go back to and should not have to say so. The no-op trips a
 /// `debug_assert` if a screen ever actually asks it to navigate.
+// Out of line: read at many places, each a call rather than the check.
+#[inline(never)]
 pub(crate) fn navigator() -> &'static dyn Navigator {
     static NONE: navigator::NoNavigator = navigator::NoNavigator;
     // Safety: written once by `install_navigator` before any reader exists.

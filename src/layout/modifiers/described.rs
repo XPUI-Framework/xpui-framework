@@ -1,61 +1,128 @@
 //! A component's report of itself, for tests that read a screen by name.
 
 #[cfg(feature = "inspect")]
-use crate::geometry::{Point, Size};
+use crate::geometry::{Point, Rect, Size};
 #[cfg(feature = "inspect")]
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::host::inspect::Num;
+#[cfg(feature = "inspect")]
+use crate::view::{Interactions, Node, Stacking, View};
+#[cfg(feature = "inspect")]
+use words::Words;
+
+#[cfg(feature = "inspect")]
+mod words;
 
 /// What a component reports of itself with the `inspect` feature: its kind,
-/// its label and its state. Without the feature it is empty, and
-/// [`report`](crate::Modifiers::report) leaves the view as it was.
+/// its label and its state.
+///
+/// Without the feature it is empty, and
+/// [`describe`](crate::Modifiers::describe) leaves the view as it was.
+///
+/// ```rust
+/// # use xpui::testing::{self, Node};
+/// # use xpui::{Description, Modifiers, Point, Size, Text};
+/// testing::install();
+/// let what = Description::new("gauge", "Battery").state("level", "72").whole();
+/// let mut gauge = testing::lower(Modifiers::<()>::describe(Text::new("72%"), what));
+/// gauge.measure(Size::new(480, 800));
+/// gauge.render(Point::ORIGIN);
+/// let read = testing::descriptions().into_iter().find(|it| it.kind == "gauge").unwrap();
+/// assert_eq!((read.label.as_str(), read.prop("level")), ("Battery", Some("72")));
+/// ```
 #[cfg(feature = "inspect")]
-pub struct Report {
-    kind: &'static str,
-    label: alloc::string::String,
-    states: alloc::vec::Vec<(&'static str, alloc::string::String)>,
-    focus: bool,
-    /// Whether `focused` is the index of the stop inside that holds focus.
-    focus_index: bool,
-    /// Whether this report stands for the whole view, its children's left out.
-    whole: bool,
-    /// A value control's value and range, the value following an open edit.
-    value: Option<(i32, i32)>,
-    /// Whether `state` reports what the keys are doing to the control.
-    control: bool,
+pub struct Description {
+    /// `kind\0label`, then `\0key\0value` for each state, kept off the heap
+    /// while there is room: nothing for a report of no kind, label or state.
+    /// A `\0` of a label's or a value's own is kept as a space.
+    text: Words,
+    /// Which of [`FOCUS`], [`FOCUS_INDEX`], [`WHOLE`], [`CONTROL`] and
+    /// [`VALUE`] are set.
+    flags: u8,
 }
+
+/// `focused` reported last, `yes` while something inside holds the focus.
+#[cfg(feature = "inspect")]
+const FOCUS: u8 = 1;
+/// `focused` reported last as the index of the stop inside that holds it.
+#[cfg(feature = "inspect")]
+const FOCUS_INDEX: u8 = 2;
+/// The report stands for the whole view, its children's left out.
+#[cfg(feature = "inspect")]
+const WHOLE: u8 = 4;
+/// `state` reports what the keys are doing to the control.
+#[cfg(feature = "inspect")]
+const CONTROL: u8 = 8;
+/// The `value` and `max` states are a value control's, reported after the
+/// others, the value following an open edit.
+#[cfg(feature = "inspect")]
+const VALUE: u8 = 16;
+/// [`Described`]'s own: the keys are on the control, focus inside it or on
+/// the stop of a larger control it is part of.
+#[cfg(feature = "inspect")]
+const HOLDS: u8 = 32;
+/// [`Described`]'s own: an edit is open on the control, its value `edit`.
+#[cfg(feature = "inspect")]
+const EDITING: u8 = 64;
 
 /// What a component reports of itself: nothing, without the `inspect` feature.
 #[cfg(not(feature = "inspect"))]
-pub struct Report;
+pub struct Description;
 
-impl Report {
+#[cfg(feature = "inspect")]
+impl Description {
+    /// Appends `key` as `value`.
+    fn add(&mut self, key: &'static str, value: &str) {
+        // A report of no kind or label so far holds nothing: its two, empty.
+        if self.text.is_empty() {
+            self.text.separate();
+        }
+        self.text.separate();
+        self.text.push(key);
+        self.text.separate();
+        self.text.push(value);
+    }
+
+    /// With `flag` set.
+    fn with(mut self, flag: u8) -> Self {
+        self.flags |= flag;
+        self
+    }
+}
+
+impl Description {
     /// A component of `kind` (`button`, `badge`) labelled `label`.
     #[inline(always)]
     pub fn new(kind: &'static str, label: &str) -> Self {
         #[cfg(feature = "inspect")]
-        return Report {
-            kind,
-            label: label.into(),
-            states: alloc::vec::Vec::new(),
-            focus: false,
-            focus_index: false,
-            whole: false,
-            value: None,
-            control: false,
-        };
+        {
+            let mut report = Description {
+                text: Words::EMPTY,
+                flags: 0,
+            };
+            if !kind.is_empty() || !label.is_empty() {
+                report.text.push(kind);
+                report.text.separate();
+                report.text.push(label);
+            }
+            report
+        }
         #[cfg(not(feature = "inspect"))]
         {
             let _ = (kind, label);
-            Report
+            Description
         }
     }
 
     /// With `key` reported as `value`.
+    ///
+    /// A description reports at most six states, those XPUI adds for a
+    /// control's value, state and focus included; a debug build panics as a
+    /// seventh is drawn.
     #[inline(always)]
     #[cfg_attr(not(feature = "inspect"), allow(unused_mut))]
     pub fn state(mut self, key: &'static str, value: &str) -> Self {
         #[cfg(feature = "inspect")]
-        self.states.push((key, value.into()));
+        self.add(key, value);
         #[cfg(not(feature = "inspect"))]
         let _ = (key, value);
         self
@@ -64,12 +131,10 @@ impl Report {
     /// Standing for the whole view: what the view's children report is left
     /// out, so a component built of `Text` and shapes reports as one thing.
     #[inline(always)]
-    #[cfg_attr(not(feature = "inspect"), allow(unused_mut))]
-    pub fn whole(mut self) -> Self {
+    pub fn whole(self) -> Self {
         #[cfg(feature = "inspect")]
-        {
-            self.whole = true;
-        }
+        return self.with(WHOLE);
+        #[cfg(not(feature = "inspect"))]
         self
     }
 
@@ -77,7 +142,7 @@ impl Report {
     /// reports nothing of itself, built of parts that would.
     #[inline(always)]
     pub fn none() -> Self {
-        Report::new("", "").whole()
+        Description::new("", "").whole()
     }
 
     /// With `value` and `max` reported, for a value control: the value is
@@ -88,7 +153,9 @@ impl Report {
     pub fn value(mut self, value: i32, max: i32) -> Self {
         #[cfg(feature = "inspect")]
         {
-            self.value = Some((value, max));
+            self.add("value", Num::new(value).as_str());
+            self.add("max", Num::new(max).as_str());
+            self.flags |= VALUE;
         }
         #[cfg(not(feature = "inspect"))]
         let _ = (value, max);
@@ -99,12 +166,10 @@ impl Report {
     /// `focused` while the keys are on it, or `editing` while an edit is open
     /// on it.
     #[inline(always)]
-    #[cfg_attr(not(feature = "inspect"), allow(unused_mut))]
-    pub fn control_state(mut self) -> Self {
+    pub fn control_state(self) -> Self {
         #[cfg(feature = "inspect")]
-        {
-            self.control = true;
-        }
+        return self.with(CONTROL);
+        #[cfg(not(feature = "inspect"))]
         self
     }
 
@@ -112,55 +177,129 @@ impl Report {
     /// the key focus, counted from 0, or `-1` while none does: which tab of
     /// a row of them, when each is one stop.
     #[inline(always)]
-    #[cfg_attr(not(feature = "inspect"), allow(unused_mut))]
-    pub fn focused_index(mut self) -> Self {
+    pub fn focused_index(self) -> Self {
         #[cfg(feature = "inspect")]
-        {
-            self.focus_index = true;
-        }
+        return self.with(FOCUS_INDEX);
+        #[cfg(not(feature = "inspect"))]
         self
     }
 
     /// With `focused` reported last, `yes` while something inside holds the
     /// key focus.
     #[inline(always)]
-    #[cfg_attr(not(feature = "inspect"), allow(unused_mut))]
-    pub fn focus(mut self) -> Self {
+    pub fn focus(self) -> Self {
         #[cfg(feature = "inspect")]
-        {
-            self.focus = true;
-        }
+        return self.with(FOCUS);
+        #[cfg(not(feature = "inspect"))]
         self
     }
 }
 
-/// A view and its report: built by [`report`](crate::Modifiers::report).
+/// How many states one report sends, at most: its own and the ones
+/// [`Described`] adds (`value`, `max`, `state`, `focused`). No component
+/// sends more than four.
+#[cfg(feature = "inspect")]
+const STATES: usize = 6;
+
+/// A view and its report: built by [`describe`](crate::Modifiers::describe).
+///
+/// The report's fields, not the report: in a test build every reported view
+/// is one of these, so each byte here is one more on the stack and the heap
+/// than the shipped build needs.
 #[cfg(feature = "inspect")]
 pub struct Described<V> {
     child: V,
-    report: Report,
-    focused: bool,
-    /// Which stop inside holds focus, counted from the first inside.
-    focused_at: Option<usize>,
-    /// Whether the keys are on the control: focus inside it, or on the stop
-    /// of a larger control it is part of.
-    holds: bool,
-    /// The open edit's value and whether one is open, when `holds`.
-    edit: (Option<i32>, bool),
+    /// The report's text.
+    text: Words,
+    /// The open edit's value, while [`EDITING`] is set.
+    edit: i32,
+    /// Which stop inside holds focus, counted from the first inside; `-1`
+    /// while none does.
+    focused_at: i16,
+    /// The report's flags, and [`HOLDS`] and [`EDITING`].
+    flags: u8,
 }
 
 #[cfg(feature = "inspect")]
 impl<V> Described<V> {
-    pub(crate) fn new(child: V, report: Report) -> Self {
+    pub(crate) fn new(child: V, report: Description) -> Self {
         Described {
             child,
-            report,
-            focused: false,
-            focused_at: None,
-            holds: false,
-            edit: (None, false),
+            text: report.text,
+            edit: 0,
+            focused_at: -1,
+            flags: report.flags,
         }
     }
+}
+
+/// Reports `text` (a [`Description`]'s) at `bounds`, with what the last frame's
+/// interactions left of the focus. Out of line, and one function for every
+/// view: its locals are gone before the view's children render.
+#[cfg(feature = "inspect")]
+#[inline(never)]
+fn describe(
+    text: &str,
+    flags: u8,
+    bounds: Rect,
+    (holds, focused_at, edit): (bool, i16, Option<i32>),
+) {
+    let mut rest = text;
+    let (kind, label) = (part(&mut rest), part(&mut rest));
+    let edit = edit.map(Num::new);
+    let at = Num::new(i32::from(focused_at));
+    let mut states = [("", ""); STATES];
+    let mut count = 0;
+    let mut add = |key, value| {
+        debug_assert!(count < STATES, "a report of more than {STATES} states");
+        if let Some(slot) = states.get_mut(count) {
+            *slot = (key, value);
+            count += 1;
+        }
+    };
+    let (mut value, mut max) = (None, None);
+    while !rest.is_empty() {
+        let (key, state) = (part(&mut rest), part(&mut rest));
+        match (flags & VALUE != 0, key) {
+            (true, "value") => value = Some(state),
+            (true, "max") => max = Some(state),
+            _ => add(key, state),
+        }
+    }
+    if let (Some(value), Some(max)) = (value, max) {
+        add("value", edit.as_ref().map_or(value, Num::as_str));
+        add("max", max);
+    }
+    if flags & CONTROL != 0 {
+        let state = match (holds, edit.is_some()) {
+            (true, true) => "editing",
+            (true, false) => "focused",
+            (false, _) => "idle",
+        };
+        add("state", state);
+    }
+    if flags & FOCUS_INDEX != 0 {
+        add("focused", at.as_str());
+    } else if flags & FOCUS != 0 {
+        add("focused", crate::host::inspect::yes(focused_at >= 0));
+    }
+    // A view that takes no room draws nothing, and is not there to read.
+    if !kind.is_empty() && !bounds.size.is_empty() {
+        crate::host::Renderer::describe(kind, bounds, label, &states[..count]);
+    }
+}
+
+/// The part of `rest` up to its first `\0`, or all of it, and `rest` moved
+/// past that.
+#[cfg(feature = "inspect")]
+fn part<'t>(rest: &mut &'t str) -> &'t str {
+    let end = rest
+        .bytes()
+        .position(|byte| byte == 0)
+        .unwrap_or(rest.len());
+    let (part, after) = rest.split_at(end);
+    *rest = after.get(1..).unwrap_or("");
+    part
 }
 
 #[cfg(all(feature = "inspect", not(feature = "engine")))]
@@ -176,44 +315,18 @@ impl<V: Node<M>, M> Node<M> for Described<V> {
     }
 
     fn render(&self, origin: Point) {
-        let report = &self.report;
-        let mut states: alloc::vec::Vec<(&str, &str)> = report
-            .states
-            .iter()
-            .map(|(key, value)| (*key, value.as_str()))
-            .collect();
-        let number = |value: i32| crate::host::inspect::Num::new(value);
-        let (value, max) = match report.value {
-            Some((value, max)) => (number(self.edit.0.unwrap_or(value)), number(max)),
-            None => (number(0), number(0)),
-        };
-        if report.value.is_some() {
-            states.push(("value", value.as_str()));
-            states.push(("max", max.as_str()));
-        }
-        if report.control {
-            let state = match (self.holds, self.edit.1) {
-                (true, true) => "editing",
-                (true, false) => "focused",
-                (false, _) => "idle",
+        if !self.text.is_empty() {
+            let bounds = Rect {
+                origin,
+                size: self.child.size(),
             };
-            states.push(("state", state));
+            let holds = self.flags & HOLDS != 0;
+            let edit = (self.flags & EDITING != 0).then_some(self.edit);
+            let keys = (holds, self.focused_at, edit);
+            self.text
+                .read(|text| describe(text, self.flags, bounds, keys));
         }
-        let at = number(self.focused_at.map_or(-1, |index| index as i32));
-        if report.focus_index {
-            states.push(("focused", at.as_str()));
-        } else if report.focus {
-            states.push(("focused", crate::host::inspect::yes(self.focused)));
-        }
-        let bounds = crate::geometry::Rect {
-            origin,
-            size: self.child.size(),
-        };
-        // A view that takes no room draws nothing, and is not there to read.
-        if !report.kind.is_empty() && !bounds.size.is_empty() {
-            crate::host::Renderer::describe(report.kind, bounds, &report.label, &states);
-        }
-        match report.whole {
+        match self.flags & WHOLE != 0 {
             true => crate::host::inspect::silently(|| self.child.render(origin)),
             false => self.child.render(origin),
         }
@@ -223,19 +336,27 @@ impl<V: Node<M>, M> Node<M> for Described<V> {
         let before = out.focusable_count();
         let outer = out.parent_focused();
         self.child.interactions(origin, out);
-        self.focused = out.focus_within(before);
+        let focused = out.focus_within(before);
         // Focus is within from every stop up to the focused one: how many
         // stops past the first that holds is the focused one's index.
-        self.focused_at = self.focused.then(|| {
-            (1..)
+        self.focused_at = match focused {
+            true => (1..)
                 .take_while(|step| out.focus_within(before + step))
                 .count()
-        });
-        self.holds = outer || self.focused;
-        self.edit = match self.holds {
-            true => (out.editing_value(), out.is_editing()),
-            false => (None, false),
+                .try_into()
+                .unwrap_or(i16::MAX),
+            false => -1,
         };
+        let holds = outer || focused;
+        let edit = holds.then(|| out.editing_value()).flatten();
+        self.flags &= !(HOLDS | EDITING);
+        if holds {
+            self.flags |= HOLDS;
+        }
+        if let Some(value) = edit {
+            self.flags |= EDITING;
+            self.edit = value;
+        }
     }
 
     fn stacking(&self) -> Stacking {
@@ -243,93 +364,10 @@ impl<V: Node<M>, M> Node<M> for Described<V> {
     }
 }
 
-#[cfg(all(feature = "inspect", not(feature = "engine")))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Described<V> {}
 #[cfg(feature = "inspect")]
-impl<V: Node<M>, M> Element<M> for Described<V> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Described<V> {
+    crate::view::primitive!(M);
 }
 
 #[cfg(all(test, feature = "inspect"))]
-mod tests {
-    use super::Report;
-    use crate::Element;
-    use crate::geometry::{Point, Size};
-    use crate::layout::Modifiers;
-    use crate::testing::{self, Node};
-    use crate::widgets::Text;
-
-    /// The kind and label of every report drawn by `view`, in order.
-    fn reported(view: impl Element<()>) -> Vec<(String, String)> {
-        testing::install();
-        testing::reset();
-        let mut node = testing::lower(view);
-        node.measure(Size::new(200, 200));
-        node.render(Point::ORIGIN);
-        testing::reports()
-            .into_iter()
-            .map(|report| (report.kind, report.label))
-            .collect()
-    }
-
-    fn pair(kind: &str, label: &str) -> (String, String) {
-        (kind.into(), label.into())
-    }
-
-    /// A plain report adds itself before what its children report.
-    #[test]
-    fn a_report_comes_before_its_childrens() {
-        let tile =
-            vstack![0; Text::new("Pages"), Text::new("42")].report(Report::new("tile", "Pages"));
-        let kinds: Vec<String> = reported(tile).into_iter().map(|(kind, _)| kind).collect();
-        assert_eq!(kinds, ["tile", "text", "text"]);
-    }
-
-    /// A whole report stands for its view: its children's are left out, and
-    /// a neighbour after it reports again.
-    #[test]
-    fn a_whole_report_leaves_out_its_childrens_and_only_theirs() {
-        let tile = vstack![0; Text::new("Pages"), Text::new("42")]
-            .report(Report::new("tile", "Pages").whole());
-        let after = Text::new("after");
-        let kinds = reported(vstack![0; tile, after]);
-        assert_eq!(kinds[0], pair("tile", "Pages"));
-        assert_eq!(kinds.len(), 2, "{kinds:?}");
-        assert_eq!(kinds[1].1, "after");
-    }
-
-    /// The index of the stop inside that holds the focus, or -1 while none
-    /// does, whichever stop of the screen's the focus is on.
-    #[test]
-    fn a_focused_index_counts_the_stops_inside() {
-        let focused = |focus: usize| {
-            testing::install();
-            testing::reset();
-            let row = hstack![0; Text::new("x").on_tap(0u8), Text::new("a").on_tap(1), Text::new("b").on_tap(2)]
-                .report(Report::new("tabs", "").focused_index());
-            let mut node = testing::lower(vstack![0; Text::new("before").on_tap(9u8), row]);
-            node.measure(Size::new(200, 200));
-            node.interactions(Point::ORIGIN, &mut crate::Interactions::new(focus));
-            node.render(Point::ORIGIN);
-            let tabs = testing::reports()
-                .into_iter()
-                .find(|r| r.kind == "tabs")
-                .unwrap();
-            tabs.props.last().unwrap().1.clone()
-        };
-        assert_eq!(focused(0), "-1", "on the stop before the row");
-        assert_eq!(focused(1), "0");
-        assert_eq!(focused(3), "2");
-        assert_eq!(focused(4), "-1", "past the row");
-    }
-
-    /// No report at all: neither the view's own nor its children's.
-    #[test]
-    fn report_none_reports_nothing_from_inside() {
-        let rule = vstack![0; Text::new("hidden")].report(Report::none());
-        assert_eq!(reported(rule), []);
-    }
-}
+mod tests;

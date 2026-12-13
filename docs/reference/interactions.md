@@ -18,15 +18,15 @@ declaration does.
 | | |
 |---|---|
 | [`InputMask`](#inputmask) | Which kinds of input an interaction accepts. |
-| [`Interaction`](#interaction) | One interactive region, as declared by the widget that owns it. |
-| [`Interactions`](#interactions) | Collects a tree's interactions, telling each one whether it has focus as it is declared. |
+| [`testing::Interaction`](#testinginteraction) | One interactive region, as declared by the widget that owns it. |
+| [`testing::Interactions`](#testinginteractions) | Collects a tree's interactions, telling each one whether it has focus as it is declared. |
 
 ## `InputMask`
 
 Which kinds of input an interaction accepts.
 
 ```text
-pub struct InputMask(u8)
+pub struct InputMask(u16)
 ```
 
 This is what stops a finger resting on a button re-firing it every frame: only
@@ -43,6 +43,7 @@ hold reaches 500 ms, and everything else acts once, on release. **The mask is a 
 | `InputMask::ADJUST` | This control is moved one step at a time rather than fired. |
 | `InputMask::SWIPE_UP` | A swipe up, which a view that pages turns forward with. |
 | `InputMask::SWIPE_DOWN` | A swipe down: see `SWIPE_UP`. |
+| `InputMask::DOUBLE_PRESS` | A double press of Confirm while the control holds focus, as the device's firmware tells one from two presses. |
 | `InputMask::DEFAULT` | What an ordinary control wants: tappable, and reachable by button. |
 
 What each asks of the runtime:
@@ -52,9 +53,10 @@ What each asks of the runtime:
 | `TAP` | A completed tap. Held frames never arrive. |
 | `DRAG` | Every frame while a finger is down: a slider's track wants this. |
 | `FOCUS` | Joins the Up/Down focus order, and Confirm fires it. |
-| `LONG_PRESS` | A finger held for 500 ms: fires once, and its release fires nothing. `Modifiers::on_long_press` declares it. The runtime times a held finger only on a tree that declares it. |
+| `LONG_PRESS` | A finger held for 500 ms: fires once, and its release fires nothing. `Modifiers::on_long_press` declares it. The runtime times a held finger only on a tree that declares it. A Confirm the device reports held (`InputSource::long_pressed`) sends the region drawn round the focused control's centre. |
 | `ADJUST` | Left and Right nudge it while it holds focus, Confirm declines to fire it, and on a device with no Left/Right pair Confirm opens it for editing instead. |
 | `SWIPE_UP`, `SWIPE_DOWN` | A swipe that way, wherever it lands: a swipe carries no position, so the first region declared with it takes it, after the screen's `on_swipe` declines. Unclaimed, a swipe moves focus. `PagedView` declares them. |
+| `DOUBLE_PRESS` | Confirm pressed twice while it holds focus, as the device's firmware tells it (`InputSource::double_pressed`). Keys only: a finger's double tap is two taps. `Modifiers::on_double_press` declares it. |
 | `DEFAULT` | `TAP` plus `FOCUS`. |
 
 **How a touch resolves.** Every frame a finger is down, the runtime offers it to
@@ -116,10 +118,10 @@ pub const fn contains(self, other: InputMask) -> bool
 
 `contains(InputMask::DEFAULT)` is true only when both `TAP` and `FOCUS` are set.
 
-**See also:** [`Interactions::declare`](#interactionsdeclare),
-[`Tappable::accepting`](modifiers.md#tappableaccepting)
+**See also:** [`testing::Interactions::declare`](#testinginteractionsdeclare),
+[`modified::Tappable::accepting`](modifiers.md#modifiedtappableaccepting)
 
-## `Interaction`
+## `testing::Interaction`
 
 One interactive region, as declared by the widget that owns it.
 
@@ -127,24 +129,24 @@ One interactive region, as declared by the widget that owns it.
 pub struct Interaction<M>
 ```
 
-A widget does not build one: [`Interactions::declare`](#interactionsdeclare)
-does, and [`Interactions::items`](#interactionsitems) reads them back, in tree
+A widget does not build one: [`testing::Interactions::declare`](#testinginteractionsdeclare)
+does, and [`testing::Interactions::items`](#testinginteractionsitems) reads them back, in tree
 order. A test reads them to check what a widget declared without driving the
 runtime.
 
 | Field | Meaning |
 |---|---|
-| `Interaction::rect` | The region, in screen pixels: what the control drew. |
-| `Interaction::mask` | Which kinds of input it accepts. |
-| `Interaction::trigger` | What it produces when it fires. |
+| `testing::Interaction::rect` | The region, in screen pixels: what the control drew. |
+| `testing::Interaction::mask` | Which kinds of input it accepts. |
+| `testing::Interaction::trigger` | What it produces when it fires. |
 
 When two regions under a touch accept it, the one declared **last** wins, so a
 container that declares its own region before its children resolves to the
 innermost control. A touch inside what a control drew is always that
-control's; a finger's [reach](#interactionreach) beyond it catches only a
+control's; a finger's [reach](#testinginteractionreach) beyond it catches only a
 touch that lands inside no region.
 
-#### `Interaction::reach`
+#### `testing::Interaction::reach`
 
 Where a touch reaches this control.
 
@@ -153,13 +155,13 @@ pub fn reach(&self) -> Rect
 ```
 
 `rect`, or for a control that asked for a finger's reach, as a
-[`Tappable`](modifiers.md#tappable) does, the theme's minimum touch target
+[`modified::Tappable`](modifiers.md#modifiedtappable) does, the theme's minimum touch target
 centred on it.
 
-**See also:** [`Interactions`](#interactions), [`InputMask`](#inputmask),
-[`Trigger`](triggers.md#trigger)
+**See also:** [`testing::Interactions`](#testinginteractions), [`InputMask`](#inputmask),
+[`testing::Trigger`](triggers.md#testingtrigger)
 
-## `Interactions`
+## `testing::Interactions`
 
 Collects a tree's interactions, telling each one whether it has focus as it is declared.
 
@@ -169,22 +171,23 @@ pub struct Interactions<M>
 
 The runtime builds one each frame it needs one, starting at the index of the
 control holding focus, and walks the tree through
-[`View::interactions`](views.md#viewinteractions). Focus is an index into the
+[`testing::Node::interactions`](testing.md#testingnodeinteractions). Focus is an index into the
 focusable interactions **in tree order**. A widget learns whether it holds
-focus from the return value of [`declare`](#interactionsdeclare) rather than
+focus from the return value of [`declare`](#testinginteractionsdeclare) rather than
 being told in a later pass, so there is no third walk to keep in step with
 `render`.
 
 Most of this type is for containers and for the runtime. A widget of your own
 calls `declare`, and a value widget reads
-[`is_editing`](#interactionsis_editing) and
-[`editing_value`](#interactionsediting_value).
+[`is_editing`](#testinginteractionsis_editing) and
+[`editing_value`](#testinginteractionsediting_value).
 
 **Example — a widget that declares one region**
 
 ```rust
 # #[cfg(feature = "engine")] {
-use xpui::{InputMask, Interactions, Point, Rect, Size, Trigger, Element};
+use xpui::{InputMask, Point, Rect, Size, View};
+use xpui::testing::{Interactions, Trigger};
 use xpui::testing::Node;
 
 struct Chip<M> {
@@ -233,7 +236,8 @@ The pattern `Slider` uses: the whole control is the focus stop, so scrolling
 to it brings its label along, and only the track takes a finger.
 
 ```rust
-use xpui::{InputMask, Interactions, Rect, Reading, Trigger};
+use xpui::{InputMask, Rect, Reading};
+use xpui::testing::{Interactions, Trigger};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -262,7 +266,7 @@ assert_eq!(out.focused_rect(0), Some(whole));
 
 ### Creating a collector
 
-#### `Interactions::new`
+#### `testing::Interactions::new`
 
 A collector for a tree whose focused control is at `focus`.
 
@@ -274,7 +278,7 @@ pub fn new(focus: usize) -> Self
 |---|---|
 | `focus` | The index, among focusable interactions in tree order, of the one holding focus. |
 
-#### `Interactions::capturing`
+#### `testing::Interactions::capturing`
 
 A pass that ignores everything until a view calls `capture`.
 
@@ -287,7 +291,7 @@ first pass finds out, and a second collects only what is reachable. Everything
 declared before `capture` is dropped and told it has no focus, so the rows
 behind a dialog never paint themselves focused.
 
-#### `Interactions::scrolled`
+#### `testing::Interactions::scrolled`
 
 Starts the walk with a scroll offset the scroll view should apply.
 
@@ -300,7 +304,7 @@ it has scrolled. The runtime hands the offset down here.
 
 ### Declaring regions
 
-#### `Interactions::declare`
+#### `testing::Interactions::declare`
 
 Registers an interaction, returning whether it currently holds focus.
 
@@ -319,7 +323,7 @@ during a capturing pass before `capture`. A mask with `LONG_PRESS` also has
 the runtime time a held finger on this tree; a tree that declares none
 carries none of that timing.
 
-#### `Interactions::capture`
+#### `testing::Interactions::capture`
 
 Discards everything declared so far: this view is the only thing reachable while it is present.
 
@@ -339,7 +343,8 @@ order, so everything behind has already been collected.
 **Example — a dialog over two rows**
 
 ```rust
-use xpui::{InputMask, Interactions, Rect, Trigger};
+use xpui::{InputMask, Rect};
+use xpui::testing::{Interactions, Trigger};
 
 let mut out = Interactions::new(0);
 for y in [100, 144] {
@@ -355,7 +360,7 @@ assert_eq!(out.len(), 3, "the rows behind are gone");
 assert_eq!(out.captured_focus(), Some(1));
 ```
 
-#### `Interactions::dismiss_with`
+#### `testing::Interactions::dismiss_with`
 
 Says what dismissing the view that just captured input sends.
 
@@ -367,7 +372,7 @@ pub fn dismiss_with(&mut self, message: M)
 |---|---|
 | `message` | Sent for a Back the screen does not claim, and for a tap on nothing the capturing view declared. |
 
-Call it after [`capture`](#interactionscapture), which clears it, so a view that
+Call it after [`capture`](#testinginteractionscapture), which clears it, so a view that
 captures without saying never inherits the dismissal of a view beneath it.
 Called while nothing has captured, it is ignored.
 [`Modal::on_dismiss`](dialogs.md#modalon_dismiss) is how a dialog calls it.
@@ -375,7 +380,8 @@ Called while nothing has captured, it is ignored.
 **Example — a dialog over a dialog**
 
 ```rust
-use xpui::{InputMask, Interactions, Rect, Trigger};
+use xpui::{InputMask, Rect};
+use xpui::testing::{Interactions, Trigger};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Msg {
@@ -393,7 +399,7 @@ out.capture(0); // a second dialog, over the first, that says nothing
 assert_eq!(out.dismissal(), None);
 ```
 
-#### `Interactions::restrict_outside`
+#### `testing::Interactions::restrict_outside`
 
 Withdraws `mask` from every interaction declared since `from` that falls outside `visible`.
 
@@ -413,7 +419,8 @@ stops accepting touches aimed at whatever now occupies that part of the screen.
 **Example — a row scrolled out of the viewport**
 
 ```rust
-use xpui::{InputMask, Interactions, Rect, Trigger};
+use xpui::{InputMask, Rect};
+use xpui::testing::{Interactions, Trigger};
 
 let viewport = Rect::new(0, 60, 480, 700);
 let mut out = Interactions::new(0);
@@ -430,7 +437,7 @@ assert_eq!(out.focusable_count(), 2);
 
 ### Focus in a composite control
 
-#### `Interactions::parent_focused`
+#### `testing::Interactions::parent_focused`
 
 Whether the control being walked into is the one holding focus.
 
@@ -442,7 +449,7 @@ For a widget that declares no focus stop of its own. A `Stepper` takes one stop
 for the whole control and embeds a track that takes none, so the track has
 nothing to learn from its own declaration and asks the control that wrapped it.
 
-#### `Interactions::set_parent_focused`
+#### `testing::Interactions::set_parent_focused`
 
 Says the subtree about to be walked belongs to a focused control.
 
@@ -456,7 +463,8 @@ down the tree does not inherit the answer.
 **Example — a wrapper that owns the stop**
 
 ```rust
-use xpui::{InputMask, Interactions, Rect, Trigger};
+use xpui::{InputMask, Rect};
+use xpui::testing::{Interactions, Trigger};
 
 let mut out: Interactions<()> = Interactions::new(0);
 let focused = out.declare(Rect::new(0, 0, 480, 40), InputMask::FOCUS, Trigger::Message(()));
@@ -471,7 +479,7 @@ assert!(track_paints_focused);
 assert_eq!(out.focusable_count(), 1);
 ```
 
-#### `Interactions::is_editing`
+#### `testing::Interactions::is_editing`
 
 Whether the control at `focus` is open for editing.
 
@@ -484,7 +492,7 @@ that the keys have changed meaning. It is a widget's question rather than a
 screen's, so a value widget can paint the working copy while the mode stays
 the framework's.
 
-#### `Interactions::editing_value`
+#### `testing::Interactions::editing_value`
 
 The open edit's working value, for the control the edit is open on.
 
@@ -497,7 +505,7 @@ is one focus, so it paints this rather than the value it was built with.
 
 ### Scrolling
 
-#### `Interactions::scroll`
+#### `testing::Interactions::scroll`
 
 The offset a scroll view should apply to its content.
 
@@ -505,7 +513,7 @@ The offset a scroll view should apply to its content.
 pub fn scroll(&self) -> i32
 ```
 
-#### `Interactions::set_viewport`
+#### `testing::Interactions::set_viewport`
 
 Published by a scroll view: the visible band, and how tall its content is.
 
@@ -515,7 +523,7 @@ pub fn set_viewport(&mut self, viewport: Rect, content_height: i32)
 
 The runtime reads it back to keep the focused control in sight.
 
-#### `Interactions::viewport`
+#### `testing::Interactions::viewport`
 
 The scrolling viewport and its content height, if a scroll view published one.
 
@@ -527,7 +535,7 @@ pub fn viewport(&self) -> Option<(Rect, i32)>
 
 ### Reading what was declared
 
-#### `Interactions::len`
+#### `testing::Interactions::len`
 
 How many interactions have been declared so far.
 
@@ -537,7 +545,7 @@ pub fn len(&self) -> usize
 
 A container reads it before walking a child, to find the ones the child added.
 
-#### `Interactions::is_empty`
+#### `testing::Interactions::is_empty`
 
 Whether nothing has been declared.
 
@@ -545,7 +553,7 @@ Whether nothing has been declared.
 pub fn is_empty(&self) -> bool
 ```
 
-#### `Interactions::items`
+#### `testing::Interactions::items`
 
 Everything declared so far, in tree order.
 
@@ -553,7 +561,7 @@ Everything declared so far, in tree order.
 pub fn items(&self) -> &[Interaction<M>]
 ```
 
-#### `Interactions::focusable_count`
+#### `testing::Interactions::focusable_count`
 
 How many interactions can hold focus.
 
@@ -563,7 +571,7 @@ pub fn focusable_count(&self) -> usize
 
 The runtime wraps its cursor on this.
 
-#### `Interactions::focused_rect`
+#### `testing::Interactions::focused_rect`
 
 Rect of the focusable interaction at `focus`, in tree order.
 
@@ -573,7 +581,7 @@ pub fn focused_rect(&self, focus: usize) -> Option<Rect>
 
 The runtime scrolls to bring this into view.
 
-#### `Interactions::captured_focus`
+#### `testing::Interactions::captured_focus`
 
 The focus index a capturing view asked for, or `None` if none captured.
 
@@ -581,7 +589,7 @@ The focus index a capturing view asked for, or `None` if none captured.
 pub fn captured_focus(&self) -> Option<usize>
 ```
 
-#### `Interactions::dismissal`
+#### `testing::Interactions::dismissal`
 
 What dismissing the capturing view sends, if it said.
 
@@ -589,16 +597,16 @@ What dismissing the capturing view sends, if it said.
 pub fn dismissal(&self) -> Option<&M>
 ```
 
-The runtime reads it only while [`captured_focus`](#interactionscaptured_focus)
+The runtime reads it only while [`captured_focus`](#testinginteractionscaptured_focus)
 is `Some`. `None` there means Back does nothing and a tap outside goes to
 `Screen::on_background_tap`.
 
-**See also:** [`Interaction`](#interaction), [`View::interactions`](views.md#viewinteractions),
+**See also:** [`testing::Interaction`](#testinginteraction), [`testing::Node::interactions`](testing.md#testingnodeinteractions),
 [writing a widget](../writing-a-widget.md#responding-to-touch)
 
 ### A tap on nothing
 
-#### `Interactions::stray_tap`
+#### `testing::Interactions::stray_tap`
 
 Whether the last input was a tap that landed on nothing, and nothing has happened since: no other tap, key or swipe that did something.
 
@@ -607,14 +615,14 @@ pub fn stray_tap(&self) -> bool
 ```
 
 The runtime notes such a tap only for a screen whose tree asked, with
-[`watch_stray_taps`](#interactionswatch_stray_taps), only after the
+[`watch_stray_taps`](#testinginteractionswatch_stray_taps), only after the
 screen's [`on_background_tap`](screens.md#screenon_background_tap) declined
 it, and not while a dialog holds the input. It repaints then, and again
 when the next input clears it. A
 [`NavigationScreen`](navigation.md#navigationscreen) shows its hint this way
 with [`HintMode::AfterStrayTap`](navigation.md#hintmode).
 
-#### `Interactions::watch_stray_taps`
+#### `testing::Interactions::watch_stray_taps`
 
 Asks the runtime to note a tap that lands on nothing, and repaint, so this view can answer it through [`stray_tap`](Interactions::stray_tap).
 
@@ -629,7 +637,7 @@ costs the app nothing, not even the code that notes it. A view asks in
 
 ### Reading focus from a wrapper
 
-#### `Interactions::focus_within`
+#### `testing::Interactions::focus_within`
 
 Whether the focus is on a region declared after the first `from` focusable ones: read [`focusable_count`](Interactions::focusable_count) before walking a child, and ask this after, to learn whether anything inside it holds focus.
 

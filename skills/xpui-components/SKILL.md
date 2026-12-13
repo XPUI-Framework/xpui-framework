@@ -7,7 +7,7 @@ description: Use when writing, changing or reviewing UI code built on XPUI (the 
 
 XPUI is SwiftUI's model on a microcontroller. A **screen** owns the state.
 Its `body` composes **components**: small structs, each a `View` whose
-`body` composes other elements. Layout, measuring and painting are the
+`body` composes other views. Layout, measuring and painting are the
 framework's. Read this before touching any file that implements `View` or
 `Screen`, and use the checklist at the end before calling UI work done.
 
@@ -16,12 +16,11 @@ The API, item by item, is `docs/reference/views.md`.
 
 ## The rules
 
-1. **Every component is a `View` with a `body`.** It is a struct, its
-   `type Message`, and
-   `fn body(self) -> impl Element<Self::Message>`, built from stacks, text,
-   shapes, modifiers and other components. No body is empty. Nothing else
-   can stand in a tree: the compiler refuses it with "cannot stand in a
-   tree".
+1. **Every component is a `View` with a `body`.** It is a struct,
+   `impl View<Msg> for` it, and `fn body(self) -> impl View<Msg>`, built
+   from stacks, text, shapes, modifiers and other components. No body is
+   empty, and no body returns `self`. Nothing else can stand in a tree: the
+   compiler refuses it with "is not a view for messages of type …".
 2. **No hand layout.** A body never measures, never places anything by
    coordinates, never walks its children, and never calls `Renderer`.
    Rows, columns and grids come from `hstack!`, `vstack!`, `zstack!`,
@@ -38,26 +37,29 @@ The API, item by item, is `docs/reference/views.md`.
 4. **The UI layer is thin.** Parsing, rules, formatting, networking,
    storage and decisions are plain Rust, outside every body: methods on the
    model, which `update` calls, tested without a renderer. A body only reads
-   results and turns them into elements. Build strings that change rarely
-   in `update`, not in `body`, which runs on every frame that carries input.
-   For short labels, `xpui::join!` builds them without `format!`.
+   results and turns them into views. Build strings that change rarely
+   in `update`, not in `body`, which runs on every frame that carries input,
+   and hand the view a `&str` of them: every widget that takes words
+   borrows them, and copies none. For short labels, `xpui::join!` builds
+   them without `format!`.
 5. **One component, one job.** Split a body when it has more than one reason
    to change, or when it repeats a shape. A body over about 25 lines is a
    review question ("is it doing one job?"), not a hard limit. A screen's
    `body` reads as a list of named parts: components, and
-   `fn header(&self) -> impl Element<Msg>` helpers. A part written as a free
-   function returns `impl Element<Msg>` too, never a named stack type.
+   `fn header(&self) -> impl View<Msg>` helpers. A part written as a free
+   function returns `impl View<Msg>` too, never a named stack type.
 6. **Callbacks, simplest first:**
-   1. a message value: `PushButton::new("Open", Msg::Open(index))`
+   1. a message value: `Button::new("Open", Msg::Open(index))`
    2. an enum variant: `on_change: fn(i32) -> Msg`, passed as `Msg::Set`
    3. a message enum of the component's own, mapped by the parent with
       `.map(Msg::Pager)` or `.map_with(index, Msg::Row)`
    4. a generic `F: Fn(..) -> M`, only when a variant cannot carry what is
       captured
 7. **Choosing what to show:**
-   - `Option<E>` is an element; `None` leaves no gap.
+   - `Option<V>` is a view; `None` leaves no gap.
    - Two shapes of branch: `Either::First` / `Either::Second`.
-   - More than two, or a list of different types: `.boxed()`, an `AnyElement`.
+   - Three or more, or a list of different types: `.boxed()`, an `AnyView`;
+     never one `Either` nested in another, which makes a larger image.
    - A style chosen at run time is a value, not a branch: `Paint::Fill(ink)`,
      `Paint::Stroke(2, Ink::Black)`, `Paint::None`.
 8. **Focus is declared, never asked.** `.on_tap(message)` makes a view
@@ -93,8 +95,13 @@ The API, item by item, is `docs/reference/views.md`.
     importing it is a review question, and a screen that a stack can lay out
     uses the stack.
 12. **Name components for tests.** A component that a test must find
-    reports itself with `Report` and `.report(..)`. Both are nothing
+    reports itself with `Description` and `.describe(..)`. Both are nothing
     without the `inspect` feature, so a shipped app carries none of it.
+13. **The bar holds a few small glyphs.** `NavigationScreen::toolbar` takes
+    at most three `BarButton`s, each a glyph function with a name, and
+    `BarButton::help` last; a fourth does not compile. An action with words
+    is a `Button` in the screen's body, never in the bar, and nothing in
+    the bar is dropped to make room.
 
 ## Where code lives
 
@@ -140,16 +147,14 @@ struct BookRow<'a> {
     index: usize,
 }
 
-impl View for BookRow<'_> {
-    type Message = Msg;
-
-    fn body(self) -> impl Element<Msg> {
+impl View<Msg> for BookRow<'_> {
+    fn body(self) -> impl View<Msg> {
         let done = self.book.finished().then(|| Text::new("Done").bold());
         hstack![8;
             Text::new(self.book.title.as_str()),
             Spacer::new(),
             done,
-            PushButton::new("Open", Msg::Open(self.index)),
+            Button::new("Open", Msg::Open(self.index)),
         ]
     }
 }
@@ -161,7 +166,7 @@ struct Library {
 }
 
 impl Library {
-    fn header(&self) -> impl Element<Msg> {
+    fn header(&self) -> impl View<Msg> {
         Text::new(xpui::join!(self.shelf.len(), " books")).bold()
     }
 }
@@ -169,7 +174,7 @@ impl Library {
 impl Screen for Library {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         vstack![12;
             self.header(),
             ForEach::new(self.shelf.iter().enumerate(), |(index, book)| BookRow { book, index }),
@@ -186,78 +191,22 @@ impl Screen for Library {
 
 - `body` takes `self` by value. The screen builds a fresh `BookRow` every
   frame, and the row borrows the screen's data instead of copying it.
-- A component for any screen takes the message as a parameter, in a
-  `PhantomData<fn() -> M>` behind `new`. See the guide's "A component for
-  any screen".
+- A component for any screen carries no message type: it implements
+  `View<M>` for every `M` (`impl<M: 'static> View<M> for Setting`). See the
+  guide's "A component for any screen".
 - A model kept beyond one frame, or shared by screens, is held in an `Rc`.
 
-## Waiting for a result
+## Waiting, progress, long lists, first focus
 
-```rust
-use xpui::prelude::*;
+[`waiting-and-lists.md`](waiting-and-lists.md), beside this file, shows each
+with an example that compiles:
 
-/// I/O behind a small module: no xpui here. `poll` answers once the reply
-/// has arrived; the request was started from `update`.
-mod catalog {
-    pub fn poll() -> Option<Result<Vec<String>, String>> {
-        Some(Ok(vec!["Emma".into(), "Dune".into()]))
-    }
-}
-
-/// What the screen knows about the catalog: the body renders each case.
-enum Catalog {
-    Loading,
-    Loaded(Vec<String>),
-    Failed(String),
-}
-
-#[derive(Clone)]
-enum Msg {
-    Arrived(Result<Vec<String>, String>),
-}
-
-struct Browse {
-    catalog: Catalog,
-}
-
-impl Screen for Browse {
-    type Message = Msg;
-
-    fn tick(&self) -> Option<Msg> {
-        match self.catalog {
-            Catalog::Loading => catalog::poll().map(Msg::Arrived),
-            _ => None,
-        }
-    }
-
-    fn body(&self) -> impl Element<Msg> {
-        match &self.catalog {
-            Catalog::Loading => Text::new("Loading").boxed(),
-            Catalog::Failed(reason) => Text::new(reason.as_str()).boxed(),
-            Catalog::Loaded(titles) => {
-                ForEach::new(titles.iter(), |title| Text::new(title.as_str())).boxed()
-            }
-        }
-    }
-
-    fn update(&mut self, message: Msg) {
-        match message {
-            Msg::Arrived(Ok(titles)) => self.catalog = Catalog::Loaded(titles),
-            Msg::Arrived(Err(reason)) => self.catalog = Catalog::Failed(reason),
-        }
-    }
-}
-```
-
-`tick` returns `Some` once per arrival and `None` on every other frame:
-`update` moves the state on, so the next `tick` has nothing to report. A
-message on every frame would repaint the panel on every frame.
-
-A frame runs when the backend runs one. A firmware's loop runs one each turn.
-dessen has no timer event, so a dessen app runs one per event (a key, a tap)
-and one straight after each frame that repainted: to show "Connecting" before
-a call that blocks, set it in `update` and return the call's message from
-`tick`. A reply that arrives on its own is still noticed at the next input.
+- a result that arrives later: a state enum, its message returned by `tick`;
+- work that blocks: `Popup::new(..).show()`, with `.progress(..)` for a bar;
+- progress in a body: `ProgressView`, a ring or a bar;
+- a list as long as its data: `LazyVStack` in a `ScrollView`, and
+  `.on_appear(message)` on a row near the end to load the next page;
+- where focus opens: `.default_focus()` on the screen's next step.
 
 ## Small devices
 
@@ -265,7 +214,8 @@ a call that blocks, set it in `update` and return the call's message from
   for what has not changed.
 - Message values and enum variants cost nothing per use. Every closure type
   is code of its own, so prefer them.
-- Components borrow the model; they do not clone it.
+- Components borrow the model; they do not clone it. Pass words as `&str`:
+  `Text`, `ListRow`, button and bar titles borrow them for the frame.
 - Keep component types few. Each generic component, for each message type,
   is its own copy of code.
 - Size is measured, not guessed: build the app and read its size before and
@@ -286,7 +236,8 @@ a call that blocks, set it in `update` and return the call's message from
 | `request_update()` after changing state | a message: `update` changes it, and the runtime repaints |
 | `.position(..)` where a stack would do | the stack; `Placement` only for points no layout describes |
 | parsing, sorting or filtering inside `body` | a model method called from `update`; the body reads the result |
-| `format!` in `body` for a value that changes rarely | a `String` built in `update`; `xpui::join!` for short labels |
+| `format!` in `body` for a value that changes rarely | a `String` built in `update`, passed as `&str`; `xpui::join!` for short labels |
+| `.to_string()` or `.clone()` of the model's words for a view | `Text::new(title.as_str())`: a borrow, no copy |
 | one 80-line screen body | named components, each with one job |
 | `Box<dyn Fn>` callbacks | a message value or an enum variant |
 | text drawn on a `Canvas` | `Text` beside the `Canvas`, in the body |
@@ -301,7 +252,7 @@ a call that blocks, set it in `update` and return the call's message from
 # #[cfg(feature = "inspect")] {
 use xpui::prelude::*;
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, testing};
+use xpui::{Key, testing};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -315,10 +266,10 @@ struct Shelf {
 impl Screen for Shelf {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         vstack![8;
-            PushButton::new("Emma", Msg::Open(0)),
-            PushButton::new("Dune", Msg::Open(1)),
+            Button::new("Emma", Msg::Open(0)),
+            Button::new("Dune", Msg::Open(1)),
         ]
     }
 
@@ -332,16 +283,16 @@ testing::install();
 testing::reset();
 let mut runtime = Runtime::new(Shelf { opened: None });
 runtime.render();
-testing::press(Button::Down);
-runtime.loop_();
-testing::press(Button::Confirm);
-runtime.loop_();
+testing::press(Key::Down);
+runtime.run_loop();
+testing::press(Key::Confirm);
+runtime.run_loop();
 assert_eq!(runtime.screen().opened, Some(1));
 # }
 ```
 
 - Tests use the `testing` feature, and `inspect` to read reports.
-  `xpui::testing::lower(element)` measures one component on its own.
+  `xpui::testing::lower(view)` measures one component on its own.
 
 ## Before calling UI work done
 
@@ -392,5 +343,7 @@ Then check by reading:
 - [ ] Focus uses `on_tap`, `focus_ring` and `when_focused`, never a flag in a
       body.
 - [ ] No text on a `Canvas`.
+- [ ] The bar's toolbar is glyphs only, `?` last; text actions are in the
+      body.
 - [ ] The screen is tested by driving it, and its components report what a
       test reads.

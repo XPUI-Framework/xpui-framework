@@ -1,8 +1,8 @@
 //! A view that may report less width than its content takes.
 
 use crate::geometry::{Point, Size};
-use crate::layout::{Alignment, UNBOUNDED};
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::layout::{Alignment, INFINITY};
+use crate::view::{Interactions, Node, Stacking, View};
 
 /// A view that reports no wider than it is offered, even when its content
 /// is wider: built by [`compressible`](crate::Modifiers::compressible).
@@ -61,7 +61,7 @@ impl<V: Node<M>, M> Node<M> for Compressible<V> {
         self.child.measure(available);
         let content = self.child.size();
         // A negative offer caps at none: `Size::new` clamps at zero.
-        let cap = |content: i32, offered: i32| match offered >= UNBOUNDED {
+        let cap = |content: i32, offered: i32| match offered >= INFINITY {
             true => content,
             false => content.min(offered),
         };
@@ -89,11 +89,6 @@ impl<V: Node<M>, M> Node<M> for Compressible<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Compressible<V> {}
-impl<V: Node<M>, M> Element<M> for Compressible<V> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Compressible<V> {
+    crate::view::primitive!(M);
 }

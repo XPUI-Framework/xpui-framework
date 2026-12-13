@@ -1,7 +1,7 @@
 //! One focus stop over a whole value control, moved by Left and Right.
 
 use crate::geometry::{Point, Size};
-use crate::view::{Element, InputMask, Interactions, Node, Reading, Stacking, Trigger};
+use crate::view::{InputMask, Interactions, Node, Reading, Stacking, Trigger, View};
 
 /// What an [`Adjustable`]'s stop sends, kept as its parts so a fresh trigger
 /// is built on every walk of the tree.
@@ -27,8 +27,8 @@ impl<M> Recipe<M> {
 ///
 /// Up and Down stop on it once, and Left and Right move its value. The stop
 /// covers the whole view, so scrolling to it brings its name and number into
-/// sight with the track; touch is left to what is inside, which learns from
-/// [`Interactions::parent_focused`] whether the keys are on it.
+/// sight with the track; touch is left to what is inside, which learns as
+/// it is walked whether the keys are on it.
 pub struct Adjustable<V, M> {
     child: V,
     recipe: Option<Recipe<M>>,
@@ -103,13 +103,8 @@ impl<V: Node<M>, M> Node<M> for Adjustable<V, M> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Adjustable<V, M> {}
-impl<V: Node<M>, M> Element<M> for Adjustable<V, M> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Adjustable<V, M> {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]

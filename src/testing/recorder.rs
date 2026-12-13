@@ -29,7 +29,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use super::ops::{DrawOp, RectKind, RowCells};
-use super::state::{UPDATES, push};
+use super::state::{REFRESHES, UPDATES, push};
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{
     Chrome, ControlState, FontId, FontRole, FontStyle, Hint, HintWord, Host, IconRef, Ink,
@@ -170,21 +170,22 @@ impl<H: Host + 'static> Surface for Recorder<H> {
     }
 
     fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink) {
+        // As wide as it is drawn: a width of 0 is a pixel on every host.
         push(DrawOp::ThickLine {
             from,
             to,
-            width,
+            width: width.max(1),
             ink,
         });
         self.inner.draw_thick_line(from, to, width, ink);
     }
 
-    fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink) {
+    fn fill_triangle(&self, first: Point, second: Point, third: Point, ink: Ink) {
         push(DrawOp::Triangle {
-            corners: [a, b, c],
+            corners: [first, second, third],
             ink,
         });
-        self.inner.fill_triangle(a, b, c, ink);
+        self.inner.fill_triangle(first, second, third, ink);
     }
 
     fn draw_text_ink(&self, origin: Point, text: &str, font: FontId, style: FontStyle, ink: Ink) {
@@ -198,6 +199,11 @@ impl<H: Host + 'static> Surface for Recorder<H> {
             });
         }
         self.inner.draw_text_ink(origin, text, font, style, ink);
+    }
+
+    fn refresh(&self) {
+        REFRESHES.with(|count| count.set(count.get() + 1));
+        self.inner.refresh();
     }
 }
 
@@ -245,6 +251,8 @@ impl<H: Host + 'static> Chrome for Recorder<H> {
             HintWord::Edit => Some(String::from("<edit>")),
             HintWord::Done => Some(String::from("<done>")),
             HintWord::Cancel => Some(String::from("<cancel>")),
+            HintWord::Left => Some(String::from("<left>")),
+            HintWord::Right => Some(String::from("<right>")),
         };
         push(DrawOp::Hints([
             label(back),

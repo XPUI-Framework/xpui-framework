@@ -74,5 +74,7 @@ pub fn text_width(text: &str, font_id: i32) -> i32 {
 
 /// The screen size, for `measure`.
 pub fn screen() -> Size {
-    Size::new(SCREEN_WIDTH, SCREEN_HEIGHT)
+    super::state::PANEL
+        .with(core::cell::Cell::get)
+        .unwrap_or(Size::new(SCREEN_WIDTH, SCREEN_HEIGHT))
 }

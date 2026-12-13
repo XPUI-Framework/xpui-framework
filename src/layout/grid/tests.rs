@@ -44,12 +44,31 @@ fn a_cell_is_as_tall_as_its_content_unless_told_otherwise() {
 fn adaptive_columns_fit_as_many_as_the_width_allows() {
     testing::install();
     let mut grid: Grid<(), _> = Grid::new(1, 10, |_| Rectangle::new())
-        .columns_adaptive(30)
+        .columns(Columns::adaptive(30))
         .spacing(10, 0)
         .aspect(1, 1);
     grid.measure(Size::new(150, 500));
     // (150 + 10) / 40 = 4 columns of (150 - 30) / 4 = 30; 3 rows.
     assert_eq!(grid.size().height, 3 * 30);
+}
+
+/// A count replaces the one `new` was given, and the adaptive width before
+/// it; zero is one column.
+#[test]
+fn a_column_count_replaces_new_s_and_an_adaptive_one() {
+    testing::install();
+    let laid = |columns: Columns| {
+        let mut grid: Grid<(), _> = Grid::new(1, 12, |_| Rectangle::new())
+            .columns(Columns::adaptive(30))
+            .columns(columns)
+            .spacing(10, 0)
+            .aspect(1, 1);
+        grid.measure(Size::new(150, 5000));
+        grid.cells.used
+    };
+    assert_eq!(laid(Columns::count(3)), 3);
+    assert_eq!(laid(Columns::count(0)), 1);
+    assert_eq!(laid(Columns::adaptive(30)), 4);
 }
 
 #[test]
@@ -58,7 +77,7 @@ fn a_screen_learns_the_adaptive_column_count_the_grid_draws() {
     for width in [0, 29, 30, 69, 70, 150, 480, 1072] {
         let columns = adaptive_columns(width, 30, 10);
         let mut grid: Grid<(), _> = Grid::new(1, 12, |_| Rectangle::new())
-            .columns_adaptive(30)
+            .columns(Columns::adaptive(30))
             .spacing(10, 0)
             .aspect(1, 1);
         grid.measure(Size::new(width, 5000));
@@ -183,14 +202,14 @@ fn rules_take_room_of_their_own_and_cover_no_cell() {
 fn step_moves_by_a_row_with_four_keys_and_by_one_with_two() {
     testing::install();
     testing::set_has_left_right_keys(true);
-    assert_eq!(step(4, 9, 3, Button::Down), 7);
-    assert_eq!(step(1, 9, 3, Button::Up), 7, "wraps");
-    assert_eq!(step(8, 9, 3, Button::Right), 0);
-    assert_eq!(step(4, 9, 3, Button::Confirm), 4);
+    assert_eq!(step(4, 9, 3, Key::Down), 7);
+    assert_eq!(step(1, 9, 3, Key::Up), 7, "wraps");
+    assert_eq!(step(8, 9, 3, Key::Right), 0);
+    assert_eq!(step(4, 9, 3, Key::Confirm), 4);
     testing::set_has_left_right_keys(false);
-    assert_eq!(step(4, 9, 3, Button::Down), 5);
-    assert_eq!(step(0, 9, 3, Button::Up), 8);
-    assert_eq!(step(3, 0, 3, Button::Down), 0, "no cells");
+    assert_eq!(step(4, 9, 3, Key::Down), 5);
+    assert_eq!(step(0, 9, 3, Key::Up), 8);
+    assert_eq!(step(3, 0, 3, Key::Down), 0, "no cells");
 }
 
 #[test]
@@ -199,22 +218,22 @@ fn a_partial_last_row_keeps_the_column_and_its_empty_slots_take_no_taps() {
     testing::set_has_left_right_keys(true);
     // Ten cells three wide: the last row is cell 9 alone, in column 0.
     assert_eq!(
-        step(0, 10, 3, Button::Up),
+        step(0, 10, 3, Key::Up),
         9,
         "up from the top wraps to the same column"
     );
     assert_eq!(
-        step(1, 10, 3, Button::Up),
+        step(1, 10, 3, Key::Up),
         7,
         "column 1 has no last cell: skip that row"
     );
     assert_eq!(
-        step(8, 10, 3, Button::Down),
+        step(8, 10, 3, Key::Down),
         2,
         "down past the end wraps to the top"
     );
-    assert_eq!(step(6, 10, 3, Button::Down), 9);
-    assert_eq!(step(9, 10, 3, Button::Down), 0);
+    assert_eq!(step(6, 10, 3, Key::Down), 9);
+    assert_eq!(step(9, 10, 3, Key::Down), 0);
     testing::set_has_left_right_keys(false);
 
     let mut grid: Grid<usize, _> = Grid::new(3, 7, |_| Rectangle::new())
@@ -270,4 +289,21 @@ fn a_cells_closure_borrows_its_model() {
     });
     grid.measure(Size::new(200, 200));
     assert!(grid.size().height > 0);
+}
+
+#[test]
+fn an_empty_grid_takes_no_room_draws_nothing_and_keeps_the_cursor_at_zero() {
+    testing::install();
+    testing::reset();
+    let mut grid: Grid<usize, _> = Grid::new(3, 0, |_| Rectangle::new()).on_cell_tap(|index| index);
+    grid.measure(Size::new(200, 200));
+    assert_eq!(grid.size().height, 0, "no row to give height to");
+    grid.render(Point::ORIGIN);
+    assert!(fills().is_empty(), "no cell built");
+    let mut out = Interactions::new(0);
+    grid.interactions(Point::ORIGIN, &mut out);
+    assert!(out.items().is_empty(), "nothing to tap");
+    for key in [Key::Up, Key::Down, Key::Left, Key::Right] {
+        assert_eq!(step(0, 0, 3, key), 0);
+    }
 }

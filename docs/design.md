@@ -5,7 +5,7 @@ names the item that carries the sentence.
 
 ## `App::keep_root` lives in the framework, not in a host
 
-`Button::Back` means four things, tried in order: a screen may claim it
+`Key::Back` means four things, tried in order: a screen may claim it
 through `on_key`, an open edit cancels with it, an open dialog is dismissed
 with it, and only then does it finish the screen. A host that withholds the key
 to prevent the last suppresses all four — a picker cannot be dismissed with it,

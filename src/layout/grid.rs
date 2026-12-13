@@ -9,13 +9,14 @@ use alloc::boxed::Box;
 use core::marker::PhantomData;
 
 use crate::geometry::{Point, Size};
-use crate::host::{Button, Input};
-use crate::view::{Element, Interactions, Node};
+use crate::host::{Input, Key};
+use crate::view::{Interactions, Node, View};
 
 mod cells;
 mod lines;
 mod mark;
 
+use crate::view::engine::Seal;
 use cells::Cells;
 use lines::Lines;
 
@@ -30,6 +31,41 @@ pub struct GridCell {
     pub column: usize,
     /// Whether it is the grid's [`selection`](Grid::selection).
     pub selected: bool,
+}
+
+/// How a grid's columns are counted: a fixed number, or as many as fit
+/// cells of a least width, as SwiftUI's `GridItem(.adaptive(minimum:))`.
+///
+/// Handed to [`Grid::columns`].
+///
+/// ```rust
+/// # use xpui::{Columns, Grid, Rectangle};
+/// # xpui::testing::install();
+/// // A shelf: as many covers across as fit at least 80 pixels wide.
+/// let shelf = Grid::new(1, 12, |_| Rectangle::new()).columns(Columns::adaptive(80));
+/// # let _: Grid<(), _> = shelf;
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Columns(Count);
+
+/// What a [`Columns`] holds.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Count {
+    Fixed(usize),
+    Adaptive(i32),
+}
+
+impl Columns {
+    /// `count` columns, whatever the width: zero is taken as one.
+    pub const fn count(count: usize) -> Self {
+        Columns(Count::Fixed(count))
+    }
+
+    /// As many columns as fit cells at least `min_width` pixels wide, and at
+    /// least one: [`adaptive_columns`] says how many for a width.
+    pub const fn adaptive(min_width: i32) -> Self {
+        Columns(Count::Adaptive(min_width))
+    }
 }
 
 /// How tall a cell is against its width.
@@ -92,9 +128,9 @@ trait Build {
 /// A grid's closure, as a [`Build`].
 struct Builder<'a, M, V>(Box<dyn Fn(GridCell) -> V + 'a>, PhantomData<fn() -> M>);
 
-impl<M, V: Element<M>> Build for Builder<'_, M, V> {
+impl<M, V: View<M>> Build for Builder<'_, M, V> {
     fn cell(&self, cell: GridCell, size: Size, at: Option<Point>) -> i32 {
-        let mut view = Element::lower((self.0)(cell));
+        let mut view = View::lower((self.0)(cell), Seal);
         view.measure(size);
         #[cfg(any(test, feature = "testing"))]
         if at.is_some() {
@@ -115,7 +151,7 @@ impl<M, V: Element<M>> Build for Builder<'_, M, V> {
     }
 }
 
-impl<'a, M, V: Element<M>> Grid<'a, M, V> {
+impl<'a, M, V: View<M>> Grid<'a, M, V> {
     /// `count` cells in rows of `columns`, each built by `cell`. A column
     /// count of zero is taken as one.
     pub fn new(columns: usize, count: usize, cell: impl Fn(GridCell) -> V + 'a) -> Self {
@@ -138,16 +174,21 @@ impl<'a, M, V: Element<M>> Grid<'a, M, V> {
         }
     }
 
-    /// As many columns as fit cells at least `min_width` wide, in place of a
-    /// fixed count.
-    pub fn columns_adaptive(mut self, min_width: i32) -> Self {
-        self.cells.adaptive = Some(min_width.max(1));
+    /// Counts the columns by `columns`, in place of the count
+    /// [`new`](Grid::new) was given: `Columns::adaptive(80)` for as many as
+    /// fit cells 80 pixels wide.
+    pub fn columns(mut self, columns: Columns) -> Self {
+        let Columns(count) = columns;
+        (self.cells.columns, self.cells.adaptive) = match count {
+            Count::Fixed(count) => (count.max(1), None),
+            Count::Adaptive(min_width) => (self.cells.columns, Some(min_width.max(1))),
+        };
         self
     }
 
-    /// `h` pixels between columns and `v` between rows.
-    pub fn spacing(mut self, h: i32, v: i32) -> Self {
-        self.cells.spacing = (h.max(0), v.max(0));
+    /// `horizontal` pixels between columns and `vertical` between rows.
+    pub fn spacing(mut self, horizontal: i32, vertical: i32) -> Self {
+        self.cells.spacing = (horizontal.max(0), vertical.max(0));
         self
     }
 
@@ -157,9 +198,9 @@ impl<'a, M, V: Element<M>> Grid<'a, M, V> {
         self
     }
 
-    /// Cells `h` tall for every `w` wide.
-    pub fn aspect(mut self, w: i32, h: i32) -> Self {
-        self.cells.height = Height::Aspect(w.max(1), h.max(0));
+    /// Cells `height` tall for every `width` wide.
+    pub fn aspect(mut self, width: i32, height: i32) -> Self {
+        self.cells.height = Height::Aspect(width.max(1), height.max(0));
         self
     }
 
@@ -179,6 +220,10 @@ impl<'a, M, V: Element<M>> Grid<'a, M, V> {
     /// closure: the index is all a cell's message needs, and a function costs
     /// a grid no allocation, as [`CellGrid::on_cell_tap`](crate::CellGrid::on_cell_tap)
     /// does.
+    ///
+    /// A tapped cell is selected first and acts a frame later, as every
+    /// control a tap reaches is: `make` moves the screen's cursor and keeps
+    /// the cell pending, and [`Screen::tick`](crate::Screen::tick) acts on it.
     pub fn on_cell_tap(mut self, make: fn(usize) -> M) -> Self {
         self.tap = Some(make);
         self
@@ -202,8 +247,8 @@ impl<'a, M, V: Element<M>> Grid<'a, M, V> {
 }
 
 #[cfg(not(feature = "engine"))]
-impl<M: 'static, V: Element<M>> crate::view::engine::ANode<M> for Grid<'_, M, V> {}
-impl<M: 'static, V: Element<M>> Node<M> for Grid<'_, M, V> {
+impl<M: 'static, V: View<M>> crate::view::engine::ANode<M> for Grid<'_, M, V> {}
+impl<M: 'static, V: View<M>> Node<M> for Grid<'_, M, V> {
     fn measure(&mut self, available: Size) {
         self.cells.measure(available, &self.cell);
     }
@@ -223,16 +268,11 @@ impl<M: 'static, V: Element<M>> Node<M> for Grid<'_, M, V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M: 'static, V: Element<M>> crate::view::engine::AnElement<M> for Grid<'_, M, V> {}
-impl<M: 'static, V: Element<M>> Element<M> for Grid<'_, M, V> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M: 'static, V: View<M>> View<M> for Grid<'_, M, V> {
+    crate::view::primitive!(M);
 }
 
-/// How many columns a grid with [`columns_adaptive(min_width)`](Grid::columns_adaptive)
+/// How many columns a grid with [`Columns::adaptive(min_width)`](Columns::adaptive)
 /// lays out across `width`, `spacing` apart: the count to hand [`step`].
 ///
 /// The same sum the grid does, so a screen moving a cursor with the keys
@@ -248,7 +288,7 @@ pub fn adaptive_columns(width: i32, min_width: i32, spacing: i32) -> usize {
 /// Without them every key is Up or Down, which step one cell, so a board with
 /// a single pair of keys still reaches every cell. Both wrap. Any other key
 /// leaves the cursor where it is.
-pub fn step(cursor: usize, count: usize, columns: usize, key: Button) -> usize {
+pub fn step(cursor: usize, count: usize, columns: usize, key: Key) -> usize {
     if count == 0 {
         return 0;
     }
@@ -260,7 +300,7 @@ pub fn step(cursor: usize, count: usize, columns: usize, key: Button) -> usize {
     let (row, column) = (cursor / columns, cursor % columns);
     let cell = |row: usize| row * columns + column;
     match key {
-        Button::Up if two_axes => {
+        Key::Up if two_axes => {
             let up = (row + rows - 1) % rows;
             if cell(up) < count {
                 cell(up)
@@ -268,7 +308,7 @@ pub fn step(cursor: usize, count: usize, columns: usize, key: Button) -> usize {
                 cell((up + rows - 1) % rows)
             }
         }
-        Button::Down if two_axes => {
+        Key::Down if two_axes => {
             let down = (row + 1) % rows;
             if cell(down) < count {
                 cell(down)
@@ -277,8 +317,8 @@ pub fn step(cursor: usize, count: usize, columns: usize, key: Button) -> usize {
             }
         }
         // Moving back is moving forward by all but one, modulo `count`.
-        Button::Left | Button::Up => (cursor + count - 1) % count,
-        Button::Right | Button::Down => (cursor + 1) % count,
+        Key::Left | Key::Up => (cursor + count - 1) % count,
+        Key::Right | Key::Down => (cursor + 1) % count,
         _ => cursor,
     }
 }

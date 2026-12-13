@@ -7,10 +7,10 @@
 //! Free of the message type, so every screen shares one copy of the code.
 
 use crate::geometry::{Point, Rect, Size};
-use alloc::string::String;
+use alloc::borrow::Cow;
 
-use crate::host::{Font, Ink, Renderer, ScreenChrome, Theme, ThemeMetric};
-use crate::layout::{RING_REACH, touch_area};
+use crate::host::{Font, Ink, Input, Renderer, ScreenChrome, Theme, ThemeMetric};
+use crate::layout::{CONTROL_SPACING, RING_REACH};
 use crate::widgets::{BackArrow, Paging};
 
 /// What draws the way back, once something in the app can push a screen.
@@ -47,6 +47,33 @@ fn back_arrow() -> Option<fn(Rect)> {
     Some(arrow_on_host)
 }
 
+/// What draws the network's sign, once the app has said the network is in
+/// use: an app that never does carries none of it. As [`ARROW`].
+#[cfg(not(any(test, feature = "testing")))]
+static mut SIGN: Option<fn(i32, u32)> = None;
+
+/// Links `draw` into the app, for the bar to draw the network's sign with.
+#[cfg(not(any(test, feature = "testing")))]
+pub(crate) fn link_network_sign(draw: fn(i32, u32)) {
+    // Safety: as `link_back_arrow`.
+    unsafe { SIGN = Some(draw) }
+}
+
+/// Tests draw the sign whenever the network is in use: always linked there.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn link_network_sign(_draw: fn(i32, u32)) {}
+
+#[cfg(not(any(test, feature = "testing")))]
+fn network_sign() -> Option<fn(i32, u32)> {
+    // Safety: see `link_back_arrow`.
+    unsafe { SIGN }
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn network_sign() -> Option<fn(i32, u32)> {
+    Some(crate::host::network::draw)
+}
+
 /// The arrow the bar draws, on the installed host.
 fn arrow_on_host(rect: Rect) {
     BackArrow::draw_on_host(rect, false);
@@ -81,7 +108,8 @@ fn fit_title(title: i32, detail: Option<i32>, room: i32, ui: Font) -> i32 {
     match detail {
         Some(detail) => {
             let beside = room - detail - detail_gap(fitted, ui);
-            fitted.min(beside.max(room / 2))
+            // Never less than nothing, however little the room.
+            fitted.min(beside.max(room / 2)).max(0)
         }
         None => fitted,
     }
@@ -112,9 +140,6 @@ impl Bar {
     /// it, `ruled` underneath or not. A pushed bar
     /// shows no detail. An empty title, as a hidden one is, leaves the
     /// detail where the title would be.
-    ///
-    /// Out of line: inlined into each screen type's runtime it costs more.
-    #[inline(never)]
     pub(super) fn new(
         pushed: bool,
         ruled: bool,
@@ -235,13 +260,28 @@ impl Bar {
         }
     }
 
+    /// Keeps where the network's sign goes, at the end of the room, for a
+    /// call that blocks before the next paint, and draws it there while the
+    /// network is in use: the room was measured without it then.
+    pub(super) fn sign(&self, at: Point) {
+        let step = crate::host::network::activity();
+        let x = match step {
+            Some(_) => at.x + self.room + GAP,
+            None => at.x + self.room - crate::host::network::side(),
+        };
+        crate::host::network::keep(x);
+        if let (Some(step), Some(draw)) = (step, network_sign()) {
+            draw(x, step);
+        }
+    }
+
     /// Where a finger reaches the way back, on a pushed screen: the arrow
-    /// and the title, as one target.
+    /// and the title, as one target, as far as [`bar_reach`] takes it.
     pub(super) fn back_area(&self, at: Point) -> Option<Rect> {
         let line = Font::ui().line_height();
         let width = line + GAP + self.title;
         self.pushed
-            .then(|| touch_area(Rect::new(at.x, at.y, width, self.band.height)))
+            .then(|| bar_reach(Rect::new(at.x, at.y, width, self.band.height)))
     }
 }
 
@@ -270,6 +310,27 @@ pub(super) fn fit_page(paging: &Paging, bar: &mut Bar) {
     }
 }
 
+/// Where a finger reaches a control the bar drew at `drawn`, on a board with
+/// a touchscreen: the whole strip from the panel's top edge down to the
+/// rule, and half the spacing between toolbar buttons either side, so
+/// neighbours meet; from the band's left edge, where the way back starts, out
+/// to the panel's. Every toolbar button's reach is as large as the next's,
+/// so focus that follows one to its place finds its neighbour. On a board
+/// without one, nothing taps: what it drew.
+pub(crate) fn bar_reach(drawn: Rect) -> Rect {
+    if !Input::has_touchscreen() {
+        return drawn;
+    }
+    let band = band();
+    let side = CONTROL_SPACING / 2;
+    let left = match drawn.x() <= band.x() {
+        true => 0,
+        false => drawn.x() - side,
+    };
+    let right = drawn.right() + side;
+    Rect::exact(left, 0, right - left, rule_y(band))
+}
+
 /// Where the rule under a bar in `band` is drawn: [`RULE_GAP`] below the
 /// focus ring of a toolbar button, which reaches out of the band.
 pub(super) fn rule_y(band: Rect) -> i32 {
@@ -281,8 +342,7 @@ mod tests;
 
 /// The bar's title: `title`, or the screen's own; none unless `titled`.
 /// Free of the message type, so every screen shares one copy.
-#[inline(never)]
-pub(super) fn shown_title(title: &Option<String>, titled: bool) -> &str {
+pub(super) fn shown_title<'a>(title: &'a Option<Cow<'_, str>>, titled: bool) -> &'a str {
     match title {
         _ if !titled => "",
         Some(title) => title,

@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use crate::geometry::{Point, Size};
 use crate::host::{IconRef, Renderer};
-use crate::view::{Element, Node};
+use crate::view::{Node, View};
 
 /// A 1-bit bitmap.
 ///
@@ -130,13 +130,8 @@ impl<M> Node<M> for Image {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for Image {}
-impl<M> Element<M> for Image {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M> View<M> for Image {
+    crate::view::primitive!(M);
 }
 
 /// An icon from the host's registry.
@@ -211,13 +206,8 @@ impl<M> Node<M> for Icon {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for Icon {}
-impl<M> Element<M> for Icon {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M> View<M> for Icon {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]

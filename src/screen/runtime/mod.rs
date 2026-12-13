@@ -1,22 +1,33 @@
 //! The state a screen never sees: which interaction holds focus, how far the
 //! content is scrolled, and the tree painted from the two.
 
+mod anchor;
 mod edit;
 mod input;
 mod kept;
+#[cfg(test)]
+mod lazy;
 mod page;
 mod scroll;
+mod swipe;
 mod touch;
 
-pub(crate) use edit::Rules;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use edit::{Editing, Rules};
+use input::Repeat;
 pub(crate) use page::Page;
 pub(crate) use scroll::Scrolls;
+use scroll::Step;
 pub(crate) use touch::Holds;
 
+use core::num::NonZeroU16;
+
 use super::Screen;
-use crate::host::ValueMode;
-use crate::host::{Button, Input, Renderer, request_update};
-use crate::screen::routing::focused;
+use crate::host::{Input, Renderer, request_update};
+use crate::host::{ValueMode, Walk};
+use crate::screen::routing::{focused, walks_a_row};
 use crate::view::{Interactions, NO_FOCUS, Trigger};
 
 /// The runtime as its code sees it: the screen behind a [`Page`].
@@ -31,56 +42,6 @@ pub(crate) enum Paint {
     IfSettled,
     /// Paint it.
     Yes,
-}
-
-/// An adjustable control being changed in place.
-///
-/// A board with four directions and no pair to spare cannot nudge a value
-/// with Left/Right, so Confirm opens the control and the keys that were
-/// walking the list move the value instead. **Only on such a board**: a
-/// device with the pair nudges the value where it stands and never opens
-/// this, which is what
-/// [`InputSource::has_left_right_keys`](crate::host::InputSource::has_left_right_keys)
-/// is asked.
-///
-/// While it is open the focused control is drawn in
-/// [`ControlState::Editing`](crate::host::ControlState) rather than
-/// `Focused`, and the hint bar takes the board's words for Cancel and Done.
-pub(crate) struct Editing {
-    /// Which focusable is being edited.
-    ///
-    /// An index rather than a flag so the edit stays pinned to the control it
-    /// opened on when `Runtime::focus` moves under it — a swipe still walks the
-    /// list while a value is open, and the keys must keep reaching the value.
-    ///
-    /// **It is not protection against the tree reshuffling.** Looking a control
-    /// up by index hands back whatever now sits there, so a rebuild that
-    /// reorders the focusables under an open edit points this at a different
-    /// control, and **Confirm would commit this edit's value to *that* one**.
-    /// Cancel is safe either way, since it dispatches nothing. No screen here
-    /// reshuffles mid-edit; nothing stops one.
-    focus: usize,
-    /// **The value, while the edit owns it.**
-    ///
-    /// Seeded from what the control read when the edit opened, moved by every
-    /// key since, and dispatched once by Confirm. The screen's own value does
-    /// not move until then, so cancel has nothing to put back — it drops this
-    /// and the screen is already as it was.
-    ///
-    /// The control paints from here rather than from the screen: see
-    /// [`Interactions::editing_value`](crate::view::Interactions::editing_value).
-    value: i32,
-}
-
-/// Auto-repeat timing for the button being held.
-struct Repeat {
-    button: Option<Button>,
-    /// When the current press started, and when it last fired.
-    pressed_at: u32,
-    fired_at: u32,
-    /// When input was last looked at, so a frame can tell how long the loop
-    /// went without seeing the button it believes is held.
-    seen_at: u32,
 }
 
 /// Drives a [`Screen`]: owns focus, input routing, repeat timing and the
@@ -101,7 +62,14 @@ pub struct Runtime<S: ?Sized> {
     painted: bool,
     /// Swallows the release that ends a drag, so it cannot also read as a tap.
     dragging: bool,
-    /// The finger resting on the panel, timed towards a long press.
+    /// The control focus was on went away (none of its size left, or none
+    /// at all), and focus goes to the screen's default stop
+    /// ([`default_focus`](crate::Modifiers::default_focus)) as soon as one
+    /// is there: a book's Download, put away while it downloads, hands focus
+    /// to the Read that replaces it. Focus moved by hand is not lost.
+    lost: bool,
+    /// The finger resting on the panel, timed towards a long press; or a tap
+    /// that selected its control, waiting for the paint that shows it.
     hold: Option<touch::Hold>,
     /// Where focus sat before a view captured input, so dismissing a dialog
     /// returns to the row that opened it rather than wherever its index landed.
@@ -116,6 +84,10 @@ pub struct Runtime<S: ?Sized> {
     repeat: Repeat,
     /// `Some` while a value is being changed in place.
     editing: Option<Editing>,
+    /// How many controls the last paint declared, plus one, until an input
+    /// or a change of state spends it: see
+    /// [`painted_count`](Core::painted_count).
+    painted_focusables: Option<NonZeroU16>,
     /// Under `testing`, what the last paint declared, until the screen's
     /// state may change: see [`check_kept`](Runtime::check_kept).
     #[cfg(any(test, feature = "testing"))]
@@ -132,17 +104,14 @@ impl<S: Screen> Runtime<S> {
             focus: if Input::has_keys() { 0 } else { NO_FOCUS },
             painted: false,
             dragging: false,
+            lost: false,
             hold: None,
             focus_before_capture: None,
             adopted_capture: 0,
             scroll: 0,
-            repeat: Repeat {
-                button: None,
-                pressed_at: 0,
-                fired_at: 0,
-                seen_at: 0,
-            },
+            repeat: Repeat::NONE,
             editing: None,
+            painted_focusables: None,
             #[cfg(any(test, feature = "testing"))]
             kept: None,
             screen,
@@ -174,7 +143,9 @@ impl<M> Core<'_, M> {
     /// a picker opens on the value already chosen. Leaving puts the old focus
     /// back, so dismissing a dialog returns to the row that opened it rather
     /// than wherever its index happened to land. A different view capturing in
-    /// its place is adopted afresh, and the parked focus stays parked.
+    /// its place is adopted afresh, and the parked focus stays parked. With
+    /// no dialog, focus follows the control a message moved (see
+    /// [`refound`](Self::refound)).
     fn adopt_capture(&mut self, interactions: &Interactions<M>) -> bool {
         let identity = interactions.capture_identity();
         match interactions.captured_focus() {
@@ -189,9 +160,13 @@ impl<M> Core<'_, M> {
             None => match self.focus_before_capture.take() {
                 Some(previous) => {
                     self.focus = previous;
+                    // To the control the dialog was opened from, wherever
+                    // the screen's answer moved it.
+                    self.refind(interactions);
                     true
                 }
-                None => false,
+                // With no dialog, to the control a message moved.
+                None => self.refind(interactions),
             },
             _ => false,
         }
@@ -229,6 +204,8 @@ impl<M> Core<'_, M> {
             None => self.focus_before_capture.is_some(),
         };
         capture_moves
+            || self.opening(interactions).is_some()
+            || self.refound(interactions).is_some()
             || interactions.captured_focus().is_none()
                 && self.settled_scroll(interactions).is_some()
     }
@@ -236,16 +213,22 @@ impl<M> Core<'_, M> {
     /// Collects, then settles focus against whatever captured input this frame,
     /// so every caller — Confirm, Up/Down, taps — reads the same table.
     fn collect_settled(&mut self) -> Interactions<M> {
+        // Built for this input, so the paint's count is spent.
+        self.painted_focusables = None;
         let interactions = self.collect();
         self.check_kept(&interactions);
-        if self.adopt_capture(&interactions) {
-            return self.collect();
-        }
-        // Not while something has captured input. `self.focus` then indexes the
-        // dialog's rows, not the screen's, so settling against it reads "option
-        // 0" as "the top of the content" and drags the list out from under the
-        // dialog. Content behind an overlay is frozen until the overlay goes.
-        if interactions.captured_focus().is_none() && self.settle_scroll(&interactions) {
+        // The scroll settles only while nothing has captured input. `self.focus`
+        // then indexes the dialog's rows, not the screen's, so settling against
+        // it reads "option 0" as "the top of the content" and drags the list
+        // out from under the dialog. Content behind an overlay is frozen until
+        // the overlay goes.
+        let again = self.open_on(&interactions)
+            || self.adopt_capture(&interactions)
+            || (interactions.captured_focus().is_none() && self.settle_scroll(&interactions));
+        if again {
+            // Dropped before the tree is built again, so the heap never holds
+            // both tables.
+            drop(interactions);
             return self.collect();
         }
         interactions
@@ -258,17 +241,21 @@ impl<M> Core<'_, M> {
     /// dialog left reachable. Painting is the case that needs more — see
     /// [`render`](super::Driver::render).
     fn collect(&self) -> Interactions<M> {
-        self.build(false, Paint::No).0
+        #[cfg(test)]
+        tests::count_routing_build();
+        self.build(false, Paint::No, &mut false)
     }
 
     /// Builds and measures the tree and collects its interactions, and paints
-    /// it as `paint` says. Returns the interactions and whether it painted.
+    /// it as `paint` says. Returns the interactions and puts in `painted`
+    /// whether it painted: returned as a pair, they sat whole in each
+    /// caller's frame to be taken apart, under the deepest part of a walk.
     ///
     /// `capturing` is for painting behind a dialog: a widget is told it holds
     /// focus *as it declares*, so a list behind would record a focused row and
     /// keep painting the highlight. Clearing the table afterwards is too late;
     /// a capturing pass ignores those declarations outright.
-    fn build(&self, capturing: bool, paint: Paint) -> (Interactions<M>, bool) {
+    fn build(&self, capturing: bool, paint: Paint, painted: &mut bool) -> Interactions<M> {
         let mut out = if capturing {
             Interactions::capturing(self.focus)
         } else {
@@ -277,8 +264,8 @@ impl<M> Core<'_, M> {
         .scrolled(self.scroll)
         .editing(self.editing_value());
         // Whether this walk paints: see `paints`.
-        let painted = self.screen.walk(&mut out, self, paint);
-        (out, painted)
+        *painted = self.screen.walk(&mut out, self, paint);
+        out
     }
 
     /// Whether to paint the tree that declared `out`, as `paint` says; said
@@ -298,8 +285,12 @@ impl<M> Core<'_, M> {
             // Said before the tree paints, because the hint bar is inside it.
             // The screen supplied those hints and does not know a value is
             // open; this is what lets the bar say so without the screen being
-            // told.
-            crate::host::set_value_mode(self.value_mode(out));
+            // told. An open value takes Previous and Next, which walk nothing.
+            let walk = match self.editing.is_none() && walks_a_row(out, self.focus) {
+                true => Walk::Row,
+                false => Walk::Column,
+            };
+            crate::host::set_value_mode(self.value_mode(out), walk);
         }
         painted
     }
@@ -327,22 +318,45 @@ impl<M> Core<'_, M> {
 
     /// Applies a message and schedules the repaint the screen would otherwise
     /// have to remember.
+    ///
+    /// One copy for its dozen callers. The repaint is asked for first, so the
+    /// update is the tail call and adds no frame under the screen's own:
+    /// nothing paints until the update returns, so the order is not seen.
+    #[inline(never)]
     fn dispatch(&mut self, message: M) {
         self.forget();
-        self.screen.update(message);
+        self.seek_after_change();
         request_update();
+        self.screen.update(message);
     }
 
-    /// Moves focus, wrapping at both ends. Returns whether anything moved.
-    fn move_focus(&mut self, delta: isize, count: usize) -> bool {
+    /// [`dispatch`](Core::dispatch), with the table that routed `message`
+    /// let go first: what the update builds takes the table's room, not the
+    /// room above it. Its own call, so the caller holds nothing across it.
+    #[inline(never)]
+    fn dispatch_routed(&mut self, routed: &mut Interactions<M>, message: M) {
+        *routed = Interactions::new(NO_FOCUS);
+        self.dispatch(message);
+    }
+
+    /// Moves focus, wrapping at both ends, past the `idle` stops (a bit
+    /// each). Returns whether anything moved.
+    fn move_focus(&mut self, delta: isize, count: usize, idle: u32) -> bool {
         if count == 0 {
             return false;
         }
-        let next = (self.focus as isize + delta).rem_euclid(count as isize) as usize;
+        let mut next = self.focus;
+        for _ in 0..count {
+            next = (next as isize + delta).rem_euclid(count as isize) as usize;
+            if next >= 32 || idle & (1 << next) == 0 {
+                break;
+            }
+        }
         if next == self.focus {
             return false;
         }
         self.focus = next;
+        self.unanchor();
         true
     }
 
@@ -351,7 +365,7 @@ impl<M> Core<'_, M> {
         let Some(scrolls) = interactions.scrolls() else {
             return false;
         };
-        match (scrolls.by)(interactions, self.scroll, delta) {
+        match (scrolls.by)(interactions, self.scroll, delta, Step::Half) {
             Some(next) => {
                 self.scroll = next;
                 true
@@ -366,7 +380,9 @@ impl<M> Core<'_, M> {
         }
         if !self.paint_if_settled() {
             let capturing = self.collect_settled().captured_focus().is_some();
-            self.build(capturing, Paint::Yes);
+            let table = self.build(capturing, Paint::Yes, &mut false);
+            self.anchor_to(&table);
+            table.painted_arrivals();
         }
         self.painted = true;
     }

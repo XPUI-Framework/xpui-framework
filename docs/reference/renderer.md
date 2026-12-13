@@ -24,6 +24,7 @@ piece does.
 | [`ScreenChrome`](#screenchrome) | The screen's own furniture: header band and button hints. |
 | [`millis`](#millis) | Milliseconds since boot. |
 | [`request_update`](#request_update) | Asks for a repaint, which e-ink never does on its own. |
+| [`host::set_network_activity`](#hostset_network_activity) | Says whether the network is in use, so XPUI shows a small sign in the bar while it is, as UIKit's network activity indicator. |
 
 ## `Renderer`
 
@@ -64,7 +65,7 @@ fills exactly what it reserved. See [`Font`](text.md#font).
 
 ```rust
 # #[cfg(feature = "engine")] {
-use xpui::{Font, Point, Rect, Renderer, Size, Theme, ThemeMetric, Element, testing};
+use xpui::{Font, Point, Rect, Renderer, Size, Theme, ThemeMetric, View, testing};
 use xpui::testing::Node;
 
 /// A label in a one-pixel box, padded by the theme's small step.
@@ -222,10 +223,10 @@ Every visible component reports itself as it renders; layout reports nothing.
 | Kind | Reported by | Label | State |
 |---|---|---|---|
 | `text` | `Text`, `StatusText`, `SegmentDigits` | its words | `font` (`body`, `small`, `title`, `reader`, `other`, `digits`), `bold` |
-| `button` | `PushButton`, `BackButton`, a pushed `NavigationScreen`'s bar (its arrow and title) | its title | `style` (`plain`, `bordered`, `prominent`), `focused`; `role=back` |
+| `button` | `Button`, `BackButton`, a pushed `NavigationScreen`'s bar (its arrow and title) | its title | `style` (`plain`, `bordered`, `prominent`), `focused`; `role=back` |
 | `toggle` | `Toggle`, `IconToggle` | its row's title | `state` (`on`, `off`) |
 | `slider`, `stepper` | `Slider`, `Stepper` | its title | `value`, `max`; a slider's `state` (`idle`, `focused`, `editing`) |
-| `progress` | `ProgressBar`, `ProgressView` | its label | `value`, `total` |
+| `progress` | `ProgressView` | its label | `value`, `total` |
 | `badge` | `Badge` | its text | `state` (`todo`, `done`, `wrong`) |
 | `bar` | a `NavigationScreen`'s bar | its title, empty when hidden | `pushed`, `detail`, `title` (`shown`, `hidden`) |
 | `tabs` | `TabBar` | | `count`, `selected`, `focused` (`-1` for none) |
@@ -244,15 +245,15 @@ Every visible component reports itself as it renders; layout reports nothing.
 
 ```rust
 # #[cfg(feature = "inspect")] {
-use xpui::{PushButton, Element, testing, Point};
+use xpui::{Button, testing, Point};
 use xpui::testing::Node;
 
 testing::install();
 testing::reset();
-let mut go = xpui::Element::lower(PushButton::new("Go", ()));
+let mut go = testing::lower(Button::new("Go", ()));
 go.measure(testing::screen());
 go.render(Point::ORIGIN);
-let button = &testing::reports()[0];
+let button = &testing::descriptions()[0];
 assert_eq!((button.kind.as_str(), button.label.as_str()), ("button", "Go"));
 assert_eq!(button.prop("style"), Some("bordered"));
 # }
@@ -266,7 +267,7 @@ What a shape is painted with.
 pub enum Ink
 ```
 
-A 1-bit panel has two colours and a dither; these are the three. Every shape
+A 1-bit panel has two colours and dithers between them; these are the four. Every shape
 and inked text call takes one.
 
 | Variant | Abstract |
@@ -274,6 +275,7 @@ and inked text call takes one.
 | `Ink::Black` | The foreground colour. |
 | `Ink::White` | The paper: erases, or draws light on dark. |
 | `Ink::Grey` | The backend's grey: a dither that reads as grey on a 1-bit panel, 50% on most backends and lighter on some. Text drawn in it is drawn in ink. |
+| `Ink::LightGrey` | The backend's light grey: a sparse dither, a quarter of the pixels in ink on dessen and embedded-graphics, that black text stays legible over at every size. What a selection is highlighted with. A backend with no light grey of its own draws its [`Grey`](Ink::Grey). Text drawn in it is drawn in ink. |
 
 ## `Shape`
 
@@ -337,7 +339,7 @@ to them. Each is a [`Hint`](navigation.md#hint).
 
 ```rust
 # #[cfg(feature = "engine")] {
-use xpui::{Hint, Point, Renderer, ScreenChrome, Size, Element, testing};
+use xpui::{Hint, Point, Renderer, ScreenChrome, Size, View, testing};
 use xpui::testing::Node;
 
 /// A full-screen frame: the header, then the hints, with nothing between.
@@ -417,7 +419,7 @@ when the deadline has passed. `update` applies it and the runtime repaints.
 **Example — a message that disappears after three seconds**
 
 ```rust
-use xpui::{Element, Screen, Text, millis, testing};
+use xpui::{Screen, Text, View, millis, testing};
 
 const SHOWN_MS: u32 = 3_000;
 
@@ -433,7 +435,7 @@ impl Screen for Saved {
         (millis().wrapping_sub(at) >= SHOWN_MS).then_some(())
     }
 
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         Text::new(if self.shown_at.is_some() { "Saved" } else { "" })
     }
 
@@ -482,7 +484,7 @@ A request made during a paint is for the frame after it.
 **Example — one request, one paint**
 
 ```rust
-use xpui::{App, Screen, Text, Element, request_update, testing};
+use xpui::{App, Screen, Text, View, request_update, testing};
 use xpui::testing::Node;
 
 struct Clock;
@@ -490,7 +492,7 @@ struct Clock;
 impl Screen for Clock {
     type Message = ();
 
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         Text::new("12:00")
     }
 
@@ -510,3 +512,38 @@ assert!(!app.render_if_dirty(), "two requests, one paint");
 ```
 
 **See also:** [`millis`](#millis), [`App::render_if_dirty`](app.md#apprender_if_dirty), [`Chrome::request_update`](canvas-and-chrome.md#hostchromerequest_update)
+
+## `host::set_network_activity`
+
+Says whether the network is in use, so XPUI shows a small sign in the bar while it is, as UIKit's network activity indicator.
+
+```text
+pub fn set_network_activity(active: bool)
+```
+
+The sign is the ring of a [`ProgressView::new`](values.md#progressviewnew), a
+toolbar glyph's size, at the end of a
+[`NavigationScreen`](navigation.md#navigationscreen)'s title room, just before
+its toolbar: the title is cut short of it, and nothing in the toolbar moves.
+It takes no input. A screen without a bar shows none.
+
+| Call | Does |
+|---|---|
+| `true`, from idle | Draws the sign at once, on paper where the bar on the panel keeps room for it, and refreshes the panel: a call that blocks follows, and no frame runs until it returns. Drawn and refreshed once, however many calls follow before the next paint. |
+| `true`, while in use | A report of progress: the sign moves a step on at the next paint. |
+| `false` | Asks for a paint without it. |
+
+A backend calls it round each request it makes: xpui-dessen does round
+`dsn_wifi_connect`, `dsn_fetch_to_sd` and `dsn_net_request`, and from
+`dsn_fetch_start` to the end `fetch_wait` reports. An app whose requests do
+not go through a backend calls it itself. An app that never calls it links
+none of the sign's drawing.
+
+```rust
+# xpui::testing::install();
+xpui::host::set_network_activity(true);
+// the request, which blocks
+xpui::host::set_network_activity(false);
+```
+
+**See also:** [`request_update`](#request_update), [`Popup::show`](indicators.md#popupshow)

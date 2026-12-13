@@ -8,7 +8,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use xpui::screen::Screen;
-use xpui::{App, Button, Element, NavigationScreen, Text, finish_screen, present, testing, vstack};
+use xpui::{App, Key, NavigationScreen, Text, View, dismiss, present, testing, vstack};
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -59,15 +59,15 @@ impl Feed {
 impl Screen for Feed {
     type Message = ();
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new(self.name)])
     }
 
     fn update(&mut self, _message: Self::Message) {}
 
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
-        if key == Button::Confirm {
-            finish_screen();
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
+        if key == Key::Confirm {
+            dismiss();
         }
         None
     }
@@ -99,24 +99,57 @@ struct Replacer;
 impl Screen for Replacer {
     type Message = ();
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         NavigationScreen::new(vstack![0; Text::new("search")])
     }
 
     fn update(&mut self, _message: Self::Message) {}
 
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
-        if key == Button::Confirm {
-            finish_screen();
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
+        if key == Key::Confirm {
+            dismiss();
             present(Feed::new("results"));
         }
         None
     }
 }
 
+/// Writes down being dropped, and finishes on Confirm, presenting `then` in
+/// its place when it has one.
+struct Dropped {
+    name: &'static str,
+    then: Option<&'static str>,
+}
+
+impl Screen for Dropped {
+    type Message = ();
+
+    fn body(&self) -> impl View<Self::Message> {
+        NavigationScreen::new(vstack![0; Text::new(self.name)])
+    }
+
+    fn update(&mut self, _message: Self::Message) {}
+
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
+        if key == Key::Confirm {
+            dismiss();
+            if let Some(then) = self.then {
+                present(Feed::new(then));
+            }
+        }
+        None
+    }
+}
+
+impl Drop for Dropped {
+    fn drop(&mut self) {
+        told().push(format!("{} drop", self.name));
+    }
+}
+
 /// Pops the top screen, the way a screen finishing itself does.
 fn pop(app: &mut App) {
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
 }
 
@@ -185,7 +218,7 @@ fn a_replacement_leaves_the_screen_beneath_covered() {
     let mut app = App::new(Feed::new("catalogs"));
     app.push(Replacer);
     told().clear();
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
 
     assert_eq!(app.depth(), 2);
@@ -204,4 +237,56 @@ fn going_home_uncovers_only_the_root() {
     app.home_gesture();
 
     assert_eq!(*told(), ["entry exit", "feed exit", "catalogs uncover"]);
+}
+
+/// A popped screen is gone before the one beneath is uncovered, so the two
+/// never hold the heap at once.
+#[test]
+fn a_popped_screen_is_dropped_before_the_one_beneath_is_uncovered() {
+    let _guard = serial();
+    let mut app = App::new(Feed::new("catalogs"));
+    app.push(Dropped {
+        name: "feed",
+        then: None,
+    });
+    told().clear();
+    pop(&mut app);
+
+    assert_eq!(*told(), ["feed drop", "catalogs uncover"]);
+}
+
+/// A finished screen is gone before its replacement enters.
+#[test]
+fn a_replaced_screen_is_dropped_before_its_replacement_enters() {
+    let _guard = serial();
+    let mut app = App::new(Feed::new("catalogs"));
+    app.push(Dropped {
+        name: "search",
+        then: Some("results"),
+    });
+    told().clear();
+    pop(&mut app);
+
+    assert_eq!(app.depth(), 2);
+    assert_eq!(*told(), ["search drop", "results enter"]);
+}
+
+/// Going home drops every screen above the root before the root is
+/// uncovered.
+#[test]
+fn going_home_drops_every_screen_before_uncovering_the_root() {
+    let _guard = serial();
+    let mut app = App::new(Feed::new("catalogs"));
+    app.push(Dropped {
+        name: "feed",
+        then: None,
+    });
+    app.push(Dropped {
+        name: "entry",
+        then: None,
+    });
+    told().clear();
+    app.home_gesture();
+
+    assert_eq!(*told(), ["entry drop", "feed drop", "catalogs uncover"]);
 }

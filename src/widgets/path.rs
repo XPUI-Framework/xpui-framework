@@ -2,30 +2,32 @@
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Ink, Renderer};
-use crate::layout::UNBOUNDED;
-use crate::view::{Element, Node, Stacking};
+use crate::layout::INFINITY;
+use crate::view::{Node, Stacking, View};
 
 /// A line through points on a `grid` × `grid` square, scaled to fit the space
 /// it is given: a tick, a cross, a die's outline, an arrow.
 ///
 /// Points are static, so a path costs no heap; scaling happens as it is
 /// drawn, to the whole space unless [`square`](Path::square) keeps the grid
-/// square. Stroked 1 pixel wide unless told otherwise. A filled path is a fan
+/// square. Stroked as wide as the [`line_width`](crate::Modifiers::line_width) in
+/// force, a pixel unless one is, or as wide as [`stroke`](Path::stroke) says:
+/// a width it names is its own, whatever is in force. A filled path is a fan
 /// of triangles from its first point, which is exact for a convex outline.
 ///
 /// ```rust
-/// # use xpui::{Modifiers, Path};
+/// # use xpui::prelude::*;
+/// # use xpui::Path;
 /// # xpui::testing::install();
 /// const TICK: &[(i8, i8)] = &[(1, 5), (4, 8), (9, 2)];
-/// Modifiers::<()>::frame(Path::new(TICK, 10).stroke(3), 24, 24);
+/// Modifiers::<()>::frame(Path::new(TICK, 10).stroke(3), NATURAL.width(24).height(24));
 /// ```
 pub struct Path {
     points: &'static [(i8, i8)],
     grid: i32,
     closed: bool,
     square: bool,
-    /// The stroke centred on the line, not kept inside the space.
-    centered: bool,
+    /// Its own width; 0 for none, so the one in force draws it.
     width: i32,
     stroke_ink: Ink,
     /// The fill's ink and the code that draws it: stored only by
@@ -39,7 +41,7 @@ type Fan = fn(&Path, Rect, Ink);
 
 /// A fan of triangles from the first point: exact for a convex outline.
 fn fan(path: &Path, rect: Rect, ink: Ink) {
-    let at = |index: usize| path.place(rect, path.points[index]);
+    let at = |index: usize| path.place(rect, 0, path.points[index]);
     for index in 1..path.points.len().saturating_sub(1) {
         Renderer::fill_triangle(at(0), at(index), at(index + 1), ink);
     }
@@ -53,8 +55,7 @@ impl Path {
             grid: i32::from(grid).max(1),
             closed: false,
             square: false,
-            centered: false,
-            width: 1,
+            width: 0,
             stroke_ink: Ink::Black,
             fill: None,
             measured: Size::ZERO,
@@ -75,20 +76,14 @@ impl Path {
         self
     }
 
-    /// Strokes it `width` pixels wide.
+    /// Strokes it `width` pixels wide, at least one, whatever
+    /// [`line_width`](crate::Modifiers::line_width) is in force round it.
+    ///
+    /// A wide stroke stays inside the space the path is given, as every
+    /// XPUI stroke does: SwiftUI's `strokeBorder`, not its `stroke`.
     pub fn stroke(mut self, width: i32) -> Self {
         self.width = width.max(1);
         self.fill = None;
-        self
-    }
-
-    /// Centres a wide stroke on the line between the points, half on each
-    /// side, rather than keeping it inside the space it is given: the points
-    /// land where a 1-pixel stroke's do, and a `width`-wide stroke reaches
-    /// `width / 2` pixels past them. For art matched to lines drawn by hand
-    /// through the same points.
-    pub fn centered_stroke(mut self) -> Self {
-        self.centered = true;
         self
     }
 
@@ -106,13 +101,8 @@ impl Path {
     }
 
     /// Where a grid point lands in `rect`, inset so a wide stroke stays
-    /// inside unless it is [centred](Path::centered_stroke) on the line.
-    fn place(&self, rect: Rect, (x, y): (i8, i8)) -> Point {
-        let inset = if self.fill.is_some() || self.centered {
-            0
-        } else {
-            self.width / 2
-        };
+    /// inside it.
+    fn place(&self, rect: Rect, inset: i32, (x, y): (i8, i8)) -> Point {
         let span = |extent: i32| (extent - 1 - 2 * inset).max(0);
         Point::new(
             rect.x() + inset + i32::from(x) * span(rect.width()) / self.grid,
@@ -126,11 +116,7 @@ impl<M> crate::view::engine::ANode<M> for Path {}
 impl<M> Node<M> for Path {
     fn measure(&mut self, available: Size) {
         let take = |extent: i32| {
-            if extent >= UNBOUNDED {
-                0
-            } else {
-                extent.max(0)
-            }
+            if extent >= INFINITY { 0 } else { extent.max(0) }
         };
         self.measured = Size::new(take(available.width), take(available.height));
     }
@@ -157,20 +143,17 @@ impl<M> Node<M> for Path {
         if rect.width() <= 0 || rect.height() <= 0 || self.points.is_empty() {
             return;
         }
-        let at = |index: usize| self.place(rect, self.points[index]);
         if let Some((ink, fan)) = self.fill {
             return fan(self, rect, ink);
         }
+        // 0, none set anywhere, is drawn a pixel wide by every host.
+        let width = crate::layout::line_width(self.width);
+        let at = |index: usize| self.place(rect, width / 2, self.points[index]);
         for index in 1..self.points.len() {
-            Renderer::draw_thick_line(at(index - 1), at(index), self.width, self.stroke_ink);
+            Renderer::draw_thick_line(at(index - 1), at(index), width, self.stroke_ink);
         }
         if self.closed && self.points.len() > 2 {
-            Renderer::draw_thick_line(
-                at(self.points.len() - 1),
-                at(0),
-                self.width,
-                self.stroke_ink,
-            );
+            Renderer::draw_thick_line(at(self.points.len() - 1), at(0), width, self.stroke_ink);
         }
     }
 
@@ -179,13 +162,8 @@ impl<M> Node<M> for Path {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for Path {}
-impl<M> Element<M> for Path {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M> View<M> for Path {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]
@@ -224,7 +202,7 @@ mod tests {
         );
         assert_eq!(drawn.len(), 3);
         assert!(
-            drawn.iter().all(|l| l.ends_with("width=2 white")),
+            drawn.iter().all(|line| line.ends_with("width=2 white")),
             "{drawn:?}"
         );
     }
@@ -238,35 +216,6 @@ mod tests {
         assert_eq!(drawn.len(), 4);
         assert_eq!(drawn[0], "line        (11,11) -> (17,11) width=3");
         assert_eq!(drawn[3], "line        (11,17) -> (11,11) width=3");
-    }
-
-    #[test]
-    fn a_centered_stroke_lands_on_the_points_and_reaches_past_them() {
-        let inside = lines(
-            &mut Path::new(SQUARE, 4).closed().stroke(3),
-            Size::new(9, 9),
-        );
-        let centered = lines(
-            &mut Path::new(SQUARE, 4).closed().stroke(3).centered_stroke(),
-            Size::new(9, 9),
-        );
-        let thin = lines(&mut Path::new(SQUARE, 4).closed(), Size::new(9, 9));
-        assert_eq!(inside[0], "line        (11,11) -> (17,11) width=3");
-        assert_eq!(centered[0], "line        (10,10) -> (18,10) width=3");
-        let ends = |drawn: &[String]| -> Vec<String> {
-            drawn
-                .iter()
-                .map(|line| line.replace("width=3", "width=1"))
-                .collect()
-        };
-        assert_eq!(
-            ends(&centered),
-            thin,
-            "the points a 1-pixel stroke draws through"
-        );
-        // A 3-wide line spreads one pixel either side of its points: inside,
-        // rows 10..=12 from y 11; centred, rows 9..=11 from y 10, a pixel past
-        // the space's top.
     }
 
     #[test]

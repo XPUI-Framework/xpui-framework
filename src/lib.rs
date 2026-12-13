@@ -30,10 +30,12 @@
 //! - [`widgets`] — leaves that draw: text, lists, sliders, icons.
 //! - [`screen`] — the [`Screen`] contract, its runtime, and the root views.
 //!
-//! `unsafe` is confined to three places and stays there: the installed-host
-//! globals in [`host`], the single-threaded cells in [`app::AppShell`], and the
-//! `testing` module — its doubles, and the counting allocator one of its own
-//! tests installs.
+//! `unsafe` is confined to four places and stays there: the installed-host
+//! globals in [`host`], the single-threaded cells of [`app`]'s shell, the
+//! back arrow and the network sign a [`NavigationScreen`]'s bar draws through
+//! (`static mut ARROW` and `SIGN`, linked only by an app that can push a
+//! screen or uses the network), and the `testing` module —
+//! its doubles, and the counting allocator one of its own tests installs.
 //!
 //! # Portability
 //!
@@ -52,6 +54,7 @@ pub mod app;
 pub mod geometry;
 pub mod host;
 pub mod layout;
+pub mod modified;
 pub mod screen;
 pub mod view;
 pub mod widgets;
@@ -60,8 +63,8 @@ pub mod widgets;
 /// `use xpui::prelude::*;`.
 pub mod prelude {
     pub use crate::{
-        AnyElement, Either, Element, ForEach, HStack, Ink, Insets, Modifiers, Paint, PushButton,
-        Screen, Shape, Spacer, Text, VStack, View, ViewExt, ZStack, hstack, vstack, zstack,
+        AnyView, Button, Either, ForEach, Frame, HStack, INFINITY, Ink, Insets, Modifiers, NATURAL,
+        Paint, Screen, Shape, Spacer, Text, VStack, View, ZStack, frame, hstack, vstack, zstack,
     };
 }
 
@@ -163,6 +166,8 @@ mod guides {
     pub mod writing_a_widget {}
     #[doc = include_str!("../skills/xpui-components/SKILL.md")]
     pub mod skill_xpui_components {}
+    #[doc = include_str!("../skills/xpui-components/waiting-and-lists.md")]
+    pub mod skill_xpui_components_waiting {}
     #[doc = include_str!("../docs/testing.md")]
     pub mod testing_guide {}
     #[doc = include_str!("../README.md")]
@@ -174,39 +179,39 @@ mod guides {
 }
 
 pub use app::App;
-pub use geometry::{Insets, Point, Rect, Size};
+pub use geometry::{Edges, Insets, Point, Rect, Size};
 pub use host::{
-    Button, ControlState, Font, FontId, FontRole, FontStyle, Hint, HintWord, IconRef, Ink, Input,
+    ControlState, Font, FontId, FontRole, FontStyle, Hint, HintWord, IconRef, Ink, Input, Key,
     KeyRow, Navigator, Renderer, RowKey, ScreenChrome, Shape, SwipeDir, Theme, ThemeMetric,
-    finish_screen, millis, present, request_update,
+    dismiss, millis, present, request_update,
 };
+#[doc(hidden)]
+pub use layout::Rest;
 pub use layout::grid;
 pub use layout::{
-    Adjustable, Alignment, Alignment2D, BackTap, CONTROL_SPACING, Compressible, ConfirmationDialog,
-    Decorated, Flexible, FocusRing, Focused, ForEach, Frame, FrameFill, FrameMin, Grid, GridCell,
-    HStack, Hidden, KeepRoom, MaxWidth, Modifiers, Overlay, Padding, PaddingCentred,
-    PaddingFraction, Paint, Report, ScrollView, Spacer, Tappable, UNBOUNDED, VStack, ViewThatFits,
-    ZStack,
-};
-pub use layout::{
-    FocusMark, Selected, SelectedIn, SelectionStyle, SelectionStyled, set_selection_style,
+    Alignment, Alignment2D, CONTROL_SPACING, Columns, Description, ForEach, Frame, Grid, GridCell,
+    HStack, INFINITY, LazyVStack, Modifiers, NATURAL, Paint, ScrollView, SelectionStyle, Spacer,
+    VStack, ViewThatFits, ZStack,
 };
 pub use screen::{HintMode, NavigationScreen, OverlayPanel, Screen};
-pub use view::{
-    Adjust, AnyElement, Either, Element, InputMask, Interaction, Interactions, Reading, Scrim,
-    Trigger, View, ViewExt, value_at,
-};
 #[cfg(feature = "engine")]
-pub use view::{Node, Stacking};
+pub use view::{Adjust, Interaction, Interactions, Trigger, value_at};
+pub use view::{AnyView, Either, InputMask, Reading, Scrim, View};
+#[cfg(feature = "engine")]
+pub use view::{Node, Seal, Stacking};
 #[doc(hidden)]
 pub use widgets::__join_start;
 pub use widgets::{
     BackArrow, Canvas, CellGrid, Divider, Icon, IconToggle, Image, List, ListRow, Modal, Pen,
-    ProgressBar, Section, SizedCanvas, Slider, Stepper, Text, TextAlignment, Toggle,
+    Popup, Section, ShownPopup, Slider, Stepper, Text, TextAlignment, Toggle,
 };
-pub use widgets::{BackButton, Badge, BadgeState, ButtonStyle, Label, LabelStyle, PushButton};
+pub use widgets::{
+    BackButton, Badge, BadgeState, BarButton, Button, ButtonStyle, Label, LabelStyle, TagList,
+};
 pub use widgets::{Capsule, Circle, Padded, Path, Piece, Rectangle, RoundedRectangle};
+pub use widgets::{
+    Circular, GroupBox, LabeledContent, Linear, ProgressView, SegmentDigits, StatTile,
+};
 pub use widgets::{
     ClockFormat, ContentUnavailable, LoadingView, PagedView, Paging, StatusText, TabBar,
 };
-pub use widgets::{GroupBox, LabeledContent, ProgressView, SegmentDigits, StatTile};

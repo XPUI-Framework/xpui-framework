@@ -1,12 +1,10 @@
 //! The arrow that leads back: a shaft and a head, in strokes wide enough to
 //! read on a 1-bit panel at arm's length.
 
-use core::marker::PhantomData;
-
-use crate::geometry::{Point, Rect};
-use crate::host::{Font, Ink, Surface};
-use crate::layout::Modifiers;
-use crate::view::{Element, View};
+use crate::geometry::{Point, Rect, Size};
+use crate::host::{Font, Ink, Renderer, Surface};
+use crate::layout::{Modifiers, NATURAL};
+use crate::view::{Node, View};
 use crate::widgets::Pen;
 
 /// The arrow back: a shaft and two head strokes, pointing left.
@@ -20,25 +18,23 @@ use crate::widgets::Pen;
 /// # xpui::testing::install();
 /// let back: HStack<()> = hstack![8; BackArrow::new(), Text::new("Settings").bold()];
 /// ```
-pub struct BackArrow<M> {
+pub struct BackArrow {
     edge: Option<i32>,
     right: bool,
-    message: PhantomData<fn() -> M>,
 }
 
-impl<M> Default for BackArrow<M> {
+impl Default for BackArrow {
     fn default() -> Self {
         BackArrow::new()
     }
 }
 
-impl<M> BackArrow<M> {
+impl BackArrow {
     /// An arrow as tall as a line of interface text.
     pub fn new() -> Self {
         BackArrow {
             edge: None,
             right: false,
-            message: PhantomData,
         }
     }
 
@@ -57,7 +53,7 @@ impl<M> BackArrow<M> {
 
 /// The arrow's drawing, apart from any tree: free of the message type, so a
 /// backend's icon set names `BackArrow::draw` without one.
-impl BackArrow<()> {
+impl BackArrow {
     /// How wide the arrow's strokes are on a square of `edge` pixels.
     ///
     /// Three from a 12-pixel edge, so the arrow next to any body text is
@@ -122,24 +118,66 @@ fn strokes(rect: Rect, right: bool) -> Option<(i32, [(Point, Point); 3])> {
     ))
 }
 
-impl<M> View for BackArrow<M> {
-    type Message = M;
+/// A [`BackArrow`] as one node, for the page arrows: measured and drawn as
+/// the frame round a canvas it lowers to, but one entry in the type tables
+/// rather than two.
+pub(crate) struct ArrowMark {
+    edge: i32,
+    right: bool,
+}
 
-    fn body(self) -> impl Element<M> {
+impl BackArrow {
+    /// This arrow as an [`ArrowMark`], its edge settled now as `body` would.
+    pub(crate) fn mark(self) -> ArrowMark {
+        ArrowMark {
+            edge: self.edge.unwrap_or_else(|| Font::ui().line_height()),
+            right: self.right,
+        }
+    }
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for ArrowMark {}
+impl<M> Node<M> for ArrowMark {
+    fn measure(&mut self, _: Size) {}
+
+    fn size(&self) -> Size {
+        Size::new(self.edge, self.edge)
+    }
+
+    /// Clipped to its square, as the canvas clips it, and drawn in the same
+    /// thick lines: the pen's are the host's, for strokes this wide.
+    fn render(&self, origin: Point) {
+        let bounds = Rect {
+            origin,
+            size: Node::<M>::size(self),
+        };
+        Renderer::clip(bounds);
+        BackArrow::draw_on_host(bounds, self.right);
+        Renderer::clear_clip();
+    }
+}
+
+impl<M> View<M> for ArrowMark {
+    crate::view::primitive!(M);
+}
+
+impl<M> View<M> for BackArrow {
+    fn body(self) -> impl View<M> {
         let edge = self.edge.unwrap_or_else(|| Font::ui().line_height());
         let right = self.right;
-        // A frame of 0 fixes nothing, and the canvas would take what it is
-        // offered: no edge is no arrow.
-        (edge > 0).then(|| {
+        // A square of the edge, zero included: no edge is no arrow and no
+        // room, without a second type for the case.
+        Modifiers::<M>::frame(
             crate::widgets::Canvas::new(move |pen: &Pen, bounds: Rect| {
                 if let Some((width, strokes)) = strokes(bounds, right) {
                     for (from, to) in strokes {
                         pen.line(from, to, width, Ink::Black);
                     }
                 }
-            })
-            .frame(edge, edge)
-        })
+            }),
+            NATURAL.width(edge).height(edge),
+        )
     }
 }
 

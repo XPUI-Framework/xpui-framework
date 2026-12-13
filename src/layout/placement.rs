@@ -8,8 +8,9 @@
 //! reviewer sees it and asks why.
 
 use crate::geometry::{Point, Size};
-use crate::layout::UNBOUNDED;
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::layout::INFINITY;
+use crate::view::engine::Seal;
+use crate::view::{Interactions, Node, Stacking, View};
 
 /// Placing a view at coordinates of the caller's, for what no stack or frame
 /// can say.
@@ -22,11 +23,11 @@ use crate::view::{Element, Interactions, Node, Stacking};
 /// # xpui::testing::install();
 /// // A marker 120 pixels in and 40 down, over whatever the stack holds.
 /// let board: ZStack<()> = zstack![
-///     Rectangle::new().fill(Ink::Grey).frame(240, 240),
-///     Rectangle::new().fill(Ink::Black).frame(12, 12).position(120, 40),
+///     Rectangle::new().fill(Ink::Grey).frame(NATURAL.width(240).height(240)),
+///     Rectangle::new().fill(Ink::Black).frame(NATURAL.width(12).height(12)).position(120, 40),
 /// ];
 /// ```
-pub trait Placement<M>: Element<M> {
+pub trait Placement<M>: View<M> {
     /// Take the room offered, and put this view's top-left corner, not its
     /// centre, at `(x, y)` inside it, at its own size.
     ///
@@ -34,7 +35,7 @@ pub trait Placement<M>: Element<M> {
     /// neighbours leave, so they keep their place and the stack its size.
     fn position(self, x: i32, y: i32) -> Positioned<impl Node<M>> {
         Positioned {
-            child: Element::lower(self),
+            child: View::lower(self, Seal),
             at: Point::new(x, y),
             measured: Size::ZERO,
         }
@@ -44,13 +45,13 @@ pub trait Placement<M>: Element<M> {
     /// across and `dy` down; its neighbours stay where they were.
     fn offset(self, dx: i32, dy: i32) -> Offset<impl Node<M>> {
         Offset {
-            child: Element::lower(self),
+            child: View::lower(self, Seal),
             by: Point::new(dx, dy),
         }
     }
 }
 
-impl<M, E: Element<M>> Placement<M> for E {}
+impl<M, E: View<M>> Placement<M> for E {}
 
 /// A view with its top-left corner at a point of the room it is offered:
 /// built by [`Placement::position`].
@@ -64,7 +65,7 @@ pub struct Positioned<V> {
 impl<V: Node<M>, M> crate::view::engine::ANode<M> for Positioned<V> {}
 impl<V: Node<M>, M> Node<M> for Positioned<V> {
     fn measure(&mut self, available: Size) {
-        let room = |offered: i32, at: i32| match offered >= UNBOUNDED {
+        let room = |offered: i32, at: i32| match offered >= INFINITY {
             true => offered,
             false => offered.saturating_sub(at).max(0),
         };
@@ -73,7 +74,7 @@ impl<V: Node<M>, M> Node<M> for Positioned<V> {
             room(available.height, self.at.y),
         ));
         let child = self.child.size();
-        let fill = |offered: i32, reach: i32| match offered >= UNBOUNDED {
+        let fill = |offered: i32, reach: i32| match offered >= INFINITY {
             true => reach,
             false => offered.max(reach),
         };
@@ -101,13 +102,8 @@ impl<V: Node<M>, M> Node<M> for Positioned<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Positioned<V> {}
-impl<V: Node<M>, M> Element<M> for Positioned<V> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Positioned<V> {
+    crate::view::primitive!(M);
 }
 
 /// A view drawn, and tapped, away from where it was laid out: built by
@@ -142,18 +138,14 @@ impl<V: Node<M>, M> Node<M> for Offset<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Offset<V> {}
-impl<V: Node<M>, M> Element<M> for Offset<V> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Offset<V> {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]
 mod tests {
     use super::Placement;
+    use crate::NATURAL;
     use crate::geometry::{Point, Rect, Size};
     use crate::host::Ink;
     use crate::layout::modifiers::Modifiers;
@@ -163,8 +155,11 @@ mod tests {
     use crate::{hstack, zstack};
 
     /// A 10-pixel black square that sends `()` when tapped.
-    fn square() -> impl crate::Element<()> {
-        Rectangle::new().fill(Ink::Black).frame(10, 10).on_tap(())
+    fn square() -> impl crate::View<()> {
+        Rectangle::new()
+            .fill(Ink::Black)
+            .frame(NATURAL.width(10).height(10))
+            .on_tap(())
     }
 
     /// The middle of a rect: a tap's rect grows to the smallest touch
@@ -208,7 +203,11 @@ mod tests {
     #[test]
     fn a_point_past_the_room_widens_nothing_but_itself() {
         testing::install();
-        let mut node = testing::lower::<()>(Rectangle::new().frame(10, 10).position(30, 0));
+        let mut node = testing::lower::<()>(
+            Rectangle::new()
+                .frame(NATURAL.width(10).height(10))
+                .position(30, 0),
+        );
         node.measure(Size::new(20, 10));
         assert_eq!(node.size(), Size::new(40, 10));
     }
@@ -232,8 +231,11 @@ mod tests {
     #[test]
     fn a_point_at_the_end_of_the_coordinates_does_not_overflow() {
         testing::install();
-        let mut node =
-            testing::lower::<()>(Rectangle::new().frame(10, 10).position(i32::MAX - 5, 0));
+        let mut node = testing::lower::<()>(
+            Rectangle::new()
+                .frame(NATURAL.width(10).height(10))
+                .position(i32::MAX - 5, 0),
+        );
         node.measure(Size::new(20, 10));
         assert_eq!(node.size(), Size::new(i32::MAX, 10));
     }

@@ -2,7 +2,7 @@
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::Shape;
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::view::{Interactions, Node, Stacking, View};
 
 use super::selection::{AROUND, SelectionStyle, mark_selected};
 
@@ -35,6 +35,23 @@ impl<V> Selected<V> {
     }
 }
 
+/// Marks a view at `bounds` while `selected`, in `style` or else the style
+/// in force: behind it when `behind`, else over it. Not generic, so the
+/// marking is linked once, not once per child type.
+#[inline(never)]
+fn mark(selected: bool, style: Option<&SelectionStyle>, bounds: Rect, behind: bool) {
+    if !selected {
+        return;
+    }
+    if !behind {
+        crate::describe!("selected", bounds, "");
+    }
+    match style {
+        Some(style) => style.draw(bounds, Shape::Rect, AROUND, behind, false),
+        None => mark_selected(bounds, Shape::Rect, AROUND, behind),
+    }
+}
+
 #[cfg(not(feature = "engine"))]
 impl<V: Node<M>, M> crate::view::engine::ANode<M> for Selected<V> {}
 impl<V: Node<M>, M> Node<M> for Selected<V> {
@@ -51,14 +68,9 @@ impl<V: Node<M>, M> Node<M> for Selected<V> {
             origin,
             size: self.child.size(),
         };
-        if self.selected {
-            mark_selected(bounds, Shape::Rect, AROUND, true);
-        }
+        mark(self.selected, None, bounds, true);
         self.child.render(origin);
-        if self.selected {
-            crate::describe!("selected", bounds, "");
-            mark_selected(bounds, Shape::Rect, AROUND, false);
-        }
+        mark(self.selected, None, bounds, false);
     }
 
     fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
@@ -70,13 +82,8 @@ impl<V: Node<M>, M> Node<M> for Selected<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Selected<V> {}
-impl<V: Node<M>, M> Element<M> for Selected<V> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Selected<V> {
+    crate::view::primitive!(M);
 }
 
 /// A view marked in a style of its own while the app says it is selected,
@@ -84,8 +91,8 @@ impl<V: Node<M>, M> Element<M> for Selected<V> {
 ///
 /// Built by [`selected_in`](crate::Modifiers::selected_in). As
 /// [`Selected`], on every board, but the style travels with the view: the
-/// app's style, and with it the focus of the buttons and controls round it,
-/// is left as it is, and nothing is set while the child paints.
+/// style in force, and with it the focus of the buttons and controls round
+/// it, is left as it is, and nothing is set while the child paints.
 ///
 /// ```rust
 /// # use xpui::{Ink, Modifiers, SelectionStyle, Text};
@@ -128,14 +135,9 @@ impl<V: Node<M>, M> Node<M> for SelectedIn<V> {
             origin,
             size: self.child.size(),
         };
-        if self.selected {
-            self.style.draw(bounds, Shape::Rect, AROUND, true);
-        }
+        mark(self.selected, Some(&self.style), bounds, true);
         self.child.render(origin);
-        if self.selected {
-            crate::describe!("selected", bounds, "");
-            self.style.draw(bounds, Shape::Rect, AROUND, false);
-        }
+        mark(self.selected, Some(&self.style), bounds, false);
     }
 
     fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
@@ -147,11 +149,6 @@ impl<V: Node<M>, M> Node<M> for SelectedIn<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for SelectedIn<V> {}
-impl<V: Node<M>, M> Element<M> for SelectedIn<V> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for SelectedIn<V> {
+    crate::view::primitive!(M);
 }

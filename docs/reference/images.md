@@ -93,7 +93,7 @@ let row: HStack<()> =
 **Example — a buffer too short for its size**
 
 ```rust
-use xpui::{Image, Size, Element};
+use xpui::{Image, Size, View};
 use xpui::testing::Node;
 
 static SHORT: [u8; 4] = [0; 4];
@@ -297,7 +297,7 @@ pub fn new(kind: u16) -> Self
 The arrow back: a shaft and two head strokes, pointing left.
 
 ```text
-pub struct BackArrow<M>
+pub struct BackArrow
 ```
 
 Drawn from the shared primitives rather than asked of the host's icon set,

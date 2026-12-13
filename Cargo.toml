@@ -32,6 +32,10 @@ inspect = []
 # Only for applications not yet written as compositions; removed when the
 # last one is.
 engine = []
+# Taps, presses held, swipes and the back gesture. Without it the runtime
+# reads none of them and the code that answers them is left out: an
+# application for a board with keys only.
+touch = []
 
 [dependencies]
 
@@ -80,7 +84,27 @@ name = "cover"
 required-features = ["testing"]
 
 [[test]]
+name = "popup"
+required-features = ["testing"]
+
+[[test]]
+name = "focus_after_pop"
+required-features = ["testing"]
+
+[[test]]
+name = "focus_follows"
+required-features = ["testing"]
+
+[[test]]
+name = "hints"
+required-features = ["testing"]
+
+[[test]]
 name = "interactions"
+required-features = ["testing"]
+
+[[test]]
+name = "lazy_list"
 required-features = ["testing"]
 
 [[test]]

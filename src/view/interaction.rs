@@ -5,12 +5,17 @@
 //! list. What a declaration turns into is [`Trigger`](crate::view::Trigger);
 //! see [`crate::screen`] for the resolution itself.
 
+pub(crate) mod appear;
+mod dismissal;
 mod holds;
 #[cfg(any(test, feature = "testing"))]
 mod kept;
 mod mapping;
 mod reach;
+pub(crate) mod resume;
 mod scrolling;
+mod secondary;
+mod skipped;
 mod stray;
 
 #[cfg(any(test, feature = "testing"))]
@@ -29,7 +34,7 @@ use crate::view::Trigger;
 /// [`InputMask::LONG_PRESS`] acts once when a hold crosses the threshold, and
 /// everything else acts once, on release.
 #[derive(Copy, Clone, Debug)]
-pub struct InputMask(u8);
+pub struct InputMask(u16);
 
 impl InputMask {
     /// A tap: press and release inside the control.
@@ -64,9 +69,22 @@ impl InputMask {
     pub const SWIPE_UP: InputMask = InputMask(1 << 5);
     /// A swipe down: see [`SWIPE_UP`](Self::SWIPE_UP).
     pub const SWIPE_DOWN: InputMask = InputMask(1 << 6);
+    /// A double press of Confirm while the control holds focus, as the
+    /// device's firmware tells one from two presses.
+    ///
+    /// Keys only: a finger's double tap is two taps. Where the device reports
+    /// none ([`InputSource::double_pressed`](crate::host::InputSource::double_pressed)
+    /// answers `false`), it never fires.
+    pub const DOUBLE_PRESS: InputMask = InputMask(1 << 10);
     /// Not an input: the control asked for a finger's reach, the theme's
     /// minimum touch target around what it drew.
     pub(crate) const GROWN: InputMask = InputMask(1 << 7);
+    /// Not an input: a focus stop that does nothing just now, as a page
+    /// arrow at the last page. See [`Interactions::mark_from`].
+    pub(crate) const IDLE: InputMask = InputMask(1 << 8);
+    /// Not an input: the stop a screen opens on, from
+    /// [`default_focus`](crate::Modifiers::default_focus).
+    pub(crate) const PREFERRED: InputMask = InputMask(1 << 9);
 
     /// What an ordinary control wants: tappable, and reachable by button.
     pub const DEFAULT: InputMask = InputMask(Self::TAP.0 | Self::FOCUS.0);
@@ -125,6 +143,9 @@ pub struct Interactions<M> {
     /// What dismissing the capturing view sends. Cleared by every `capture`,
     /// so a dialog without one never inherits the dialog before it.
     dismissal: Option<M>,
+    /// The dismissal is for Back only: a tap outside the capturing view does
+    /// nothing. See [`dismiss_on_back`](Interactions::dismiss_on_back).
+    back_only: bool,
     /// While true, declarations are ignored: the second pass of a frame that
     /// captures, so views behind a dialog are never told they hold focus.
     ignoring: bool,
@@ -133,7 +154,7 @@ pub struct Interactions<M> {
     scroll: i32,
     /// The scrolling viewport and the height of what it holds, published by the
     /// scroll view during the walk so the runtime can keep focus visible.
-    viewport: Option<(Rect, i32)>,
+    viewport: Option<scrolling::Viewport>,
     /// How the runtime scrolls to the viewport: stored by
     /// [`set_viewport`](Interactions::set_viewport), so only a tree with a
     /// scroll view links the scrolling.
@@ -152,6 +173,11 @@ pub struct Interactions<M> {
     /// screen's value does not move, so the control has to paint from this or
     /// paint a number that ignores the keys.
     editing: Option<i32>,
+    /// The first 32 focusable controls that are secondary, a bit each.
+    secondary: u32,
+    /// The views that send a message as they come into sight, when any
+    /// asks: see [`appear`](Interactions::appear).
+    appeared: Option<alloc::boxed::Box<appear::Appeared<M>>>,
 }
 
 /// A focus index no declaration can ever have, meaning "the focus is not in
@@ -171,6 +197,7 @@ impl<M> Interactions<M> {
             captured: None,
             capture_identity: 0,
             dismissal: None,
+            back_only: false,
             scroll: 0,
             viewport: None,
             scrolls: None,
@@ -178,6 +205,8 @@ impl<M> Interactions<M> {
             ignoring: false,
             parent_focused: false,
             editing: None,
+            secondary: 0,
+            appeared: None,
         }
     }
 
@@ -188,19 +217,8 @@ impl<M> Interactions<M> {
     /// a first pass finds out, a second collects only what is reachable.
     pub fn capturing(focus: usize) -> Self {
         Interactions {
-            items: Vec::new(),
-            focus,
-            focusable: 0,
-            captured: None,
-            capture_identity: 0,
-            dismissal: None,
-            scroll: 0,
-            viewport: None,
-            scrolls: None,
-            holds: None,
             ignoring: true,
-            parent_focused: false,
-            editing: None,
+            ..Interactions::new(focus)
         }
     }
 
@@ -233,6 +251,7 @@ impl<M> Interactions<M> {
         trigger: Trigger<M>,
     ) -> bool {
         if self.ignoring {
+            self.keep_back(rect, mask, trigger);
             return false;
         }
 
@@ -264,9 +283,11 @@ impl<M> Interactions<M> {
     pub fn capture(&mut self, preferred_focus: usize) {
         self.items.clear();
         self.focusable = 0;
+        self.secondary = 0;
         self.captured = Some(preferred_focus);
         self.capture_identity = 0;
         self.dismissal = None;
+        self.back_only = false;
         self.ignoring = false;
     }
 
@@ -286,23 +307,6 @@ impl<M> Interactions<M> {
     /// Whether a view has captured input so far this pass.
     pub(crate) fn has_captured(&self) -> bool {
         self.captured.is_some()
-    }
-
-    /// Says what dismissing the view that just captured input sends.
-    ///
-    /// The runtime sends it for a Back the screen does not claim, and for a
-    /// tap that lands on nothing the capturing view declared. Called after
-    /// [`capture`](Interactions::capture), which clears it. Ignored while
-    /// nothing has captured.
-    pub fn dismiss_with(&mut self, message: M) {
-        if self.captured.is_some() {
-            self.dismissal = Some(message);
-        }
-    }
-
-    /// What dismissing the capturing view sends, if it said.
-    pub fn dismissal(&self) -> Option<&M> {
-        self.dismissal.as_ref()
     }
 
     /// Whether the control being walked into is the one holding focus.

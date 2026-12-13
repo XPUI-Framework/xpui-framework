@@ -5,14 +5,17 @@ This is for XPUI itself. An application writes components, each a
 [writing a component](writing-a-component.md) is that guide. A widget here
 is a primitive: a node that draws through the renderer or places its
 children by geometry. Outside the crate the node cannot be named, so every
-example below compiles only with the `engine` feature. There are three
-required methods and a few optional ones with sensible defaults.
+example below compiles only with the `engine` feature. What a node declares,
+`Interactions` and the `Trigger` each entry fires, is the engine's too: at
+the crate root with `engine`, and in `xpui::testing`, where the examples
+import them from, for tests. There are three required methods and a few
+optional ones with sensible defaults.
 
 ## The three you must write
 
 ```rust
 # #[cfg(feature = "engine")] {
-# use xpui::{Point, Rect, Renderer, Size, Element};
+# use xpui::{Point, Rect, Renderer, Size, View};
 # use xpui::testing::Node;
 # #[derive(Default)]
 # struct Underline { measured: Size }
@@ -62,7 +65,8 @@ Add `interactions` and declare a rectangle:
 
 ```rust
 # #[cfg(feature = "engine")] {
-# use xpui::{InputMask, Interactions, Point, Rect, Size, Trigger, Element};
+# use xpui::{InputMask, Point, Rect, Size, View};
+# use xpui::testing::{Interactions, Trigger};
 # use xpui::testing::Node;
 # struct Underline<M> { measured: Size, message: Option<M> }
 # impl<M: Clone> Node<M> for Underline<M> {
@@ -111,7 +115,8 @@ For anything continuous, do not send one message per pixel. Declare a `Trigger`
 that carries the arithmetic instead:
 
 ```rust
-# use xpui::{Reading, Trigger};
+# use xpui::Reading;
+# use xpui::testing::Trigger;
 # #[derive(Clone, Copy)]
 # enum Msg { Set(i32), Nudge(i32) }
 let reading = Reading { value: 40, max: 100 };
@@ -154,15 +159,35 @@ the panel never showed.
   reason is written down at the type: a spacer records the full extent it was
   offered, so counting it made rows as tall as the screen.
 
-Most widgets need neither.
+Most widgets need neither. The trait has hidden methods as well
+(`into_box`, `into_children`, `take_many`): XPUI's own choosing and
+spreading nodes use them, an `Either` or `Option` boxing only the branch it
+chose. Their defaults are right for any node you write; leave them.
 
 ## Compose before you implement
 
 A primitive only draws through the renderer or places children by geometry;
 everything else is a `View` with a body. Most widgets are arrangements of
 existing ones: [`Toggle`](../src/widgets/toggle.rs) is a `ListRow`, and
-[`PushButton`](../src/widgets/controls/push_button.rs) is text, a background
+[`Button`](../src/widgets/controls/push_button.rs) is text, a background
 and a tap. Write a node only when nothing composed can draw it.
+
+Composing keeps your widget in step with the modifiers round it, which a
+node of your own does not see:
+
+- **`.line_width(width)`** reaches lines that set no width: a
+  [`Path`](reference/shapes.md#path) with no `.stroke`, a bar button's glyph.
+  A line your node draws through the renderer is as wide as it says.
+- **`.border(width)`** restyles the outline at a view's bounds: a
+  `background` drawn with `Paint::Stroke`, a group box's, a badge's. XPUI's
+  stacks, paddings and frames end its reach; a node of yours does not, so a
+  `.border` round it is taken by the first such outline among its children,
+  wherever the node places that child. Wrap a moved child in a `.padding` or
+  a `.frame` to end the reach there.
+- **A [`Divider`](reference/lists.md#divider)** runs across or down by the
+  nearest stack, and takes its thickness from the nearest frame. A node that
+  measures a divider itself passes on what the stack and frame round the node
+  said: put the divider in a stack of its own to choose.
 
 ## Testing it
 
@@ -170,7 +195,7 @@ Install the fake host and assert on geometry — no hardware, no simulator:
 
 ```rust
 # #[cfg(feature = "engine")] {
-# use xpui::{Point, Size, Element};
+# use xpui::{Point, Size, View};
 # use xpui::testing::Node;
 # #[derive(Default)]
 # struct Underline { measured: Size }

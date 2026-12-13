@@ -4,10 +4,9 @@
 
 use std::sync::{Mutex, MutexGuard};
 
+#[cfg(feature = "touch")]
 use xpui::host::SwipeDir;
-use xpui::{
-    App, Button, Element, NavigationScreen, PagedView, Paging, Screen, Text, join, testing,
-};
+use xpui::{App, Key, NavigationScreen, PagedView, Paging, Screen, Text, View, join, testing};
 
 /// The navigator an `App` installs is one for the whole process, so these run
 /// one at a time.
@@ -32,8 +31,8 @@ struct Pages(Paging);
 
 impl Screen for Pages {
     type Message = Msg;
-    fn body(&self) -> impl Element<Msg> {
-        let rows = (0..200).map(|n| Text::new(join!("Row ", n)));
+    fn body(&self) -> impl View<Msg> {
+        let rows = (0..200).map(|number| Text::new(join!("Row ", number)));
         NavigationScreen::new(PagedView::new(self.0.clone(), 4, rows).turns(Msg::Back, Msg::On))
             .title("Log")
             .paging(self.0.clone())
@@ -57,7 +56,7 @@ fn confirm_held_on_next_walks_to_the_last_page_and_stays() {
     // Next is the first stop: Confirm turns from the very first press.
     let mut seen = vec![paging.page()];
     for _ in 0..count + 1 {
-        testing::press(Button::Confirm);
+        testing::press(Key::Confirm);
         app.tick();
         app.render();
         seen.push(paging.page());
@@ -75,6 +74,7 @@ fn bar_shows(page: &str) -> bool {
         .any(|op| op.to_line().contains(&join!("\"", page, "\"")))
 }
 
+#[cfg(feature = "touch")]
 #[test]
 fn a_swipe_turns_the_page_and_the_bar_says_which() {
     let _guard = serial();
@@ -94,12 +94,13 @@ fn a_swipe_turns_the_page_and_the_bar_says_which() {
     testing::set_swipe(SwipeDir::Down);
     app.tick();
     assert_eq!(paging.page(), 0, "down turns back");
-    // The focus ring before and after a swipe down on the first page.
+    // The focus mark, the highlight, before and after a swipe down on the
+    // first page.
     let ring = || {
         testing::ops_log()
             .iter()
             .map(|op| op.to_line())
-            .filter(|line| line.contains("stroke=3"))
+            .filter(|line| line.ends_with("fill light-grey"))
             .collect::<Vec<_>>()
     };
     testing::reset();
@@ -116,6 +117,7 @@ fn a_swipe_turns_the_page_and_the_bar_says_which() {
 
 /// On a host that moves a selection forward with a swipe down, a swipe down
 /// turns on, as it moves on through a list.
+#[cfg(feature = "touch")]
 #[test]
 fn a_page_turns_the_way_the_host_moves_a_selection() {
     let _guard = serial();
@@ -161,8 +163,8 @@ struct Titled(Paging, Option<&'static str>);
 
 impl Screen for Titled {
     type Message = Msg;
-    fn body(&self) -> impl Element<Msg> {
-        let rows = (0..200).map(|n| Text::new(join!("Row ", n)));
+    fn body(&self) -> impl View<Msg> {
+        let rows = (0..200).map(|number| Text::new(join!("Row ", number)));
         // Long when the bar shows the page; short beside a detail, which a
         // long title would squeeze out as it should.
         let title = match self.1 {

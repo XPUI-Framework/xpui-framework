@@ -13,12 +13,14 @@
 //!
 //! Read the diff before committing it.
 
+#[cfg(feature = "touch")]
+use xpui::SwipeDir;
 use xpui::screen::{Driver, Runtime};
 use xpui::testing;
 use xpui::{
-    Button, Divider, Element, Hint, List, ListRow, Modal, NavigationScreen, OverlayPanel,
-    ProgressBar, Reading, Screen, Scrim, ScrollView, Section, Slider, Spacer, Stepper, SwipeDir,
-    Text, Toggle, hstack, vstack,
+    Divider, Hint, Key, List, ListRow, Modal, NavigationScreen, OverlayPanel, ProgressView,
+    Reading, Screen, Scrim, ScrollView, Section, Slider, Spacer, Stepper, Text, Toggle, View,
+    hstack, vstack,
 };
 
 /// Renders one frame of a screen and compares it against its golden.
@@ -54,7 +56,7 @@ impl Settings {
 impl Screen for Settings {
     type Message = SettingsMsg;
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         NavigationScreen::new(vstack![12;
             List::new()
                 .push(ListRow::new("Wi-Fi").value("Off").on_tap(SettingsMsg::Open(0)))
@@ -96,17 +98,17 @@ struct Brightness {
 impl Screen for Brightness {
     type Message = LightMsg;
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         NavigationScreen::new(vstack![12;
             hstack![8; Text::new("Brightness"), Spacer::new(), Text::new("60%")],
             Stepper::new(self.level)
                 .on_change(LightMsg::Set)
                 .on_step(LightMsg::Step),
             Slider::new(Reading { value: self.level, max: 100 }).on_change(LightMsg::Set),
-            ProgressBar::percent(self.level as u32),
+            ProgressView::percent(self.level as u32).label(""),
         ])
         .title("Light")
-        .hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
+        .button_hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
     }
 
     fn update(&mut self, message: Self::Message) {
@@ -134,7 +136,7 @@ struct Picker {
 impl Screen for Picker {
     type Message = usize;
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Font").value("Serif").on_tap(0))
@@ -173,7 +175,7 @@ struct LongPage;
 impl Screen for LongPage {
     type Message = usize;
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         // Deliberately taller than the 700px content band. A page that fits
         // reports offset=0 forever and would pass every assertion below
         // without a scroll ever happening.
@@ -239,8 +241,8 @@ fn scrolling_sections_at_the_bottom() {
 
     // Wrap backwards to the last control: one press, no arithmetic about how
     // many focusable rows the page happens to have.
-    testing::press(Button::Up);
-    runtime.loop_();
+    testing::press(Key::Up);
+    runtime.run_loop();
 
     testing::reset();
     runtime.render();
@@ -263,7 +265,7 @@ struct Panel;
 impl Screen for Panel {
     type Message = ();
 
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         OverlayPanel::new(vstack![8;
             Text::new("Aa").bold(),
             Slider::new(Reading { value: 40, max: 100 }),
@@ -310,8 +312,8 @@ fn focus_moves_the_highlight() {
         "focus opens on the first row"
     );
 
-    testing::press(Button::Down);
-    runtime.loop_();
+    testing::press(Key::Down);
+    runtime.run_loop();
     testing::reset();
     runtime.render();
     testing::assert_snapshot("settings_list_second_row_focused");
@@ -320,6 +322,7 @@ fn focus_moves_the_highlight() {
 /// A vertical swipe walks the same focus a button does, so a touch panel and a
 /// button one navigate identically. Snapshotting the result is how that stays
 /// true.
+#[cfg(feature = "touch")]
 #[test]
 fn a_swipe_walks_the_same_focus() {
     testing::install();
@@ -328,11 +331,13 @@ fn a_swipe_walks_the_same_focus() {
     runtime.render();
 
     testing::set_swipe(SwipeDir::Up);
-    runtime.loop_();
+    runtime.run_loop();
     testing::reset();
     runtime.render();
 
-    let selected = testing::drawn_lists().first().map(|(_, s)| *s);
+    let selected = testing::drawn_lists()
+        .first()
+        .map(|(_, selected)| *selected);
     assert_eq!(
         selected,
         Some(1),

@@ -1,6 +1,7 @@
 //! Every visible component reports itself, with its kind, label and state;
 //! layout reports nothing.
 
+use crate::NATURAL;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec;
@@ -8,30 +9,34 @@ use alloc::vec::Vec;
 
 use super::{Num, yes};
 use crate::geometry::{Point, Rect, Size};
-use crate::testing::{self, Report};
-use crate::view::{Element, Interactions, Node};
+use crate::testing::{self, Described};
+use crate::view::engine::Seal;
+use crate::view::{Interactions, Node, View};
 use crate::*;
 
 /// What `view` reports when measured into the test screen, focused on its
 /// first stop, and rendered.
-fn reported(view: impl Element<u8>) -> Vec<Report> {
-    let mut view = Element::lower(view);
+fn reported(view: impl View<u8>) -> Vec<Described> {
+    let mut view = View::lower(view, Seal);
     testing::install();
     testing::reset();
     view.measure(testing::screen());
     let mut out = Interactions::new(0);
     view.interactions(Point::ORIGIN, &mut out);
     view.render(Point::ORIGIN);
-    testing::reports()
+    testing::descriptions()
 }
 
-fn kinds(reports: &[Report]) -> Vec<&str> {
-    reports.iter().map(|r| r.kind.as_str()).collect()
+fn kinds(reports: &[Described]) -> Vec<&str> {
+    reports.iter().map(|report| report.kind.as_str()).collect()
 }
 
 /// The one report of `kind`.
-fn one<'a>(reports: &'a [Report], kind: &str) -> &'a Report {
-    let found: Vec<&Report> = reports.iter().filter(|r| r.kind == kind).collect();
+fn one<'a>(reports: &'a [Described], kind: &str) -> &'a Described {
+    let found: Vec<&Described> = reports
+        .iter()
+        .filter(|report| report.kind == kind)
+        .collect();
     assert_eq!(found.len(), 1, "one {kind} in {reports:?}");
     found[0]
 }
@@ -48,8 +53,8 @@ fn numbers_read_as_written() {
 
 #[test]
 fn text_reports_its_words_face_and_weight() {
-    let r = reported(Text::new("Wi-Fi").font(crate::host::Font::ui().bold()));
-    let text = one(&r, "text");
+    let report = reported(Text::new("Wi-Fi").font(crate::host::Font::ui().bold()));
+    let text = one(&report, "text");
     assert_eq!(text.label, "Wi-Fi");
     assert_eq!(
         (text.prop("font"), text.prop("bold")),
@@ -71,17 +76,17 @@ fn text_reports_its_words_face_and_weight() {
 
 #[test]
 fn a_button_reports_its_title_style_and_focus() {
-    let r = reported(PushButton::new("New", 1u8).style(ButtonStyle::Prominent));
-    assert_eq!(kinds(&r), ["button", "text"]);
-    let button = one(&r, "button");
+    let report = reported(Button::new("New", 1u8).style(ButtonStyle::Prominent));
+    assert_eq!(kinds(&report), ["button", "text"]);
+    let button = one(&report, "button");
     assert_eq!(button.label, "New");
     assert_eq!(
         (button.prop("style"), button.prop("focused")),
         (Some("prominent"), Some("yes"))
     );
-    let plain = reported(PushButton::new("Skip", 1u8).style(ButtonStyle::Plain));
+    let plain = reported(Button::new("Skip", 1u8).style(ButtonStyle::Plain));
     assert_eq!(one(&plain, "button").prop("style"), Some("plain"));
-    let bordered = reported(PushButton::new("Skip", 1u8));
+    let bordered = reported(Button::new("Skip", 1u8));
     assert_eq!(one(&bordered, "button").prop("style"), Some("bordered"));
     let back = reported(BackButton::<u8>::new("Settings"));
     assert_eq!(
@@ -112,18 +117,20 @@ fn controls_report_their_state() {
             .title("Light")
             .on_change(|_| 1),
     );
-    let s = one(&slider, "slider");
+    let report = one(&slider, "slider");
+    assert_eq!(report.label, "Light");
     assert_eq!(
-        (s.label.as_str(), s.prop("value"), s.prop("max")),
-        ("Light", Some("3"), Some("10"))
+        (report.prop("value"), report.prop("max")),
+        (Some("3"), Some("10"))
     );
-    assert_eq!(s.prop("state"), Some("focused"));
+    assert_eq!(report.prop("state"), Some("focused"));
 
     let stepper = reported(Stepper::<u8>::ranged(Reading { value: 4, max: 9 }).title("Size"));
-    let s = one(&stepper, "stepper");
+    let report = one(&stepper, "stepper");
+    assert_eq!(report.label, "Size");
     assert_eq!(
-        (s.label.as_str(), s.prop("value"), s.prop("max")),
-        ("Size", Some("4"), Some("9"))
+        (report.prop("value"), report.prop("max")),
+        (Some("4"), Some("9"))
     );
 
     let badge = reported(Badge::new("3").state(BadgeState::Done));
@@ -145,7 +152,7 @@ fn controls_report_their_state() {
 
 #[test]
 fn progress_reports_how_far() {
-    let bar = reported(ProgressBar::new(3, 8));
+    let bar = reported(crate::widgets::ProgressBar::new(3, 8, -1));
     assert_eq!(
         (
             one(&bar, "progress").prop("value"),
@@ -153,11 +160,12 @@ fn progress_reports_how_far() {
         ),
         (Some("3"), Some("8"))
     );
-    let view = reported(ProgressView::new(1, 4).label("Copying"));
-    let p = one(&view, "progress");
+    let view = reported(ProgressView::value(1, 4).label("Copying"));
+    let progress = one(&view, "progress");
+    assert_eq!(progress.label, "Copying");
     assert_eq!(
-        (p.label.as_str(), p.prop("value"), p.prop("total")),
-        ("Copying", Some("1"), Some("4"))
+        (progress.prop("value"), progress.prop("total")),
+        (Some("1"), Some("4"))
     );
 }
 
@@ -204,10 +212,13 @@ fn containers_and_pages_report_what_they_hold() {
         (Some("2"), Some("1"))
     );
 
-    let rows = (0..10).map(|n| Text::new(crate::join!("Row ", n)));
+    let rows = (0..10).map(|number| Text::new(crate::join!("Row ", number)));
     let pages = reported(PagedView::<u8>::new(Paging::new(), 3, rows));
-    let p = one(&pages, "pages");
-    assert_eq!((p.prop("first"), p.prop("items")), (Some("0"), Some("10")));
+    let report = one(&pages, "pages");
+    assert_eq!(
+        (report.prop("first"), report.prop("items")),
+        (Some("0"), Some("10"))
+    );
 
     let grid = reported(CellGrid::<u8>::new(3, 2, |_, _, _| {}));
     assert_eq!(
@@ -233,9 +244,9 @@ fn containers_and_pages_report_what_they_hold() {
         "Start Over?",
         ["Start Over", "Keep Playing"],
     ));
-    let d = one(&dialog, "dialog");
+    let report = one(&dialog, "dialog");
     assert_eq!(
-        (d.label.as_str(), d.prop("options")),
+        (report.label.as_str(), report.prop("options")),
         ("Start Over?", Some("2"))
     );
 }
@@ -297,8 +308,7 @@ fn the_bar_rules_images_and_focus_report_themselves() {
     assert_eq!(one(&path, "image").prop("of"), Some("path"));
     let square = reported(Modifiers::<u8>::frame(
         Path::new(&[(0, 0), (4, 4)], 4).square(),
-        100,
-        60,
+        NATURAL.width(100).height(60),
     ));
     assert_eq!(
         one(&square, "image").rect,
@@ -307,7 +317,7 @@ fn the_bar_rules_images_and_focus_report_themselves() {
     );
 
     let ringed = reported(
-        Modifiers::<u8>::frame(Text::new("Go"), 60, 50)
+        Modifiers::<u8>::frame(Text::new("Go"), NATURAL.width(60).height(50))
             .on_tap(1)
             .focus_ring(),
     );
@@ -322,9 +332,9 @@ fn layout_reports_nothing_of_its_own() {
     let stack: VStack<u8> = vstack![8; Text::new("A"), Spacer::new(), Text::new("B")];
     assert_eq!(kinds(&reported(stack)), ["text", "text"]);
     let boxed: Box<dyn Node<u8>> = Box::new(Modifiers::<u8>::padding(Text::new("A"), 4));
-    let labels: Vec<String> = reported(crate::view::AnyElement::from(boxed))
+    let labels: Vec<String> = reported(crate::view::AnyView::from(boxed))
         .into_iter()
-        .map(|r| r.label)
+        .map(|report| report.label)
         .collect();
     assert_eq!(labels, ["A"]);
 }
@@ -337,17 +347,17 @@ fn a_value_control_reports_the_value_an_open_edit_holds() {
     let opened = |focus: usize| {
         let slider = Slider::<u8>::new(Reading { value: 3, max: 10 }).on_change(|_| 1);
         let stepper = Stepper::<u8>::ranged(Reading { value: 4, max: 9 }).on_change(|_| 2);
-        let mut view = Element::lower(vstack![0; slider, stepper]);
+        let mut view = View::lower(vstack![0; slider, stepper], Seal);
         testing::install();
         testing::reset();
         view.measure(testing::screen());
         let mut out = Interactions::new(focus).editing(Some(7));
         view.interactions(Point::ORIGIN, &mut out);
         view.render(Point::ORIGIN);
-        testing::reports()
+        testing::descriptions()
     };
     // The standalone slider, then the stepper's own embedded track.
-    let sliders = |reports: &[Report]| -> Vec<(Option<String>, Option<String>)> {
+    let sliders = |reports: &[Described]| -> Vec<(Option<String>, Option<String>)> {
         let owned = |value: Option<&str>| value.map(String::from);
         reports
             .iter()
@@ -374,14 +384,15 @@ fn a_value_control_reports_the_value_an_open_edit_holds() {
 /// as it draws nothing.
 #[test]
 fn a_component_given_no_room_reports_nothing() {
-    let report = || crate::layout::Report::new("badge", "3");
-    let mut view = Element::<u8>::lower(Canvas::new(|_: &Pen, _: Rect| {}).report(report()));
+    let report = || crate::layout::Description::new("badge", "3");
+    let mut view = View::<u8>::lower(Canvas::new(|_: &Pen, _: Rect| {}).describe(report()), Seal);
     testing::install();
     testing::reset();
     view.measure(Size::new(0, 40));
     view.render(Point::ORIGIN);
-    assert!(testing::reports().is_empty(), "{:?}", testing::reports());
+    let left = testing::descriptions();
+    assert!(left.is_empty(), "{left:?}");
     view.measure(Size::new(30, 40));
     view.render(Point::ORIGIN);
-    assert_eq!(kinds(&testing::reports()), ["badge"]);
+    assert_eq!(kinds(&testing::descriptions()), ["badge"]);
 }

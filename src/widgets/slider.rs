@@ -2,12 +2,13 @@
 
 use crate::geometry::{Point, Size};
 use crate::host::{ControlState, Theme, ThemeMetric};
-use crate::layout::{Adjustable, Modifiers, Report};
-use crate::view::{Either, Element, InputMask, Interactions, Node, Reading, Trigger, View};
+use crate::layout::{Adjustable, Description, Modifiers};
+use crate::view::engine::Seal;
+use crate::view::{Either, InputMask, Interactions, Node, Reading, Trigger, View};
 use crate::vstack;
 use crate::widgets::header_line::HeaderLine;
 use crate::widgets::readout::Readout;
-use alloc::string::String;
+use alloc::borrow::Cow;
 
 /// A horizontal slider showing `value` out of `max`.
 ///
@@ -33,7 +34,7 @@ use alloc::string::String;
 /// it one step against its own bounds, so a board with no touchscreen can still
 /// change it. [`without_focus`](Slider::without_focus) gives that up, for a
 /// track inside a larger control that owns the stop itself.
-pub struct Slider<M> {
+pub struct Slider<'a, M> {
     value: i32,
     max: i32,
     /// Built when a drag or tap lands on the track; `None` leaves the slider
@@ -46,10 +47,10 @@ pub struct Slider<M> {
     /// `Some("")` is a bare number; `None` is no readout.
     readout: Option<&'static str>,
     /// The name on the header line, when this slider carries its own.
-    title: Option<String>,
+    title: Option<Cow<'a, str>>,
 }
 
-impl<M> Slider<M> {
+impl<'a, M> Slider<'a, M> {
     /// A slider at `reading.value` of `reading.max`.
     ///
     /// A `max` of zero or less draws no track rather than dividing by zero; a
@@ -120,7 +121,7 @@ impl<M> Slider<M> {
     ///
     /// The value on that line has to be the control's, or it stands still
     /// while an edit moves the track — so the line is the control's too.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
+    pub fn title(mut self, title: impl Into<Cow<'a, str>>) -> Self {
         self.title = Some(title.into());
         self
     }
@@ -138,18 +139,16 @@ impl<M> Slider<M> {
     }
 }
 
-impl<M: 'static> View for Slider<M> {
-    type Message = M;
-
+impl<M: 'static> View<M> for Slider<'_, M> {
     /// The header line over the host-drawn track, as one stop the keys
     /// adjust unless a larger control owns it.
-    fn body(self) -> impl Element<M> {
+    fn body(self) -> impl View<M> {
         let reading = Reading {
             value: self.value,
             max: self.max,
         };
         let title = self.title.as_deref().unwrap_or("");
-        let report = Report::new("slider", title);
+        let report = Description::new("slider", title);
         // A slider nothing can change reads the screen's value, idle,
         // whatever holds the keys around it.
         let report = match self.make {
@@ -167,11 +166,11 @@ impl<M: 'static> View for Slider<M> {
         match (self.make, self.embedded) {
             (Some(_), true) => Either::First(control),
             (Some(make), false) => {
-                Either::Second(Adjustable::new(Element::lower(control), make, reading))
+                Either::Second(Adjustable::new(View::lower(control, Seal), make, reading))
             }
-            (None, _) => Either::Second(Adjustable::inert(Element::lower(control))),
+            (None, _) => Either::Second(Adjustable::inert(View::lower(control, Seal))),
         }
-        .report(report)
+        .describe(report)
     }
 }
 
@@ -252,11 +251,6 @@ impl<M> Node<M> for Track<M> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for Track<M> {}
-impl<M> Element<M> for Track<M> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<M> View<M> for Track<M> {
+    crate::view::primitive!(M);
 }

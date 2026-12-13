@@ -2,7 +2,7 @@
 
 use crate::geometry::{Point, Size};
 use crate::layout::Alignment2D;
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::view::{Interactions, Node, Stacking, View};
 
 /// A view with another laid over it, offered the first one's size and placed
 /// by an [`Alignment2D`], centred unless told otherwise.
@@ -12,9 +12,10 @@ use crate::view::{Element, Interactions, Node, Stacking};
 /// first.
 ///
 /// ```rust
-/// # use xpui::{Alignment2D, Circle, Modifiers, Text};
+/// # use xpui::prelude::*;
+/// # use xpui::{Alignment2D, Circle};
 /// # xpui::testing::install();
-/// let ring = Modifiers::<()>::frame(Circle::new().stroke(2), 40, 40);
+/// let ring = Modifiers::<()>::frame(Circle::new().stroke(2), NATURAL.width(40).height(40));
 /// Modifiers::<()>::overlay(ring, Text::new("7"));
 /// ```
 pub struct Overlay<V, O> {
@@ -54,7 +55,6 @@ impl<V, O> Overlay<V, O> {
 /// Where the overlay sits over `child`.
 /// Measures the child against the offer and the view over against the
 /// child, and returns where the view over sits.
-#[inline(never)]
 fn measure<M>(
     child: &mut dyn Node<M>,
     over: &mut dyn Node<M>,
@@ -66,7 +66,6 @@ fn measure<M>(
     at.offset(child.size(), over.size())
 }
 
-#[inline(never)]
 fn render<M>(child: &dyn Node<M>, over: &dyn Node<M>, behind: bool, origin: Point, offset: Point) {
     let over_at = origin.offset(offset.x, offset.y);
     if behind {
@@ -77,7 +76,6 @@ fn render<M>(child: &dyn Node<M>, over: &dyn Node<M>, behind: bool, origin: Poin
     over.render(over_at);
 }
 
-#[inline(never)]
 fn interactions<M>(
     child: &mut dyn Node<M>,
     over: &mut dyn Node<M>,
@@ -113,11 +111,39 @@ impl<V: Node<M>, O: Node<M>, M> Node<M> for Overlay<V, O> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, O: Node<M>, M> crate::view::engine::AnElement<M> for Overlay<V, O> {}
-impl<V: Node<M>, O: Node<M>, M> Element<M> for Overlay<V, O> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
+impl<V: Node<M>, O: Node<M>, M> View<M> for Overlay<V, O> {
+    crate::view::primitive!(M);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::geometry::{Point, Rect, Size};
+    use crate::testing::{self, DrawOp, Node};
+    use crate::{Modifiers, Rectangle, Text};
+
+    /// A background is offered the view's size, so a plaque fits what it
+    /// sits under, and it is drawn first, so the view stays on top.
+    #[test]
+    fn a_background_view_is_drawn_first_at_the_views_size() {
+        testing::install();
+        testing::reset();
+        let mut node = testing::lower::<()>(Text::new("Wi-Fi").background_view(Rectangle::new()));
+        node.measure(Size::new(200, 100));
+        let size = node.size();
+        node.render(Point::new(10, 20));
+        let ops = testing::ops_log();
+        let plaque = ops.iter().position(|op| matches!(op, DrawOp::Shape { .. }));
+        let words = ops.iter().position(|op| matches!(op, DrawOp::Text { .. }));
+        assert!(plaque.unwrap() < words.unwrap(), "behind the words");
+        let DrawOp::Shape { rect, .. } = &ops[plaque.unwrap()] else {
+            unreachable!()
+        };
+        assert_eq!(
+            *rect,
+            Rect {
+                origin: Point::new(10, 20),
+                size
+            }
+        );
     }
 }

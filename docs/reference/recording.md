@@ -27,8 +27,8 @@ screen. This page is what each piece of the recording does.
 | [`testing::TextDraw`](#testingtextdraw) | One recorded `draw_text`: position, text, font id and style. |
 | [`testing::RectDraw`](#testingrectdraw) | One recorded rectangle: x, y, width, height, and how it was painted. |
 | [`testing::RowCells`](#testingrowcells) | The title, subtitle and value of a list row, as the theme asked for them. |
-| [`testing::Report`](#testingreport) | One component's report: what it is, where, its label and its state. |
-| [`testing::reports`](#testingreports) | Every report made since the last `reset`, in render order. |
+| [`testing::Described`](#testingdescribed) | One component's report: what it is, where, its label and its state. |
+| [`testing::descriptions`](#testingdescriptions) | Every report made since the last `reset`, in render order. |
 
 ## `testing::Recorder`
 
@@ -116,7 +116,7 @@ test can compare a whole frame.
 | `testing::DrawOp::Clip` | A clip set on the host, or lifted when `None`. | `Option<Rect>` |
 | `testing::DrawOp::Header` | The header band. | `title`, `None` for an empty band; `subtitle` |
 | `testing::DrawOp::SubHeader` | A section heading. | `rect`, the band; `label`; `right`, a right-aligned value |
-| `testing::DrawOp::Hints` | The button hints in meaning order: back, confirm, previous, next. | `[Option<String>; 4]`: `None` is the host's standard label, `"<edit>"`, `"<done>"` or `"<cancel>"` a word the host owns, and `""` a blank slot |
+| `testing::DrawOp::Hints` | The button hints in meaning order: back, confirm, previous, next. | `[Option<String>; 4]`: `None` is the host's standard label, `"<edit>"`, `"<done>"`, `"<cancel>"`, `"<left>"` or `"<right>"` a word the host owns, and `""` a blank slot |
 | `testing::DrawOp::ProgressBar` | A determinate progress bar. | `rect`; `current`, out of `total`; `total` |
 | `testing::DrawOp::Slider` | A themed slider. | `rect`; `value`, out of `max`; `max`; `state`, idle, focused or editing |
 | `testing::DrawOp::ScrollIndicator` | The scroll indicator beside a scrolling region. | `rect`; `content`, how tall; `visible`, how much shows; `offset`, how far down |
@@ -127,14 +127,14 @@ test can compare a whole frame.
 
 ```rust
 use xpui::testing::{self, DrawOp};
-use xpui::{App, NavigationScreen, Screen, Text, Element, vstack};
+use xpui::{App, NavigationScreen, Screen, Text, View, vstack};
 use xpui::testing::Node;
 
 struct Storage;
 
 impl Screen for Storage {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         NavigationScreen::new(vstack![0; Text::new("182 KB free")])
     }
     fn update(&mut self, _message: ()) {}
@@ -228,7 +228,7 @@ newline. Useful in a failure message, or to assert on a few lines without
 committing a golden.
 
 ```rust
-use xpui::{Point, Text, VStack, Element, testing, vstack};
+use xpui::{Point, Text, VStack, View, testing, vstack};
 use xpui::testing::Node;
 
 testing::install();
@@ -277,14 +277,14 @@ picture shows.
 `no_run`, because the first run writes a file:
 
 ```rust,no_run
-use xpui::{App, NavigationScreen, Screen, Text, Element, testing, vstack};
+use xpui::{App, NavigationScreen, Screen, Text, View, testing, vstack};
 use xpui::testing::Node;
 
 struct Settings;
 
 impl Screen for Settings {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         NavigationScreen::new(vstack![0; Text::new("Settings")])
     }
     fn update(&mut self, _message: ()) {}
@@ -312,7 +312,7 @@ a test can assert on the kind it cares about without matching `DrawOp` itself.
 | `testing::drawn_sub_headers` | Every sub-header (a `Section` title) drawn since the last `reset`, with the rect it was given. | `Vec<(Rect, String)>` |
 | `testing::drawn_lists` | Every list drawn since the last `reset`, as `(rows, selected)`. | `Vec<(usize, i32)>`; `selected` is `-1` for a list behind a dialog |
 | `testing::drawn_list_rows` | The full cell contents of every list drawn since the last `reset`. | `Vec<Vec<RowCells>>` |
-| `testing::drawn_popups` | Every option dialog drawn since the last `reset`, as `(title, options, highlighted)`. | `Vec<(String, usize, i32)>` |
+| `testing::drawn_option_popups` | Every option dialog drawn since the last `reset`, as `(title, options, highlighted)`. | `Vec<(String, usize, i32)>` |
 | `testing::drawn_hints` | Which of the four button hints were asked for, per draw: `true` where the slot carries a label, `false` where it was left blank. | `Vec<[bool; 4]>` |
 | `testing::drawn_sliders` | Every slider drawn since the last `reset`, as `(rect, value, max)`. | `Vec<(Rect, i32, i32)>` |
 | `testing::drawn_progress_bars` | Every progress bar drawn since the last `reset`, as `(rect, current, total)`. | `Vec<(Rect, u32, u32)>` |
@@ -322,14 +322,14 @@ a test can assert on the kind it cares about without matching `DrawOp` itself.
 **Example — asserting a screen's draw calls**
 
 ```rust
-use xpui::{App, List, ListRow, NavigationScreen, Screen, Element, testing};
+use xpui::{App, List, ListRow, NavigationScreen, Screen, View, testing};
 use xpui::testing::Node;
 
 struct Settings;
 
 impl Screen for Settings {
     type Message = ();
-    fn body(&self) -> impl Element<()> {
+    fn body(&self) -> impl View<()> {
         NavigationScreen::new(
             List::new()
                 .push(ListRow::new("Wi-Fi").value("On"))
@@ -387,12 +387,12 @@ two-line row.
 
 **See also:** [`testing::drawn_list_rows`](#draw-accessors), [`testing::DrawOp`](#testingdrawop)
 
-## `testing::Report`
+## `testing::Described`
 
 One component's report: what it is, where, its label and its state.
 
 ```text
-pub struct Report
+pub struct Described
 ```
 
 What a component passed to [`describe!`](renderer.md#describe) as it rendered,
@@ -401,12 +401,12 @@ screen shows rather than where its pixels are.
 
 | Field | |
 |---|---|
-| `testing::Report::kind` | `text`, `button`, `toggle`... |
-| `testing::Report::rect` | Where it drew. |
-| `testing::Report::label` | Its words, or empty. |
-| `testing::Report::props` | Its state, `key=value`, in the order reported. |
+| `testing::Described::kind` | `text`, `button`, `toggle`... |
+| `testing::Described::rect` | Where it drew. |
+| `testing::Described::label` | Its words, or empty. |
+| `testing::Described::props` | Its state, `key=value`, in the order reported. |
 
-#### `testing::Report::prop`
+#### `testing::Described::prop`
 
 The value of `key`, if reported.
 
@@ -414,12 +414,12 @@ The value of `key`, if reported.
 pub fn prop(&self, key: &str) -> Option<&str>
 ```
 
-## `testing::reports`
+## `testing::descriptions`
 
 Every report made since the last `reset`, in render order.
 
 ```text
-pub fn reports() -> Vec<Report>
+pub fn descriptions() -> Vec<Described>
 ```
 
 Only with the `inspect` feature. [`describe!`](renderer.md#describe) lists what
@@ -435,7 +435,7 @@ testing::reset();
 let mut wifi = testing::lower::<()>(Toggle::new("Wi-Fi", true, "On", "Off"));
 wifi.measure(testing::screen());
 wifi.render(Point::ORIGIN);
-let toggle = testing::reports().into_iter().find(|r| r.kind == "toggle").unwrap();
+let toggle = testing::descriptions().into_iter().find(|report| report.kind == "toggle").unwrap();
 assert_eq!((toggle.label.as_str(), toggle.prop("state")), ("Wi-Fi", Some("on")));
 # }
 ```

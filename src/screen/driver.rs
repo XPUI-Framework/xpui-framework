@@ -21,7 +21,7 @@ pub trait Driver {
     /// Ticks the screen, then handles one frame of input.
     ///
     /// Called on every frame, quiet ones included, or `tick` never runs.
-    fn loop_(&mut self);
+    fn run_loop(&mut self);
     /// The screen is being popped.
     fn on_exit(&mut self);
     /// Paints the screen.
@@ -55,19 +55,19 @@ impl<S: Screen> Driver for Runtime<S> {
 
     fn on_cover(&mut self) {
         let core: &mut Core<'_, S::Message> = self;
-        core.forget();
+        core.cover();
         self.screen.on_cover();
     }
 
     fn on_uncover(&mut self) {
         let core: &mut Core<'_, S::Message> = self;
-        core.forget();
+        core.uncover();
         self.screen.on_uncover();
     }
 
-    fn loop_(&mut self) {
+    fn run_loop(&mut self) {
         let core: &mut Core<'_, S::Message> = self;
-        core.loop_();
+        core.frame();
     }
 
     fn on_exit(&mut self) {

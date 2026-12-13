@@ -6,7 +6,7 @@ use super::{
     Recorder, hold, next_frame, ops_log, press, release, reset, set_millis, set_swipe, updates,
 };
 use crate::geometry::Rect;
-use crate::host::{Button, Chrome, InputSource, Surface, SwipeDir};
+use crate::host::{Chrome, InputSource, Key, Surface, SwipeDir};
 
 #[test]
 fn a_recorded_dither_marks_the_shade_the_fake_marks() {
@@ -41,19 +41,16 @@ fn a_recorder_counts_the_repaints_it_forwards() {
 #[test]
 fn a_press_reads_the_same_until_the_frame_ends() {
     reset();
-    press(Button::Down);
-    assert!(TEST_HOST.was_pressed(Button::Down));
+    press(Key::Down);
+    assert!(TEST_HOST.was_pressed(Key::Down));
     assert!(
-        TEST_HOST.was_pressed(Button::Down),
+        TEST_HOST.was_pressed(Key::Down),
         "reading an edge twice in one frame must not consume it"
     );
-    assert!(!TEST_HOST.was_pressed(Button::Up));
+    assert!(!TEST_HOST.was_pressed(Key::Up));
 
     next_frame();
-    assert!(
-        !TEST_HOST.was_pressed(Button::Down),
-        "an edge lasts one frame"
-    );
+    assert!(!TEST_HOST.was_pressed(Key::Down), "an edge lasts one frame");
 }
 
 #[test]
@@ -70,27 +67,21 @@ fn a_swipe_reads_the_same_until_the_frame_ends() {
 #[test]
 fn a_write_after_a_read_starts_the_next_frame() {
     reset();
-    hold(Button::Up);
-    assert!(TEST_HOST.was_pressed(Button::Up));
+    hold(Key::Up);
+    assert!(TEST_HOST.was_pressed(Key::Up));
 
     set_millis(500);
-    assert!(
-        !TEST_HOST.was_pressed(Button::Up),
-        "the edge was last frame's"
-    );
-    assert!(
-        TEST_HOST.is_pressed(Button::Up),
-        "and the level is still down"
-    );
+    assert!(!TEST_HOST.was_pressed(Key::Up), "the edge was last frame's");
+    assert!(TEST_HOST.is_pressed(Key::Up), "and the level is still down");
 
     // Two writes before any read describe one frame together.
-    press(Button::Confirm);
+    press(Key::Confirm);
     set_swipe(SwipeDir::Left);
-    assert!(TEST_HOST.was_pressed(Button::Confirm));
+    assert!(TEST_HOST.was_pressed(Key::Confirm));
     assert_eq!(TEST_HOST.swipe(), SwipeDir::Left);
 
     release();
-    assert!(!TEST_HOST.was_pressed(Button::Confirm));
-    assert!(!TEST_HOST.is_pressed(Button::Up));
+    assert!(!TEST_HOST.was_pressed(Key::Confirm));
+    assert!(!TEST_HOST.is_pressed(Key::Up));
     set_millis(0);
 }

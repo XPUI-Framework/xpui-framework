@@ -2,8 +2,8 @@
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Ink, Renderer, Shape};
-use crate::layout::UNBOUNDED;
-use crate::view::{Element, Node, Stacking};
+use crate::layout::INFINITY;
+use crate::view::{Node, Stacking, View};
 use crate::widgets::SizedCanvas;
 
 /// Draws with `draw(pen, bounds)` in whatever room it is offered, as a shape
@@ -25,7 +25,7 @@ use crate::widgets::SizedCanvas;
 ///     pen.line(Point::new(bounds.x(), top), Point::new(bounds.right(), bottom), 2, Ink::Black);
 ///     pen.line(Point::new(bounds.x(), bottom), Point::new(bounds.right(), top), 2, Ink::Black);
 /// });
-/// let _: VStack<()> = vstack![0; cross.frame(40, 40)];
+/// let _: VStack<()> = vstack![0; cross.frame(NATURAL.width(40).height(40))];
 /// ```
 pub struct Canvas<F> {
     draw: F,
@@ -62,18 +62,34 @@ impl<F: Fn(&Pen, Rect)> Canvas<F> {
 /// Canvas::new(|pen: &Pen, bounds: Rect| pen.draw_text(bounds.origin, "Score"));
 /// ```
 ///
-/// Only XPUI makes one, while a canvas, a focus mark or a cell paints, so
-/// an application draws only there. A canvas clips its pen to the bounds it
-/// hands over, so art cannot spill past its frame; a focus mark or a cell is
-/// not clipped, and keeps inside the bounds it is handed.
+/// Only XPUI makes one, while a canvas, a focus mark, a cell or a bar
+/// button's glyph paints, so an application draws only there. A canvas
+/// clips its pen to the bounds it hands over, so art cannot spill past its
+/// frame; a focus mark, a cell or a glyph is not clipped, and keeps inside
+/// the bounds it is handed.
 pub struct Pen {
-    _made_by_xpui: (),
+    weight: i32,
 }
 
 impl Pen {
     /// The pen XPUI hands to the drawing it calls.
     pub(crate) const fn new() -> Self {
-        Pen { _made_by_xpui: () }
+        Pen { weight: 1 }
+    }
+
+    /// The pen a bar button's glyph draws with: as heavy as the
+    /// [`line_width`](crate::Modifiers::line_width) in force, else the theme's
+    /// [`Stroke`](crate::host::ThemeMetric::Stroke), and at least 2 pixels:
+    /// a slanted hairline breaks up on the highlight's dots.
+    pub(crate) fn glyph() -> Self {
+        Pen {
+            weight: crate::layout::line_width(0).max(2),
+        }
+    }
+
+    /// How many pixels wide this pen draws a hairline.
+    pub(crate) fn weight(&self) -> i32 {
+        self.weight
     }
 
     /// Fills `shape` inside `rect` in `ink`.
@@ -81,19 +97,39 @@ impl Pen {
         Renderer::fill_shape(rect, shape, ink);
     }
 
-    /// Outlines `shape` inside `rect`, `width` pixels wide, in `ink`.
+    /// Outlines `shape` inside `rect`, `width` pixels wide, in `ink`; a
+    /// hairline, `width` 1, as wide as a glyph's pen draws one.
     pub fn stroke(&self, rect: Rect, shape: Shape, width: i32, ink: Ink) {
+        let width = if width == 1 { self.weight } else { width };
         Renderer::stroke_shape(rect, shape, width, ink);
     }
 
-    /// A line from `from` to `to`, `width` pixels wide, in `ink`.
+    /// A line from `from` to `to`, `width` pixels wide, in `ink`; a black
+    /// hairline, `width` 1, as wide as a glyph's pen draws one.
     pub fn line(&self, from: Point, to: Point, width: i32, ink: Ink) {
-        Renderer::draw_thick_line(from, to, width, ink);
+        // The host's own line, when it is the one asked for: an app whose
+        // only lines are hairlines links no thick ones.
+        if width == 1 && matches!(ink, Ink::Black) {
+            self.hairlines(from, to);
+        } else {
+            Renderer::draw_thick_line(from, to, width, ink);
+        }
     }
 
-    /// The triangle `a`, `b`, `c`, filled in `ink`.
-    pub fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink) {
-        Renderer::fill_triangle(a, b, c, ink);
+    /// The pen's weight in the host's own one-pixel lines, side by side
+    /// across the line's run: one line on any pen but a heavy glyph's.
+    fn hairlines(&self, from: Point, to: Point) {
+        let steep = (to.y - from.y).abs() > (to.x - from.x).abs();
+        for step in 0..self.weight {
+            let across = step - self.weight / 2;
+            let (right, down) = if steep { (across, 0) } else { (0, across) };
+            Renderer::draw_line(from.offset(right, down), to.offset(right, down));
+        }
+    }
+
+    /// The triangle `first`, `second`, `third`, filled in `ink`.
+    pub fn fill_triangle(&self, first: Point, second: Point, third: Point, ink: Ink) {
+        Renderer::fill_triangle(first, second, third, ink);
     }
 
     /// A one-bit bitmap of `size`, rows of whole bytes, most significant bit
@@ -113,11 +149,7 @@ impl<F: Fn(&Pen, Rect), M> crate::view::engine::ANode<M> for Canvas<F> {}
 impl<F: Fn(&Pen, Rect), M> Node<M> for Canvas<F> {
     fn measure(&mut self, available: Size) {
         let take = |extent: i32| {
-            if extent >= UNBOUNDED {
-                0
-            } else {
-                extent.max(0)
-            }
+            if extent >= INFINITY { 0 } else { extent.max(0) }
         };
         self.measured = Size::new(take(available.width), take(available.height));
     }
@@ -142,13 +174,8 @@ impl<F: Fn(&Pen, Rect), M> Node<M> for Canvas<F> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<F: Fn(&Pen, Rect), M> crate::view::engine::AnElement<M> for Canvas<F> {}
-impl<F: Fn(&Pen, Rect), M> Element<M> for Canvas<F> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<F: Fn(&Pen, Rect), M> View<M> for Canvas<F> {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]
@@ -181,6 +208,34 @@ mod tests {
             node.render(Point::ORIGIN);
             assert_eq!(images(), drawn, "{bytes} bytes");
         }
+    }
+
+    /// A black line a pixel wide is the host's own line, so a glyph drawn in
+    /// hairlines links no thick line; a wider one, or one in grey, is the
+    /// host's thick line.
+    #[test]
+    fn a_black_hairline_is_the_hosts_own_line() {
+        testing::install();
+        testing::reset();
+        let canvas = Canvas::new(|pen: &Pen, _: Rect| {
+            let (from, to) = (Point::new(1, 2), Point::new(9, 2));
+            pen.line(from, to, 1, crate::host::Ink::Black);
+            pen.line(from, to, 2, crate::host::Ink::Black);
+            pen.line(from, to, 1, crate::host::Ink::Grey);
+        });
+        let mut node = testing::lower::<()>(canvas);
+        node.measure(Size::new(20, 20));
+        node.render(Point::ORIGIN);
+        let lines: Vec<_> = testing::ops_log().iter().map(|op| op.to_line()).collect();
+        assert_eq!(
+            lines[1..4],
+            [
+                "line        (1,2) -> (9,2)",
+                "line        (1,2) -> (9,2) width=2",
+                "line        (1,2) -> (9,2) width=1 grey",
+            ],
+            "{lines:?}"
+        );
     }
 
     /// A canvas confines its pen to its own bounds while it draws, and lifts

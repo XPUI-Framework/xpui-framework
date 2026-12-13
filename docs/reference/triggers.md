@@ -13,12 +13,12 @@ belongs to. [Controls](controls.md) is how a slider uses these, and
 
 | | |
 |---|---|
-| [`Trigger`](#trigger) | What an interaction produces when it fires. |
-| [`Adjust`](#adjust) | A value control's trigger: what it reads, its range, and the messages that move it. |
+| [`testing::Trigger`](#testingtrigger) | What an interaction produces when it fires. |
+| [`testing::Adjust`](#testingadjust) | A value control's trigger: what it reads, its range, and the messages that move it. |
 | [`Reading`](#reading) | What a value control reads, and the top of its range. |
-| [`value_at`](#value_at) | The value a touch at `x` represents within `track`, rounded to nearest. |
+| [`testing::value_at`](#testingvalue_at) | The value a touch at `touch_x` represents within `track`, rounded to nearest. |
 
-## `Trigger`
+## `testing::Trigger`
 
 What an interaction produces when it fires.
 
@@ -29,22 +29,22 @@ pub enum Trigger<M>
 A widget says what kind of thing it is, and the runtime turns one frame of
 input into the screen's own message. `Message` covers buttons, rows and
 toggles: the widget knows what it means, so it builds the message when the tree
-is built. A value control, built with [`Trigger::value`](#triggervalue) or
-[`Trigger::step`](#triggerstep), is for controls whose message depends on
+is built. A value control, built with [`testing::Trigger::value`](#testingtriggervalue) or
+[`testing::Trigger::step`](#testingtriggerstep), is for controls whose message depends on
 **where** the touch landed or how far the keys moved it: the framework converts
 the position and calls the constructor, so no screen re-derives slider
 geometry. For anything continuous, never send one message per pixel.
 
 | Variant | Meaning |
 |---|---|
-| `Trigger::Message` | A message the widget built when the tree was built. |
-| `Trigger::Adjust` | A value control: a slider, a stepper. Built with `Trigger::value` or `Trigger::step`. |
-| `Trigger::Located` | A message built from where the touch landed, measured from the control's top-left corner. |
-| `Trigger::Back` | The Back key, without a message: the runtime finishes the screen, or dismisses the dialog that is up, exactly as for the key. |
+| `testing::Trigger::Message` | A message the widget built when the tree was built. |
+| `testing::Trigger::Adjust` | A value control: a slider, a stepper. Built with `Trigger::value` or `Trigger::step`. |
+| `testing::Trigger::Located` | A message built from where the touch landed, measured from the control's top-left corner. |
+| `testing::Trigger::Back` | The Back key, without a message: the runtime finishes the screen, or dismisses the dialog that is up, exactly as for the key. |
 
 A value control is absolute (`Trigger::value`: a touch sets a value) or
 relative (`Trigger::step`: the keys send a delta). Both are built from these
-parameters, kept in the private [`Adjust`](#adjust) the variant carries:
+parameters, kept in the private [`testing::Adjust`](#testingadjust) the variant carries:
 
 | Parameter | Meaning |
 |---|---|
@@ -82,13 +82,14 @@ and let the screen's keys move a cursor instead.
 A relative control is distinct from an absolute one because the screen adds
 the delta to whatever it currently holds, rather than being handed an absolute.
 Composing two function pointers is not a function pointer, so a component that
-wraps a value control, seen through [`ViewExt::map`](views.md#viewextmap),
+wraps a value control, seen through [`Modifiers::map`](modifiers.md#modifiersmap),
 costs one small allocation per touch frame.
 
 **Example — what each kind sends**
 
 ```rust
-use xpui::{Rect, Reading, Trigger, testing};
+use xpui::{Rect, Reading, testing};
+use xpui::testing::Trigger;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Msg {
@@ -117,7 +118,7 @@ assert_eq!(stepper.resolve_step(-1), Some(Msg::Nudge(-1)));
 
 ### Building a value control
 
-#### `Trigger::value`
+#### `testing::Trigger::value`
 
 An absolute value control: a touch is converted into a value in `0..=reading.max`, and Left/Right resolve `value ± 1`.
 
@@ -134,7 +135,7 @@ pub fn value(make: fn(i32) -> M, reading: Reading) -> Self
 reading. What a [`Slider`](controls.md#slider) declares, and a
 [`Stepper`](steppers.md#stepper) given only `on_change`.
 
-#### `Trigger::step`
+#### `testing::Trigger::step`
 
 A relative control: Left/Right, or a `-`/`+` glyph, send `-1` or `+1` through `make`, and the screen adds the delta to what it holds.
 
@@ -154,25 +155,25 @@ declares.
 
 ### Resolving input
 
-#### `Trigger::resolve`
+#### `testing::Trigger::resolve`
 
 Resolves to a message, or `None` for `Trigger::Back`, which has none.
 
 ```text
-pub fn resolve(&self, rect: Rect, x: i32) -> Option<M>
+pub fn resolve(&self, rect: Rect, touch_x: i32) -> Option<M>
 ```
 
 | Parameter | Meaning |
 |---|---|
 | `rect` | The region the interaction declared. |
-| `x` | The touch position, ignored by controls that do not depend on it. |
+| `touch_x` | The touch position, ignored by controls that do not depend on it. |
 
-An absolute value control converts `x` through [`value_at`](#value_at). A
+An absolute value control converts `touch_x` through [`testing::value_at`](#testingvalue_at). A
 relative one resolves to `make(0)`, which Confirm never asks for, because it
 declines anything carrying `InputMask::ADJUST`. Public so a test can assert what a
 control would send without driving the whole runtime.
 
-#### `Trigger::resolve_at`
+#### `testing::Trigger::resolve_at`
 
 Resolves to a message for a touch at `point`, in screen coordinates.
 
@@ -180,12 +181,12 @@ Resolves to a message for a touch at `point`, in screen coordinates.
 pub fn resolve_at(&self, rect: Rect, point: Point) -> Option<M>
 ```
 
-[`resolve`](#triggerresolve) for a control that also reads how far down the
+[`resolve`](#testingtriggerresolve) for a control that also reads how far down the
 touch landed, which only `Located` does: it is handed `point` measured from
 the corner of `rect`. The runtime resolves every tap and long press this way;
 `resolve(rect, x)` is `resolve_at` at the middle of the rectangle's height.
 
-#### `Trigger::resolve_step`
+#### `testing::Trigger::resolve_step`
 
 The message for a relative nudge, or `None` for a control that has no meaningful step.
 
@@ -201,7 +202,7 @@ framework must not need to know which it got.
 
 ### Editing a value
 
-#### `Trigger::current_value`
+#### `testing::Trigger::current_value`
 
 What the control reads now, for an editor to open on.
 
@@ -213,7 +214,7 @@ Read once, on the frame an edit opens, to seed the copy the framework then
 owns. `None` for a control with no reading, a row or a button, which is also
 every control an edit can never open on.
 
-#### `Trigger::is_editable`
+#### `testing::Trigger::is_editable`
 
 Whether an edit can open on this control at all.
 
@@ -225,7 +226,7 @@ It needs a reading to open on and a way to be **set outright**, because that is
 what Confirm dispatches. An absolute value control always is; a relative one is
 when it has `set`; a `Message` never is.
 
-#### `Trigger::stepped`
+#### `testing::Trigger::stepped`
 
 One step from `from`, held inside the control's own range.
 
@@ -245,7 +246,7 @@ scale is what a nudge is worth to a screen, and inside an edit the framework
 holds the value. `None` for a `Message`; a `max` that is not positive answers
 `0`.
 
-#### `Trigger::set_to`
+#### `testing::Trigger::set_to`
 
 The message that sets this control to `value` outright, or `None` for one that can only be nudged.
 
@@ -259,7 +260,8 @@ a relative control has one only if it was given `set`.
 **Example — an edit on a stepper, and one that cannot open**
 
 ```rust
-use xpui::{Reading, Trigger};
+use xpui::Reading;
+use xpui::testing::Trigger;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Msg {
@@ -271,8 +273,8 @@ let near_the_top = Reading { value: 98, max: 100 };
 let editable = Trigger::step(Msg::Nudge, Some(Msg::Set), near_the_top);
 assert!(editable.is_editable());
 let start = editable.current_value().unwrap();
-let moved = editable.stepped(start, 1).and_then(|v| editable.stepped(v, 1));
-let moved = moved.and_then(|v| editable.stepped(v, 1));
+let moved = editable.stepped(start, 1).and_then(|value| editable.stepped(value, 1));
+let moved = moved.and_then(|value| editable.stepped(value, 1));
 assert_eq!(moved, Some(100), "held inside 0..=max");
 assert_eq!(editable.set_to(100), Some(Msg::Set(100)));
 
@@ -281,10 +283,10 @@ assert!(!nudge_only.is_editable());
 assert_eq!(nudge_only.set_to(100), None);
 ```
 
-**See also:** [`value_at`](#value_at), [`Interactions::declare`](interactions.md#interactionsdeclare),
+**See also:** [`testing::value_at`](#testingvalue_at), [`testing::Interactions::declare`](interactions.md#testinginteractionsdeclare),
 [reporting a value](../writing-a-widget.md#reporting-a-value)
 
-## `Adjust`
+## `testing::Adjust`
 
 A value control's trigger: what it reads, its range, and the messages that move it.
 
@@ -293,7 +295,7 @@ pub struct Adjust<M>
 ```
 
 What `Trigger::Adjust` carries. Its fields are private: build one with
-[`Trigger::value`](#triggervalue) or [`Trigger::step`](#triggerstep), and read
+[`testing::Trigger::value`](#testingtriggervalue) or [`testing::Trigger::step`](#testingtriggerstep), and read
 it through `Trigger`'s methods.
 
 It also carries the rules a value control is driven by: converting a touch,
@@ -301,7 +303,7 @@ and the edit an open control takes the keys for. Only those two constructors
 name the rules, so an app with no value control links none of that code: about
 800 bytes of every dessen app that has no slider or stepper.
 
-**See also:** [`Trigger`](#trigger), [`Reading`](#reading), [`Slider`](controls.md#slider),
+**See also:** [`testing::Trigger`](#testingtrigger), [`Reading`](#reading), [`Slider`](controls.md#slider),
 [`Stepper`](steppers.md#stepper)
 
 ## `Reading`
@@ -317,25 +319,25 @@ pub struct Reading
 | `Reading::value` | What the control reads right now. |
 | `Reading::max` | The top of the control's range; the bottom is 0. |
 
-What [`Trigger::value`](#triggervalue) and [`Trigger::step`](#triggerstep)
+What [`testing::Trigger::value`](#testingtriggervalue) and [`testing::Trigger::step`](#testingtriggerstep)
 take, rather than two numbers in a row: the fields are named where the trigger
 is built, so a value and a range cannot trade places unseen. `Copy`, and two
 registers wide, so it costs nothing over the two numbers.
 
-**See also:** [`Trigger`](#trigger), [`Adjust`](#adjust)
+**See also:** [`testing::Trigger`](#testingtrigger), [`testing::Adjust`](#testingadjust)
 
-## `value_at`
+## `testing::value_at`
 
-The value a touch at `x` represents within `track`, rounded to nearest.
+The value a touch at `touch_x` represents within `track`, rounded to nearest.
 
 ```text
-pub fn value_at(track: Rect, x: i32, max: i32) -> i32
+pub fn value_at(track: Rect, touch_x: i32, max: i32) -> i32
 ```
 
 | Parameter | Meaning |
 |---|---|
 | `track` | The track's region, in screen pixels. |
-| `x` | The touch position, in the same coordinates. |
+| `touch_x` | The touch position, in the same coordinates. |
 | `max` | The top of the range; the result is always in `0..=max`. |
 
 The usable length is the track's width less the theme's side inset at each end
@@ -347,13 +349,14 @@ knob, and a copy of its dimensions would convert touches against the old
 geometry the day the theme changed it.
 
 A widget rarely calls this: an absolute value control does, inside
-[`Trigger::resolve`](#triggerresolve). Call it directly for a control of your own
+[`testing::Trigger::resolve`](#testingtriggerresolve). Call it directly for a control of your own
 whose track is drawn by the same theme.
 
 **Example — converting a touch under the fake host**
 
 ```rust
-use xpui::{Rect, testing, value_at};
+use xpui::{Rect, testing};
+use xpui::testing::value_at;
 
 testing::install();
 let track = Rect::new(0, 0, 200, 40);
@@ -369,4 +372,4 @@ assert_eq!(value_at(track, 185, 100), 100);
 assert_eq!(value_at(track, 480, 100), 100); // past the end clamps
 ```
 
-**See also:** [`Trigger::value`](#triggervalue), [`Slider`](controls.md#slider)
+**See also:** [`testing::Trigger::value`](#testingtriggervalue), [`Slider`](controls.md#slider)

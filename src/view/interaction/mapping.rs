@@ -28,6 +28,7 @@ impl<M> Interactions<M> {
             captured: None,
             capture_identity: 0,
             dismissal: None,
+            back_only: false,
             scroll: self.scroll,
             viewport: None,
             scrolls: None,
@@ -35,6 +36,8 @@ impl<M> Interactions<M> {
             ignoring: self.ignoring,
             parent_focused: self.parent_focused,
             editing: self.editing,
+            secondary: 0,
+            appeared: None,
         }
     }
 
@@ -50,6 +53,9 @@ impl<M> Interactions<M> {
         if inner.holds.is_some() {
             self.watch_long_presses();
         }
+        if let Some(appeared) = inner.appeared {
+            self.absorb_appeared(*appeared, convert);
+        }
         for item in inner.items {
             let trigger = match item.trigger {
                 Trigger::Message(message) => Trigger::Message(convert(message)),
@@ -63,6 +69,11 @@ impl<M> Interactions<M> {
                 trigger,
             });
         }
+        // Its secondary controls, at their places in this order.
+        let shifted = u32::try_from(self.focusable)
+            .ok()
+            .and_then(|places| inner.secondary.checked_shl(places));
+        self.secondary |= shifted.unwrap_or(0);
         self.focusable += inner.focusable;
     }
 }

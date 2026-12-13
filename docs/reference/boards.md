@@ -5,7 +5,7 @@ A board is one view however many cells it has, and declares one interaction for
 all of them, so a 9 × 9 grid costs one closure and one entry in the table
 instead of 81 of each.
 
-[Triggers](triggers.md#triggerlocated) is the trigger a board declares, and
+[Triggers](triggers.md#many-targets-in-one-rectangle) is the trigger a board declares, and
 [Interactions](interactions.md) what an entry in the table costs.
 
 ## Topics
@@ -74,7 +74,7 @@ pub fn new(columns: usize, rows: usize, paint: impl Fn(&Pen, usize, Rect) + 'sta
 
 #### `CellGrid::hug`
 
-As wide as its cells, not as all it is offered: for a parent that places the board itself, such as [`padding_centred`](modifiers.md#modifierspadding_centred).
+As wide as its cells, not as all it is offered: for a parent that places the board itself.
 
 ```text
 pub fn hug(self) -> Self
@@ -90,4 +90,7 @@ Sends `make(index)` for a tap on a cell.
 pub fn on_cell_tap(self, make: fn(usize) -> M) -> Self
 ```
 
-**See also:** [`Trigger::Located`](triggers.md#triggerlocated)
+The cell is selected first and acts a frame later, as a `Grid`'s is: see
+[`Grid::on_cell_tap`](grids.md#gridon_cell_tap).
+
+**See also:** [`Trigger::Located`](triggers.md#many-targets-in-one-rectangle)

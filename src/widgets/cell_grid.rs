@@ -3,7 +3,7 @@
 use alloc::boxed::Box;
 
 use crate::geometry::{Point, Rect, Size};
-use crate::view::{Element, InputMask, Interactions, Node, Trigger};
+use crate::view::{InputMask, Interactions, Node, Trigger, View};
 use crate::widgets::Pen;
 
 /// A board of `columns` × `rows` square cells, as large as the space it is
@@ -54,14 +54,16 @@ impl<M> CellGrid<M> {
     }
 
     /// As wide as its cells, not as all it is offered: for a parent that
-    /// places the board itself, such as
-    /// [`padding_centred`](crate::Modifiers::padding_centred).
+    /// places the board itself.
     pub fn hug(mut self) -> Self {
         self.hug = true;
         self
     }
 
     /// Sends `make(index)` for a tap on a cell.
+    ///
+    /// The cell is selected first and acts a frame later, as a
+    /// [`Grid`](crate::Grid)'s is: see [`Grid::on_cell_tap`](crate::Grid::on_cell_tap).
     pub fn on_cell_tap(mut self, make: fn(usize) -> M) -> Self {
         self.tap = Some(make);
         self
@@ -129,13 +131,8 @@ impl<M: 'static> Node<M> for CellGrid<M> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M: 'static> crate::view::engine::AnElement<M> for CellGrid<M> {}
-impl<M: 'static> Element<M> for CellGrid<M> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M: 'static> View<M> for CellGrid<M> {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]

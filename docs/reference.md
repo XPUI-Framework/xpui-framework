@@ -15,11 +15,11 @@ page says an item is, rustdoc says too.
 | Group | Page | Holds |
 |---|---|---|
 | App structure | [screens](reference/screens.md) | `Screen`: what a screen is, and every method the runtime calls |
-| | [app](reference/app.md) | `App`, `AppShell`, `Driver`, `Runtime`: the loop a host runs |
-| | [navigation](reference/navigation.md) | `present`, `finish_screen`, `NavigationScreen`, `OverlayPanel`, `Hint`, `Navigator`, and a two-screen walkthrough |
-| Views & layout | [views](reference/views.md) | `View`, `ViewExt`, `Mapped`: boxing, measuring, components and `.map` |
+| | [app](reference/app.md) | `App`, `Driver`, `Runtime`: the loop a host runs |
+| | [navigation](reference/navigation.md) | `present`, `dismiss`, `NavigationScreen`, `OverlayPanel`, `Hint`, `Navigator`, and a two-screen walkthrough |
+| Views & layout | [views](reference/views.md) | `View`, `AnyView`, `Either`, `modified::Mapped`: measuring, components and what `.map` builds |
 | | [stacks](reference/stacks.md) | `VStack`, `HStack`, `vstack!`, `hstack!`, `Alignment`: how a stack measures |
-| | [layout](reference/layout.md) | `Spacer`, `Padding`, `ScrollView`, `UNBOUNDED` |
+| | [layout](reference/layout.md) | `Spacer`, `Padding`, `ScrollView`, `INFINITY` |
 | | [modifiers](reference/modifiers.md) | `Modifiers`, `Frame`, `Flexible`, `Tappable` |
 | Components | [text and fonts](reference/text.md) | `Text`, `Font`, `FontId`, `FontRole`, `FontStyle` |
 | | [images](reference/images.md) | `Image`, `Icon`, `IconRef` |
@@ -28,9 +28,9 @@ page says an item is, rustdoc says too.
 | | [toggles](reference/toggles.md) | `Toggle`, `IconToggle` |
 | | [lists](reference/lists.md) | `List`, `ListRow`, `list!`, `Section`, `Divider` |
 | | [dialogs](reference/dialogs.md) | `Modal`, `Scrim` |
-| | [indicators](reference/indicators.md) | `ProgressBar` |
+| | [indicators](reference/indicators.md) | `Popup`, `ShownPopup` |
 | | [boards](reference/boards.md) | `CellGrid` |
-| Input | [input](reference/input.md) | `Button`, `SwipeDir`, `Input`: how input reaches a screen |
+| Input | [input](reference/input.md) | `Key`, `SwipeDir`, `Input`: how input reaches a screen |
 | | [key rows](reference/key-rows.md) | `KeyRow`, `RowKey`: what the keys along the bottom edge mean |
 | | [interactions](reference/interactions.md) | `InputMask`, `Interaction`, `Interactions`: how a view declares where it can be touched |
 | | [triggers](reference/triggers.md) | `Trigger`, `Reading`, `value_at`: what an interaction produces when it fires |
@@ -84,7 +84,7 @@ produces when it fires. How a value control takes the keys over is in
 
 ## Components
 
-In [views](reference/views.md), under `ViewExt::map`.
+In [modifiers](reference/modifiers.md), under `Modifiers::map`.
 
 ## Screen roots
 

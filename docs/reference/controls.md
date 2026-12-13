@@ -103,7 +103,7 @@ range, whatever `on_step` is worth outside one.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Reading, Screen, Slider, Element, testing};
+use xpui::{Key, NavigationScreen, Reading, Screen, Slider, View, testing};
 use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
@@ -119,7 +119,7 @@ struct Warmth {
 impl Screen for Warmth {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(
             Slider::new(Reading { value: self.warmth, max: 100 })
                 .on_change(Msg::Warmth)
@@ -147,22 +147,22 @@ let mut runtime = Runtime::new(Warmth { warmth: 25, writes: 0 });
 runtime.render();
 
 // Confirm opens the slider; Up moves the framework's copy, not the screen's.
-for key in [Button::Confirm, Button::Up, Button::Up, Button::Up] {
+for key in [Key::Confirm, Key::Up, Key::Up, Key::Up] {
     testing::press(key);
-    runtime.loop_();
+    runtime.run_loop();
 }
 assert_eq!(runtime.screen().warmth, 25);
 
 // Back cancels: nothing is sent, and the screen does not finish.
-testing::press(Button::Back);
-runtime.loop_();
+testing::press(Key::Back);
+runtime.run_loop();
 assert_eq!(runtime.screen().writes, 0);
-assert_eq!(testing::finishes(), 0);
+assert_eq!(testing::dismissals(), 0);
 
 // Open, move, Confirm: one message, carrying what the panel showed.
-for key in [Button::Confirm, Button::Up, Button::Up, Button::Confirm] {
+for key in [Key::Confirm, Key::Up, Key::Up, Key::Confirm] {
     testing::press(key);
-    runtime.loop_();
+    runtime.run_loop();
 }
 assert_eq!(runtime.screen().warmth, 27);
 assert_eq!(runtime.screen().writes, 1);
@@ -171,14 +171,14 @@ assert_eq!(runtime.screen().writes, 1);
 **Example — the same screen on a device with the pair**
 
 ```rust
-# use xpui::{NavigationScreen, Reading, Screen, Slider, Element};
+# use xpui::{NavigationScreen, Reading, Screen, Slider, View};
 # use xpui::testing::Node;
 # #[derive(Clone, Copy)]
 # enum Msg { Warmth(i32) }
 # struct Warmth { warmth: i32, writes: usize }
 # impl Screen for Warmth {
 #     type Message = Msg;
-#     fn body(&self) -> impl Element<Msg> {
+#     fn body(&self) -> impl View<Msg> {
 #         NavigationScreen::new(Slider::new(Reading { value: self.warmth, max: 100 }).on_change(Msg::Warmth))
 #     }
 #     fn update(&mut self, message: Msg) {
@@ -189,7 +189,7 @@ assert_eq!(runtime.screen().writes, 1);
 #     fn title(&self) -> Option<&'static str> { Some("Warmth") }
 # }
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, testing};
+use xpui::{Key, testing};
 
 testing::install();
 testing::reset();
@@ -199,14 +199,14 @@ let mut runtime = Runtime::new(Warmth { warmth: 25, writes: 0 });
 runtime.render();
 
 // Right nudges at once, and each nudge is a message.
-testing::press(Button::Right);
-runtime.loop_();
+testing::press(Key::Right);
+runtime.run_loop();
 assert_eq!((runtime.screen().warmth, runtime.screen().writes), (26, 1));
 
 // Confirm opens nothing here: Up walks the focus, and the value stays put.
-for key in [Button::Confirm, Button::Up] {
+for key in [Key::Confirm, Key::Up] {
     testing::press(key);
-    runtime.loop_();
+    runtime.run_loop();
 }
 assert_eq!((runtime.screen().warmth, runtime.screen().writes), (26, 1));
 ```
@@ -246,7 +246,7 @@ allocate on every frame.
 A horizontal slider showing `value` out of `max`.
 
 ```text
-pub struct Slider<M>
+pub struct Slider<'a, M>
 ```
 
 ![A Warmth slider at 25%, idle: the name at the leading edge and 25% at the trailing edge of the line above a track with a white knob](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/controls_slider.png)
@@ -274,7 +274,7 @@ the track alone, so a finger on the name sets nothing.
 ![A plain slider track at 40%, with no name or number above it](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/controls_slider_plain.png)
 
 ```rust
-use xpui::{NavigationScreen, Reading, Screen, Slider, Element};
+use xpui::{NavigationScreen, Reading, Screen, Slider, View};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -288,7 +288,7 @@ struct Warmth {
 impl Screen for Warmth {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(Slider::new(Reading { value: self.warmth, max: 100 }).on_change(Msg::Warmth))
     }
 
@@ -311,7 +311,7 @@ assert_eq!(screen.warmth, 41);
 **Example — a name and a number**
 
 ```rust
-use xpui::{NavigationScreen, Reading, Screen, Slider, Element};
+use xpui::{NavigationScreen, Reading, Screen, Slider, View};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -325,7 +325,7 @@ struct Display {
 impl Screen for Display {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(
             Slider::new(Reading { value: self.warmth, max: 100 })
                 .on_change(Msg::Warmth)
@@ -350,7 +350,7 @@ impl Screen for Display {
 A slider runs from 0, so a range of 5 to 60 minutes is an offset of 0 to 55.
 
 ```rust
-use xpui::{NavigationScreen, Reading, Screen, Slider, Element};
+use xpui::{NavigationScreen, Reading, Screen, Slider, View};
 
 const MIN: i32 = 5;
 const MAX: i32 = 60;
@@ -367,7 +367,7 @@ struct Sleep {
 impl Screen for Sleep {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(
             Slider::new(Reading { value: self.minutes - MIN, max: MAX - MIN })
                 .on_change(Msg::Sleep)
@@ -495,7 +495,7 @@ let strip: HStack<Msg> = hstack![8;
 Names the control on the same line as its number.
 
 ```text
-pub fn title(self, title: impl Into<String>) -> Self
+pub fn title(self, title: impl Into<Cow<'a, str>>) -> Self
 ```
 
 The name sits at the leading edge. It belongs to the control rather than the

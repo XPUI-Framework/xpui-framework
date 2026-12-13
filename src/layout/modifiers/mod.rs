@@ -1,76 +1,68 @@
-//! Wrappers that add behaviour to any view.
-//!
-//! All are reached through the [`Modifiers`] extension trait rather than
-//! constructed directly, so a tree reads as a chain:
-//!
-//! ```rust
-//! # use xpui::{Modifiers, Reading, Slider, Text};
-//! # #[derive(Clone, Copy)]
-//! # enum Msg { Decrement }
-//! # xpui::testing::install();
-//! # let (row, value) = (44, 40);
-//! // `Text` and `Slider` are views for more than one message type, so a chain
-//! // starting at one has to say which is meant. Inside a tree it never comes
-//! // up: the stack knows its own and passes it down.
-//! Modifiers::<Msg>::frame(Text::new("-"), row, row).on_tap(Msg::Decrement);
-//! Slider::<Msg>::new(Reading { value, max: 100 }).flexible();
-//! ```
-
 mod adjustable;
 mod back_tap;
 mod compressible;
 mod decorated;
+mod default_focus;
 mod described;
 mod dialog;
+mod fill;
+pub(crate) mod fixed_axes;
 mod flexible;
 mod focus_mark;
 mod focus_ring;
 mod focused;
 mod frame;
-mod frame_bounds;
+mod framed;
 mod hidden;
 mod max_width;
+mod outline;
 mod overlay;
-mod padding_centred;
-mod padding_fraction;
 mod placed;
 mod selected;
 mod selection;
+mod stroke;
 mod tappable;
 
 pub use adjustable::Adjustable;
 pub use back_tap::BackTap;
 pub use compressible::Compressible;
 pub use decorated::{Decorated, Paint};
-pub use described::Report;
+pub use described::Description;
 pub use dialog::ConfirmationDialog;
+pub(crate) use fill::Fill;
 pub use flexible::Flexible;
 pub use focus_mark::FocusMark;
-pub use focus_ring::CONTROL_SPACING;
-pub use focus_ring::FocusRing;
 pub(crate) use focus_ring::RING_REACH;
+pub use focus_ring::{CONTROL_SPACING, FocusRing};
 pub use focused::Focused;
-pub use frame::Frame;
-pub use frame_bounds::{FrameFill, FrameMin};
-pub use hidden::Hidden;
-pub use max_width::MaxWidth;
+use frame::sealed::FrameSpec;
+pub use frame::{BoundedFrame, FixedFrame, Frame, INFINITY, NATURAL, Rest};
+pub use framed::Framed;
+pub(crate) use hidden::hidden;
+pub(crate) use max_width::half_width;
+pub use outline::{Bordered, EdgeBordered};
+pub(crate) use outline::{claim as claim_outline, end as end_outline};
 pub use overlay::Overlay;
-pub use padding_centred::PaddingCentred;
-pub use padding_fraction::PaddingFraction;
 pub use selected::{Selected, SelectedIn};
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use selection::clear_selection_style;
-pub(crate) use selection::mark_selected;
-pub use selection::{SelectionStyle, SelectionStyled, set_selection_style};
+#[cfg(test)]
+pub(crate) use selection::set_theme_style;
+pub(crate) use selection::{AROUND, mark_behind, mark_over, mark_selected};
+pub use selection::{SelectionStyle, SelectionStyled};
+pub use stroke::Stroked;
+pub(crate) use stroke::line_width;
 pub use tappable::Tappable;
-pub(crate) use tappable::touch_area;
+pub(crate) use tappable::{tap_only, touch_area};
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
-use super::{Alignment, Alignment2D, Padding};
-use crate::geometry::{Insets, Rect};
+use super::{Alignment, Padding};
+use crate::geometry::{Edges, Insets, Rect};
 use crate::host::Shape;
-use crate::view::{Element, InputMask, Node};
+use crate::view::engine::Seal;
+use crate::view::mapped::{self, Mapped};
+use crate::view::{AnyView, InputMask, Node, View};
 use crate::widgets::Pen;
 
 /// Chainable modifiers, available on every view.
@@ -80,37 +72,46 @@ use crate::widgets::Pen;
 ///
 /// ```compile_fail,E0624
 /// # xpui::testing::install();
-/// let framed = xpui::Frame::new(xpui::Text::new("-"));
+/// let framed = xpui::modified::Framed::new(xpui::Text::new("-"), xpui::NATURAL.width(4));
 /// ```
-pub trait Modifiers<M>: Element<M> {
+pub trait Modifiers<M>: View<M> {
     /// Report a touch on this view, or Confirm while it holds focus, as
     /// `message`.
     ///
     /// Up and Down reach it, so a finger and a button produce the same message.
     fn on_tap(self, message: M) -> Tappable<impl Node<M>, M> {
-        Tappable::new(Element::lower(self), message)
+        Tappable::new(View::lower(self, Seal), message)
     }
 
-    /// Report a touch as `message`, **without** joining the focus order.
-    ///
-    /// For controls that are meant for a finger and would otherwise add a stop
-    /// that buttons have no way to activate.
+    /// Report a touch as `message`: [`on_tap`](Modifiers::on_tap), under
+    /// its old name.
+    #[deprecated(note = "use `on_tap`, now the same: a tap selects, then acts, on every board")]
     fn on_touch(self, message: M) -> Tappable<impl Node<M>, M> {
-        Tappable::masked(Element::lower(self), message, InputMask::TAP)
+        self.on_tap(message)
     }
 
     /// Make this view one focus stop that Left and Right adjust, sending
     /// `make(value)` for the value the keys move `reading` to.
     ///
     /// The stop covers the whole view; touch is left to what is inside, which
-    /// reads [`Interactions::parent_focused`](crate::Interactions::parent_focused)
-    /// to learn whether the keys are on it.
+    /// learns as it is walked whether the keys are on it.
     fn adjustable(
         self,
         make: fn(i32) -> M,
         reading: crate::view::Reading,
     ) -> Adjustable<impl Node<M>, M> {
-        Adjustable::new(Element::lower(self), make, reading)
+        Adjustable::new(View::lower(self, Seal), make, reading)
+    }
+
+    /// Open the screen on this control, rather than its first: the book's
+    /// Download, not the More Info before it. SwiftUI's `prefersDefaultFocus`.
+    ///
+    /// The first focus stop inside is where focus starts when the screen is
+    /// first shown; once it moves, the screen keeps it as before. When more
+    /// than one view on a screen is marked, the first in the tree wins. It
+    /// draws, sizes and declares as this view does.
+    fn default_focus(self) -> impl View<M> {
+        default_focus::DefaultFocus::new(View::lower(self, Seal))
     }
 
     /// Act as the Back key when touched, **without** joining the focus order:
@@ -119,223 +120,257 @@ pub trait Modifiers<M>: Element<M> {
     /// For a way back drawn for a finger, as a pushed screen's bar leads
     /// with: a key already has Back, so it adds no stop.
     fn on_touch_back(self) -> BackTap<impl Node<M>> {
-        BackTap::new(Element::lower(self))
+        BackTap::new(View::lower(self, Seal))
     }
 
     /// Report a press held past the long-press threshold as `message`, in
     /// addition to an ordinary tap.
     fn on_long_press(self, message: M) -> Tappable<impl Node<M>, M> {
-        Tappable::new(Element::lower(self), message)
+        Tappable::new(View::lower(self, Seal), message)
             .accepting(InputMask::DEFAULT.union(InputMask::LONG_PRESS))
+    }
+
+    /// Report Confirm pressed twice in quick succession, while this view holds
+    /// focus, as `message`, in addition to an ordinary tap.
+    #[doc = include_str!("double_press.md")]
+    fn on_double_press(self, message: M) -> Tappable<impl Node<M>, M> {
+        Tappable::new(View::lower(self, Seal), message)
+            .accepting(InputMask::DEFAULT.union(InputMask::DOUBLE_PRESS))
+    }
+
+    /// Send `message` when this view comes into sight: SwiftUI's `onAppear`.
+    ///
+    #[doc = include_str!("appear.md")]
+    fn on_appear(self, message: M) -> impl View<M> {
+        crate::view::appear::Appear::new(View::lower(self, Seal), message)
+    }
+
+    /// Erase this view's type, for collecting views of different shapes.
+    fn boxed<'a>(self) -> AnyView<'a, M>
+    where
+        Self: 'a,
+        M: 'a,
+    {
+        mapped::boxed(self)
+    }
+
+    /// Translate this view's messages into another type.
+    ///
+    #[doc = include_str!("map.md")]
+    fn map<P>(self, convert: fn(M) -> P) -> Mapped<impl Node<M>, M, P> {
+        mapped::map(self, convert)
+    }
+
+    /// Translate this view's messages into another type, handing `context` along.
+    ///
+    #[doc = include_str!("map_with.md")]
+    fn map_with<C, P>(
+        self,
+        context: C,
+        convert: fn(C, M) -> P,
+    ) -> Mapped<impl Node<M>, M, P, impl Fn(M) -> P + Copy + 'static>
+    where
+        C: Copy + 'static,
+        M: 'static,
+        P: 'static,
+    {
+        mapped::map_with(self, context, convert)
     }
 
     /// Absorb the space fixed-size siblings leave along the stacking axis.
     fn flexible(self) -> Flexible<impl Node<M>> {
-        Flexible::new(Element::lower(self))
+        Flexible::new(View::lower(self, Seal))
     }
 
-    /// Fix this view's size, centring it in the frame; an axis of zero or less
-    /// stays natural.
-    fn frame(self, width: i32, height: i32) -> Frame<impl Node<M>> {
-        Frame::new(Element::lower(self)).width(width).height(height)
+    /// Size this view as SwiftUI's `.frame` does, by a [`Frame`].
+    ///
+    #[doc = include_str!("frame.md")]
+    ///
+    /// Anything else is not a frame, and the compiler says what to write:
+    ///
+    /// ```compile_fail,E0277
+    /// use xpui::{Modifiers, Text};
+    ///
+    /// # xpui::testing::install();
+    /// Modifiers::<()>::frame(Text::new("OK"), 42);
+    /// ```
+    fn frame<F: FrameSpec>(self, frame: F) -> Framed<impl Node<M>, F::Kind> {
+        Framed::new(View::lower(self, Seal), frame)
     }
 
-    /// Fix this view's size, placing it in the frame by `alignment`; an axis
-    /// of zero or less stays natural.
-    fn frame_aligned(self, width: i32, height: i32, alignment: Alignment2D) -> Frame<impl Node<M>> {
-        Frame::new(Element::lower(self))
-            .width(width)
-            .height(height)
-            .align(alignment)
-    }
-
-    /// Offer this view at most `width` pixels across.
-    fn max_width(self, width: i32) -> MaxWidth<impl Node<M>> {
-        MaxWidth::new(Element::lower(self), width)
-    }
-
-    /// Offer this view at most `numerator / denominator` of the width it is
-    /// offered, rounded down: a value beside its label, at most half the row.
-    fn max_width_share(self, numerator: i32, denominator: i32) -> MaxWidth<impl Node<M>> {
-        MaxWidth::share(Element::lower(self), numerator, denominator)
-    }
-
-    /// Inset this view by `inset` pixels on every side.
-    fn padding<'a>(self, inset: i32) -> Padding<'a, M>
+    /// Inset this view: `.padding(8)` on every edge, or
+    /// `.padding(Insets { top: 4, ..Insets::ZERO })` by an amount per edge.
+    fn padding<'a>(self, insets: impl Into<Insets>) -> Padding<'a, M>
     where
         Self: 'a,
         M: 'static,
     {
-        Padding::all(self, inset)
+        Padding::new(self, insets.into())
     }
 
-    /// Inset this view by `insets`, one per side.
-    fn padding_edges<'a>(self, insets: Insets) -> Padding<'a, M>
+    /// Inset this view by `amount` on `edges` and nothing on the others:
+    /// `.padding_edges(Edges::HORIZONTAL, 10)`.
+    fn padding_edges<'a>(self, edges: Edges, amount: i32) -> Padding<'a, M>
     where
         Self: 'a,
         M: 'static,
     {
-        Padding::new(self, insets)
+        Padding::new(self, edges.insets(amount))
     }
 
-    /// Inset this view by at least `insets`, centred left to right in what
-    /// it is offered as far as they allow: labels hanging off one side keep
-    /// their room without pushing the view off the middle.
-    fn padding_centred(self, insets: Insets) -> PaddingCentred<impl Node<M>> {
-        PaddingCentred::new(Element::lower(self), insets)
+    /// Room round this view, outside everything it draws: its outline, its
+    /// focus ring, its tap area. It is the same node as
+    /// [`padding`](Modifiers::padding), written last; space it adds takes
+    /// no taps, and no [`border`](Modifiers::border) reaches past it.
+    fn margin<'a>(self, insets: impl Into<Insets>) -> Padding<'a, M>
+    where
+        Self: 'a,
+        M: 'static,
+    {
+        Padding::new(self, insets.into())
     }
 
-    /// Inset this view on every side by `part` / `whole` of the space it is
-    /// offered: a dot over the middle quarter of a cell is the cell inset by
-    /// 3 / 8, at every size.
-    fn padding_fraction(self, part: i32, whole: i32) -> PaddingFraction<impl Node<M>> {
-        PaddingFraction::new(Element::lower(self), part, whole)
+    /// Room on `edges` of this view, `amount` wide:
+    /// [`margin`](Modifiers::margin) on some edges, the same node as
+    /// [`padding_edges`](Modifiers::padding_edges).
+    fn margin_edges<'a>(self, edges: Edges, amount: i32) -> Padding<'a, M>
+    where
+        Self: 'a,
+        M: 'static,
+    {
+        Padding::new(self, edges.insets(amount))
     }
 
     /// Paint `shape` behind this view, at its bounds: filled in an ink
     /// (`Ink::Black`), outlined (`Paint::Stroke(2, Ink::Black)`), or not at all
     /// (`Paint::None`), so a style chosen at run time is one modifier.
     fn background(self, shape: Shape, paint: impl Into<Paint>) -> Decorated<impl Node<M>> {
-        Decorated::painted(Element::lower(self), shape, paint.into())
+        Decorated::painted(View::lower(self, Seal), shape, paint.into())
     }
 
-    /// Outline this view's bounds in `shape`, `width` pixels wide, in ink:
-    /// the shape first, as in [`background`](Modifiers::background).
-    fn border(self, shape: Shape, width: i32) -> Decorated<impl Node<M>> {
-        Decorated::border(Element::lower(self), shape, width)
+    /// Outline this view's bounds in a rectangle `width` pixels wide, in
+    /// ink; or, on a view with an outline of its own (a group box, a
+    /// bordered button, a badge, a `background` drawn with
+    /// [`Paint::Stroke`]), draw that outline `width` wide instead, `0` for
+    /// none. A padding, a margin, a frame or a stack between them ends its
+    /// reach, and the nearest border wins.
+    fn border(self, width: i32) -> Bordered<impl Node<M>> {
+        Bordered::new(View::lower(self, Seal), width)
+    }
+
+    /// Draw a line `width` pixels wide, in ink, inside each of `edges` of
+    /// this view's bounds: `.border_edges(Edges::BOTTOM, 1)` underlines it.
+    /// The lines are always added; an outline of the view's own is left as
+    /// it is.
+    fn border_edges(self, edges: Edges, width: i32) -> EdgeBordered<impl Node<M>> {
+        EdgeBordered::new(View::lower(self, Seal), edges, width)
+    }
+
+    /// Draw this view's lines `width` pixels wide where they set no width
+    /// of their own: a [`Path`](crate::Path) with no
+    /// [`stroke`](crate::Path::stroke), a bar button's glyph. Where none is
+    /// set, the theme's [`Stroke`](crate::host::ThemeMetric::Stroke) is in
+    /// force; the nearest `line_width` wins. Shapes, outlines and borders
+    /// keep the widths they name.
+    fn line_width(self, width: i32) -> Stroked<impl Node<M>> {
+        Stroked::new(View::lower(self, Seal), width)
     }
 
     /// Lay `view` over this one, centred and offered this one's size: a
     /// badge on an icon, a figure on a ring. This view decides the size. To
     /// put a dialog over a whole screen, use
     /// [`NavigationScreen::cover`](crate::NavigationScreen::cover).
-    fn overlay<O: Element<M>>(self, view: O) -> Overlay<impl Node<M>, impl Node<M>> {
-        Overlay::new(Element::lower(self), Element::lower(view))
+    fn overlay<O: View<M>>(self, view: O) -> Overlay<impl Node<M>, impl Node<M>> {
+        Overlay::new(View::lower(self, Seal), View::lower(view, Seal))
     }
 
-    /// Report this view for tests (the `inspect` feature) as `report` says;
+    /// Report this view for tests (the `inspect` feature) as `description` says;
     /// without the feature the view is left as it was.
     #[cfg(feature = "inspect")]
     #[inline(always)]
-    fn report(self, report: Report) -> impl Element<M> {
-        described::Described::new(Element::lower(self), report)
+    fn describe(self, description: Description) -> impl View<M> {
+        described::Described::new(View::lower(self, Seal), description)
     }
 
     /// Report this view for tests (the `inspect` feature is off: nothing).
     #[cfg(not(feature = "inspect"))]
     #[inline(always)]
-    fn report(self, report: Report) -> impl Element<M> {
-        let _ = report;
+    fn describe(self, description: Description) -> impl View<M> {
+        let _ = description;
         self
-    }
-
-    /// Make this view at least `width` by `height`, centred in the room it
-    /// gains; it is offered what it was.
-    fn frame_min(self, width: i32, height: i32) -> FrameMin<impl Node<M>> {
-        FrameMin::new(
-            Element::lower(self),
-            crate::geometry::Size::new(width, height),
-        )
-    }
-
-    /// Give this view all the room it is offered on every bounded axis,
-    /// centred in it.
-    fn frame_fill(self) -> FrameFill<impl Node<M>> {
-        FrameFill::new(Element::lower(self))
-    }
-
-    /// Take all the width offered, at this view's own height, placed at
-    /// `alignment` across it. Flexible, so in a stack it takes the room its
-    /// neighbours leave: a title before a trailing badge, a label before its
-    /// value.
-    fn fill_width(self, alignment: Alignment) -> FrameFill<impl Node<M>> {
-        FrameFill::width(Element::lower(self), alignment)
     }
 
     /// Report no wider than offered, even when the content is wider, placed
     /// at `alignment` across that width: a row that gives up its gap
     /// before it pushes past its parent.
     fn compressible(self, alignment: Alignment) -> Compressible<impl Node<M>> {
-        Compressible::new(Element::lower(self), alignment)
+        Compressible::new(View::lower(self, Seal), alignment)
     }
 
     /// Lay `view` behind this one, offered this one's size: a background
     /// drawn of its own, a plaque.
-    fn background_view<B: Element<M>>(self, view: B) -> Overlay<impl Node<M>, impl Node<M>> {
-        Overlay::new(Element::lower(self), Element::lower(view)).behind()
+    fn background_view<B: View<M>>(self, view: B) -> Overlay<impl Node<M>, impl Node<M>> {
+        Overlay::new(View::lower(self, Seal), View::lower(view, Seal)).behind()
     }
 
     /// Paint `look` in this view's place while something inside it holds
     /// the key focus: a card inverted when it is the one Confirm would open.
-    ///
-    /// This view declares the taps and decides the size; `look` is offered
-    /// that size and only painted. Both are built with the body, and the
-    /// choice is made once focus is known, as the frame is painted.
-    ///
-    /// ```rust
-    /// # use xpui::{Ink, Modifiers, Shape, Text, VStack, vstack};
-    /// # #[derive(Clone, Copy)]
-    /// # enum Msg { Open(usize) }
-    /// # xpui::testing::install();
-    /// let card = |index: usize, focused: bool| {
-    ///     let ink = if focused { Ink::White } else { Ink::Black };
-    ///     let paint = if focused { Ink::Black.into() } else { xpui::Paint::Stroke(1, ink) };
-    ///     Text::new("Emma").foreground(ink).padding(8).background(Shape::Rect, paint)
-    /// };
-    /// let shelf: VStack<Msg> = vstack![8;
-    ///     card(0, false).on_tap(Msg::Open(0)).when_focused(card(0, true)),
-    ///     card(1, false).on_tap(Msg::Open(1)).when_focused(card(1, true)),
-    /// ];
-    /// ```
-    fn when_focused<L: Element<M>>(self, look: L) -> Focused<impl Node<M>, impl Node<M>> {
-        Focused::new(Element::lower(self), Element::lower(look))
+    #[doc = include_str!("when_focused.md")]
+    fn when_focused<L: View<M>>(self, look: L) -> Focused<impl Node<M>, impl Node<M>> {
+        Focused::new(View::lower(self, Seal), View::lower(look, Seal))
     }
 
-    /// Ring this view while something inside it holds the key focus.
+    /// Mark this view while something inside it holds the key focus, in the
+    /// selection style in force: the highlight unless one is set.
     fn focus_ring(self) -> FocusRing<impl Node<M>> {
-        FocusRing::new(Element::lower(self))
+        FocusRing::new(View::lower(self, Seal))
     }
 
     /// Mark every selection in this view, focus rings, buttons and tabs
-    /// alike, in `style` rather than the app's.
+    /// alike, in `style` rather than the theme's: at a screen's root, the
+    /// whole screen's.
     fn selection_style(self, style: SelectionStyle) -> SelectionStyled<impl Node<M>> {
-        SelectionStyled::new(Element::lower(self), style)
+        SelectionStyled::new(View::lower(self, Seal), style)
     }
 
     /// Mark this view in the selection style in force while `selected`: the
     /// app's selection, shown on every board, not the key focus.
     fn selected(self, selected: bool) -> Selected<impl Node<M>> {
-        Selected::new(Element::lower(self), selected)
+        Selected::new(View::lower(self, Seal), selected)
     }
 
     /// Mark this view in `style` while `selected`, on every board, leaving
     /// the style in force round it as it is.
     fn selected_in(self, selected: bool, style: SelectionStyle) -> SelectedIn<impl Node<M>> {
-        SelectedIn::new(Element::lower(self), selected, style)
+        SelectedIn::new(View::lower(self, Seal), selected, style)
     }
 
     /// Call `draw(bounds, focused)` over this view as it paints, `focused`
     /// while something inside it holds the key focus: a mark of its own.
     fn focus_mark<F: Fn(&Pen, Rect, bool)>(self, draw: F) -> FocusMark<impl Node<M>, F> {
-        FocusMark::new(Element::lower(self), draw)
+        FocusMark::new(View::lower(self, Seal), draw)
     }
 
-    /// Keep this view's space but draw and declare nothing while `hidden`.
-    fn hidden_if(self, hidden: bool) -> Hidden<impl Node<M>> {
-        Hidden::new(Element::lower(self), hidden)
+    /// Show this view only while `condition` holds: when it does not, the
+    /// view and its space go, as a plain `if` in a body would leave it out,
+    /// kept in the chain: `element.border(1).visible(shown)`.
+    ///
+    #[doc = include_str!("visible.md")]
+    fn visible(self, condition: bool) -> Option<Self> {
+        condition.then_some(self)
     }
 
     /// Lay a confirmation dialog over this view while `presented` holds: a
     /// choice sends `on_select(index)`, and Back or a tap outside it sends
     /// `on_dismiss`.
-    fn confirmation_dialog<S: Into<String>>(
+    fn confirmation_dialog<'a, S: Into<Cow<'a, str>>>(
         self,
         presented: bool,
-        title: impl Into<String>,
+        title: impl Into<Cow<'a, str>>,
         choices: impl IntoIterator<Item = S>,
         on_select: fn(usize) -> M,
         on_dismiss: M,
-    ) -> ConfirmationDialog<Self, M>
+    ) -> ConfirmationDialog<'a, Self, M>
     where
         M: Clone,
     {
@@ -343,7 +378,7 @@ pub trait Modifiers<M>: Element<M> {
     }
 }
 
-impl<M, E: Element<M>> Modifiers<M> for E {}
+impl<M, E: View<M>> Modifiers<M> for E {}
 
 #[cfg(test)]
 mod tests;

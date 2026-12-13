@@ -9,7 +9,7 @@ use crate::geometry::Point;
 /// decided that is.
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Button {
+pub enum Key {
     /// Leaves the screen, cancels an open edit, or dismisses a dialog.
     Back = 0,
     /// Acts on whatever has focus.
@@ -76,11 +76,32 @@ pub enum SwipeDir {
 /// lifted, and never whether the panel has a digitiser.
 pub trait InputSource {
     /// Whether `button` went down this frame.
-    fn was_pressed(&self, button: Button) -> bool;
+    fn was_pressed(&self, button: Key) -> bool;
     /// Whether `button` is down, this frame included.
-    fn is_pressed(&self, button: Button) -> bool;
+    fn is_pressed(&self, button: Key) -> bool;
+    /// Whether `button`'s press this frame was held past the device's own
+    /// long press, as a firmware that times its keys decides it.
+    ///
+    /// Read with [`was_pressed`](InputSource::was_pressed): a held Confirm is
+    /// the keys' long press, and sends what a finger's long press on the
+    /// focused control sends. `false` unless a backend says otherwise, so a
+    /// device whose keys have no long press changes nothing.
+    fn long_pressed(&self, button: Key) -> bool {
+        let _ = button;
+        false
+    }
+    /// Whether `button` went down this frame for the second time in quick
+    /// succession, as a firmware that tells one press from two decides it.
+    ///
+    /// A double Confirm sends the focused control's
+    /// [`on_double_press`](crate::Modifiers::on_double_press) message. `false`
+    /// unless a backend says otherwise.
+    fn double_pressed(&self, button: Key) -> bool {
+        let _ = button;
+        false
+    }
     /// Whether `button` came up this frame.
-    fn was_released(&self, button: Button) -> bool;
+    fn was_released(&self, button: Key) -> bool;
 
     /// Whether this frame carries any touch at all, down or just lifted.
     fn has_touch(&self) -> bool;
@@ -96,12 +117,13 @@ pub trait InputSource {
     /// inherit whichever behaviour the default picked, with nothing to notice.
     fn has_left_right_keys(&self) -> bool;
 
-    /// Whether the device has keys at all: any of the [`Button`]s.
+    /// Whether the device has keys at all: any of the [`Key`]s.
     ///
     /// Without keys only a swipe that moves the selection can move the focus,
     /// so a screen starts with none and draws no focus ring until a key
     /// arrives after all, or such a swipe brings it in (on the first control
-    /// going forward, the last going back). Like
+    /// going forward, the last going back). In a scroll view a swipe turns a
+    /// page instead and brings no focus in. Like
     /// [`has_left_right_keys`](InputSource::has_left_right_keys) it describes
     /// the device, and like it is **deliberately not defaulted**: a touch-only
     /// device that inherited `true` would show a ring no one can move.
@@ -131,7 +153,7 @@ pub trait InputSource {
 
     /// The system back gesture, an edge swipe on a touch device.
     ///
-    /// The runtime treats it as [`Button::Back`], offered to the screen first.
+    /// The runtime treats it as [`Key::Back`], offered to the screen first.
     fn was_back_gesture(&self) -> bool;
     /// The system home gesture, offered to the screen before the host acts.
     ///
@@ -143,35 +165,55 @@ pub trait InputSource {
     ///
     /// `false` means the swipe moves the *content*: swiping up walks **down**
     /// the list, as though dragging the page. `true` moves the focus with the
-    /// swipe. Defaulted so a host need not implement it until there is a
-    /// setting behind it.
+    /// swipe. In a [`ScrollView`](crate::ScrollView) the swipe turns a page
+    /// the same way round: by default a swipe up shows what is below.
+    /// Defaulted so a host need not implement it until there is a setting
+    /// behind it.
     fn swipe_moves_selection(&self) -> bool {
         false
     }
 }
 
 /// One frame of input, as screens reach for it.
+///
+/// Without the `touch` feature, the touch queries answer nothing without
+/// asking the host: no tap, no finger held or lifted, no swipe, no back
+/// gesture, and no touchscreen. The runtime code that answers them is left
+/// out of the build with them.
 pub struct Input;
 
 impl Input {
     /// See [`InputSource::was_pressed`].
-    pub fn was_pressed(button: Button) -> bool {
+    pub fn was_pressed(button: Key) -> bool {
         super::current().was_pressed(button)
     }
 
     /// See [`InputSource::is_pressed`].
-    pub fn is_pressed(button: Button) -> bool {
+    pub fn is_pressed(button: Key) -> bool {
         super::current().is_pressed(button)
     }
 
+    /// See [`InputSource::long_pressed`].
+    pub fn long_pressed(button: Key) -> bool {
+        super::current().long_pressed(button)
+    }
+
+    /// See [`InputSource::double_pressed`].
+    pub fn double_pressed(button: Key) -> bool {
+        super::current().double_pressed(button)
+    }
+
     /// See [`InputSource::was_released`].
-    pub fn was_released(button: Button) -> bool {
+    pub fn was_released(button: Key) -> bool {
         super::current().was_released(button)
     }
 
     /// See [`InputSource::has_touch`].
     pub fn has_touch() -> bool {
-        super::current().has_touch()
+        #[cfg(feature = "touch")]
+        return super::current().has_touch();
+        #[cfg(not(feature = "touch"))]
+        false
     }
 
     /// See [`InputSource::has_left_right_keys`].
@@ -186,32 +228,50 @@ impl Input {
 
     /// See [`InputSource::has_touchscreen`].
     pub fn has_touchscreen() -> bool {
-        super::current().has_touchscreen()
+        #[cfg(feature = "touch")]
+        return super::current().has_touchscreen();
+        #[cfg(not(feature = "touch"))]
+        false
     }
 
     /// See [`InputSource::tap`].
     pub fn tap() -> Option<Point> {
-        super::current().tap()
+        #[cfg(feature = "touch")]
+        return super::current().tap();
+        #[cfg(not(feature = "touch"))]
+        None
     }
 
     /// See [`InputSource::touch_held`].
     pub fn touch_held() -> Option<Point> {
-        super::current().touch_held()
+        #[cfg(feature = "touch")]
+        return super::current().touch_held();
+        #[cfg(not(feature = "touch"))]
+        None
     }
 
     /// See [`InputSource::touch_released`].
     pub fn touch_released() -> bool {
-        super::current().touch_released()
+        #[cfg(feature = "touch")]
+        return super::current().touch_released();
+        #[cfg(not(feature = "touch"))]
+        false
     }
 
     /// See [`InputSource::swipe`].
     pub fn swipe() -> SwipeDir {
-        super::current().swipe()
+        #[cfg(feature = "touch")]
+        return super::current().swipe();
+        #[cfg(not(feature = "touch"))]
+        SwipeDir::None
     }
 
     /// See [`InputSource::was_back_gesture`].
     pub fn was_back_gesture() -> bool {
-        super::current().was_back_gesture()
+        #[cfg(feature = "touch")]
+        return super::current().was_back_gesture();
+        #[cfg(not(feature = "touch"))]
+        false
     }
 
     /// See [`InputSource::was_home_gesture`].
@@ -221,7 +281,10 @@ impl Input {
 
     /// See [`InputSource::swipe_moves_selection`].
     pub fn swipe_moves_selection() -> bool {
-        super::current().swipe_moves_selection()
+        #[cfg(feature = "touch")]
+        return super::current().swipe_moves_selection();
+        #[cfg(not(feature = "touch"))]
+        false
     }
 }
 

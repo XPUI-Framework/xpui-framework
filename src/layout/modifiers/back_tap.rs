@@ -1,7 +1,7 @@
 //! A touch that acts as the Back key, for a control drawn for a finger.
 
 use crate::geometry::{Point, Size};
-use crate::view::{Element, InputMask, Interactions, Node, Stacking, Trigger};
+use crate::view::{InputMask, Interactions, Node, Stacking, Trigger, View};
 
 /// A view whose touch acts as the Back key: built by
 /// [`on_touch_back`](crate::Modifiers::on_touch_back).
@@ -47,13 +47,8 @@ impl<V: Node<M>, M> Node<M> for BackTap<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for BackTap<V> {}
-impl<V: Node<M>, M> Element<M> for BackTap<V> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for BackTap<V> {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]

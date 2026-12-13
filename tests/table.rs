@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard};
 
 use xpui::screen::{Driver, Runtime, Screen};
-use xpui::{App, Button, Element, Modifiers, NavigationScreen, Text, testing, vstack};
+use xpui::{App, Key, Modifiers, NavigationScreen, Text, View, testing, vstack};
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -25,7 +25,7 @@ fn serial() -> MutexGuard<'static, ()> {
 }
 
 /// One frame with `button` pressed in it, and no paint after it.
-fn route(app: &mut App, button: Button) {
+fn route(app: &mut App, button: Key) {
     testing::press(button);
     app.tick();
 }
@@ -56,7 +56,7 @@ enum Msg {
 impl Screen for Rows {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         let mut rows = vstack![0];
         for row in 0..self.rows.get() {
             rows = rows.push(Text::new("row").on_tap(Msg::Chose(row)));
@@ -71,8 +71,8 @@ impl Screen for Rows {
         }
     }
 
-    fn on_key(&self, key: Button) -> Option<Msg> {
-        (key == Button::Right).then_some(Msg::Grow)
+    fn on_key(&self, key: Key) -> Option<Msg> {
+        (key == Key::Right).then_some(Msg::Grow)
     }
 
     // A hook may change the state as `update` does.
@@ -118,7 +118,7 @@ fn a_tree_that_changes_with_no_update_is_caught() {
     let (mut app, rows, _) = rows(2);
     app.render();
     rows.set(3);
-    route(&mut app, Button::Confirm);
+    route(&mut app, Key::Confirm);
 }
 
 /// A message changes the state, so the table painted before it is not the
@@ -128,12 +128,12 @@ fn an_update_lets_go_of_the_painted_table() {
     let _guard = serial();
     let (mut app, rows, chosen) = rows(2);
     app.render();
-    route(&mut app, Button::Right);
+    route(&mut app, Key::Right);
     assert_eq!(rows.get(), 3);
     for _ in 0..3 {
-        route(&mut app, Button::Down);
+        route(&mut app, Key::Down);
     }
-    route(&mut app, Button::Confirm);
+    route(&mut app, Key::Confirm);
     assert_eq!(
         chosen.get(),
         Some(0),
@@ -167,11 +167,11 @@ fn every_hook_lets_go_of_the_painted_table() {
         hook(&mut runtime);
         assert_eq!(rows.get(), 3, "{name} adds a row");
         for _ in 0..3 {
-            testing::press(Button::Down);
-            runtime.loop_();
+            testing::press(Key::Down);
+            runtime.run_loop();
         }
-        testing::press(Button::Confirm);
-        runtime.loop_();
+        testing::press(Key::Confirm);
+        runtime.run_loop();
         assert_eq!(
             chosen.get(),
             Some(0),

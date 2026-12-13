@@ -1,7 +1,7 @@
 //! A view that looks different while it holds the key focus.
 
 use crate::geometry::{Point, Size};
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::view::{Interactions, Node, Stacking, View};
 
 /// A view and the look it takes while something inside it holds the key
 /// focus: built by [`when_focused`](crate::Modifiers::when_focused).
@@ -57,11 +57,6 @@ impl<V: Node<M>, L: Node<M>, M> Node<M> for Focused<V, L> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, L: Node<M>, M> crate::view::engine::AnElement<M> for Focused<V, L> {}
-impl<V: Node<M>, L: Node<M>, M> Element<M> for Focused<V, L> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<V: Node<M>, L: Node<M>, M> View<M> for Focused<V, L> {
+    crate::view::primitive!(M);
 }

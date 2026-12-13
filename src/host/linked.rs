@@ -132,6 +132,7 @@ macro_rules! __xpui_host_calls {
                 draw_thick_line(from: $crate::Point, to: $crate::Point, width: i32, ink: $crate::host::Ink);
                 fill_triangle(a: $crate::Point, b: $crate::Point, c: $crate::Point, ink: $crate::host::Ink);
                 draw_text_ink(origin: $crate::Point, text: &str, font: $crate::host::FontId, style: $crate::host::FontStyle, ink: $crate::host::Ink);
+                refresh();
             }
             TextMetrics {
                 font(role: $crate::host::FontRole) -> $crate::host::FontId;
@@ -152,9 +153,11 @@ macro_rules! __xpui_host_calls {
                 request_update();
             }
             InputSource {
-                was_pressed(button: $crate::host::Button) -> bool;
-                is_pressed(button: $crate::host::Button) -> bool;
-                was_released(button: $crate::host::Button) -> bool;
+                was_pressed(button: $crate::host::Key) -> bool;
+                is_pressed(button: $crate::host::Key) -> bool;
+                long_pressed(button: $crate::host::Key) -> bool;
+                double_pressed(button: $crate::host::Key) -> bool;
+                was_released(button: $crate::host::Key) -> bool;
                 has_touch() -> bool;
                 has_left_right_keys() -> bool;
                 has_keys() -> bool;

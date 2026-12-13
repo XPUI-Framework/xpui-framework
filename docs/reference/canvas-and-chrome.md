@@ -37,7 +37,8 @@ pub trait Surface
 ```
 
 Twelve required primitives and five shapes built on them, in logical pixels, with the origin at the top-left of the
-panel in its current orientation. "Ink" is the foreground colour and
+panel in its current orientation, and a way to hand a drawing to the panel
+mid-frame. "Ink" is the foreground colour and
 "background" the paper; on a 1-bit panel they are black and white, and a host
 with a palette chooses what each means. A widget reaches these through
 [`Renderer`](renderer.md#renderer), which forwards to the installed host, rather
@@ -185,8 +186,8 @@ fn draw_image(&self, origin: Point, data: &[u8], size: Size)
 | Parameter | Meaning |
 |---|---|
 | `origin` | Where the bitmap's top-left pixel lands. |
-| `data` | The pixels: row-major, MSB first, `(w + 7) / 8` bytes per row. |
-| `size` | The bitmap's width and height in pixels, which is what `w` above is. |
+| `data` | The pixels: row-major, MSB first, `(size.width + 7) / 8` bytes per row. |
+| `size` | The bitmap's width and height in pixels. |
 
 > [!WARNING]
 > **Bit 0 is ink**, inverted from the usual convention: a set bit is
@@ -264,10 +265,10 @@ The default lays `width` one-pixel lines side by side.
 
 #### `host::Surface::fill_triangle`
 
-Fills the triangle with corners `a`, `b` and `c`, edges included.
+Fills the triangle with corners `first`, `second` and `third`, edges included.
 
 ```text
-fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink)
+fn fill_triangle(&self, first: Point, second: Point, third: Point, ink: Ink)
 ```
 
 #### `host::Surface::draw_text_ink`
@@ -288,10 +289,26 @@ fn draw_text_ink(
 The default can only draw ink, so a backend that leaves it alone shows white
 text as black. Override it.
 
+#### `host::Surface::refresh`
+
+Hands what has been drawn to the panel now, in the middle of a frame: a [`Popup`](crate::Popup) shown before work that blocks.
+
+```text
+fn refresh(&self)
+```
+
+A host that refreshes the panel only after a frame (e-ink) does it here too.
+The default does nothing, for a host whose panel shows each draw as it lands.
+`xpui-dessen` refreshes the panel there. XPUI calls it only from
+[`Popup::show`](indicators.md#popupshow) and
+[`ShownPopup::progress`](indicators.md#shownpopupprogress), so an app that
+shows no popup links none of it.
+
 #### `host::Surface::describe`
 
-Reports what a component is, for tests: its `kind`, the `rect` it drew in, its
-`label` and its state as `key=value` pairs.
+Reports what a component is, for tests: its `kind`, the `rect` it drew in as far
+as the clip in force shows it, its `label` and its state as `key=value` pairs. A
+component the clip hides entirely is not reported.
 
 ```text
 fn describe(&self, kind: &str, rect: Rect, label: &str, props: &[(&str, &str)])
@@ -300,7 +317,7 @@ fn describe(&self, kind: &str, rect: Rect, label: &str, props: &[(&str, &str)])
 Only with the `inspect` feature, and nothing is drawn. Components call it
 through [`describe!`](renderer.md#describe). The default ignores it; a backend
 whose host records reports for tests forwards it: the dessen backend hands it
-to the runner's `dsn_describe`, and the [test host](recording.md#testingreports)
+to the runner's `dsn_describe`, and the [test host](recording.md#testingdescriptions)
 keeps it.
 
 **See also:** [`host::TextMetrics`](#hosttextmetrics), [`Renderer`](renderer.md#renderer)
@@ -480,8 +497,10 @@ The host reorders them to match the user's button layout, so a screen never
 names a position. Each is a [`Hint`](navigation.md#hint): `Hint::Standard`
 means "your standard label for this slot", and `Hint::label` and `Hint::word`
 say what to draw. A `None` label means a word of the host's own, and `word`
-says which one: the slot's standard label, or Edit, Done or Cancel while a
-value control is in play.
+says which one: the slot's standard label, Edit, Done or Cancel while a
+value control is in play, or Left and Right over Previous and Next while the
+focus walks a row. `HintWord` is `#[non_exhaustive]`: a word a host does not
+know yet gets the slot's standard label.
 
 #### `host::Chrome::draw_progress_bar`
 
@@ -687,5 +706,5 @@ pub fn thick_line<C: Surface + ?Sized>(canvas: &C, from: Point, to: Point, width
 The default [`Surface::fill_triangle`](#hostsurfacefill_triangle).
 
 ```text
-pub fn fill_triangle<C: Surface + ?Sized>(canvas: &C, a: Point, b: Point, c: Point, ink: Ink)
+pub fn fill_triangle<C: Surface + ?Sized>(canvas: &C, first: Point, second: Point, third: Point, ink: Ink)
 ```

@@ -57,7 +57,7 @@ pub fn draw_truncated<C: Surface + ?Sized>(
     width: i32,
     ink: Ink,
 ) {
-    cut_with(origin, text, font, width, false, |at, run| match ink {
+    cut_with(origin, text, font, width, false, &mut |at, run| match ink {
         Ink::Black => canvas.draw_text(at, run, font.id(), font.style()),
         _ => canvas.draw_text_ink(at, run, font.id(), font.style(), ink),
     });
@@ -76,20 +76,21 @@ impl Renderer {
 /// [`Renderer::draw_truncated`], and with `more` the ellipsis is drawn even when `text`
 /// fits, because more text follows that will not be shown.
 pub(crate) fn cut(origin: Point, text: &str, font: Font, width: i32, ink: Ink, more: bool) {
-    cut_with(origin, text, font, width, more, |at, run| {
+    cut_with(origin, text, font, width, more, &mut |at, run| {
         draw(at, run, font, ink)
     });
 }
 
 /// Where the runs of a cut `text` go: `put` is handed each run and its
-/// origin, the text and then the ellipsis.
+/// origin, the text and then the ellipsis. A `dyn`, so a backend's chrome
+/// and XPUI's own text share one copy of the cut.
 fn cut_with(
     origin: Point,
     text: &str,
     font: Font,
     width: i32,
     more: bool,
-    mut put: impl FnMut(Point, &str),
+    put: &mut dyn FnMut(Point, &str),
 ) {
     if width <= 0 || !font.is_available() {
         return;
@@ -130,7 +131,7 @@ pub(crate) fn draw(origin: Point, text: &str, font: Font, ink: Ink) {
 /// Breaks at the last space that fits, at a newline, or mid-word when one
 /// word is wider than `width`. Always advances at least one character, so a
 /// caller looping on it terminates.
-pub fn next_line(text: &str, font: Font, width: i32) -> (usize, usize) {
+pub(crate) fn next_line(text: &str, font: Font, width: i32) -> (usize, usize) {
     let hard = first_line(text).len();
     let (end, _) = fit(head(text, hard), font, width);
     if end == hard {
@@ -174,7 +175,15 @@ fn trim_spaces(text: &str) -> &str {
 
 /// The length of the character at `at`, or 0 at the end.
 fn next_char(text: &str, at: usize) -> usize {
-    tail(text, at).chars().next().map_or(0, char::len_utf8)
+    // From the lead byte alone, rather than decoding the character: `at` is
+    // a boundary, so the byte there says how long the character is.
+    match tail(text, at).as_bytes().first() {
+        None => 0,
+        Some(&lead) if lead < 0x80 => 1,
+        Some(&lead) if lead < 0xE0 => 2,
+        Some(&lead) if lead < 0xF0 => 3,
+        Some(_) => 4,
+    }
 }
 
 /// `text` up to byte `end`, which callers keep on a char boundary.

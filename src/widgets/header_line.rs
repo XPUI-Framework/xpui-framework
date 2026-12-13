@@ -1,12 +1,11 @@
 //! The line above a value control, as a view.
 
-use alloc::string::String;
-use core::marker::PhantomData;
+use alloc::borrow::Cow;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Theme, ThemeMetric};
-use crate::layout::{Alignment, Alignment2D, HStack, Modifiers};
-use crate::view::{Element, Interactions, Node, Reading, View};
+use crate::layout::{Alignment, Alignment2D, HStack, INFINITY, Modifiers, NATURAL};
+use crate::view::{Interactions, Node, Reading, View};
 use crate::widgets::Text;
 use crate::widgets::readout::{self, Readout};
 
@@ -19,44 +18,43 @@ use crate::widgets::readout::{self, Readout};
 /// about a sixth of the track on a 296-wide panel, and separates the number
 /// from the name. In the control rather than the screen because only the
 /// control knows the working value while an edit is open.
-pub(crate) struct HeaderLine<M> {
-    title: Option<String>,
+pub(crate) struct HeaderLine<'a> {
+    title: Option<Cow<'a, str>>,
     number: Option<Number>,
-    message: PhantomData<fn() -> M>,
 }
 
-impl<M> HeaderLine<M> {
+impl<'a> HeaderLine<'a> {
     /// `title`, and `reading`'s value with `suffix` after it, either left out
     /// when `None`.
     pub(crate) fn new(
-        title: Option<String>,
+        title: Option<Cow<'a, str>>,
         suffix: Option<&'static str>,
         reading: Reading,
     ) -> Self {
         HeaderLine {
             title,
             number: suffix.map(|suffix| Number::new(reading, suffix)),
-            message: PhantomData,
         }
     }
 }
 
-impl<M: 'static> View for HeaderLine<M> {
-    type Message = M;
-
+impl<M: 'static> View<M> for HeaderLine<'_> {
     /// The name filling what the number leaves, the number keeping its
     /// width, on one line as tall as the readout's font and the gap under it.
-    fn body(self) -> impl Element<M> {
+    fn body(self) -> impl View<M> {
         let gap = Theme::metric(ThemeMetric::SpacingSmall);
         let height = readout::font().line_height() + gap;
         let empty = self.title.is_none() && self.number.is_none();
         (!empty).then(|| {
             let title = Text::new(self.title.unwrap_or_default()).font(readout::font());
             HStack::new(gap)
-                .push(Modifiers::<M>::fill_width(title, Alignment::Start))
-                .push_some(self.number)
+                .push(Modifiers::<M>::frame(
+                    title,
+                    NATURAL.max_width(INFINITY).alignment(Alignment2D::LEADING),
+                ))
+                .push(self.number)
                 .compressible(Alignment::End)
-                .frame_aligned(0, height, Alignment2D::TOP_LEADING)
+                .frame(NATURAL.height(height).alignment(Alignment2D::TOP_LEADING))
         })
     }
 }
@@ -116,13 +114,8 @@ impl<M> Node<M> for Number {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for Number {}
-impl<M> Element<M> for Number {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<M> View<M> for Number {
+    crate::view::primitive!(M);
 }
 
 #[cfg(test)]

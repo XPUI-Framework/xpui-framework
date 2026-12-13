@@ -16,8 +16,8 @@ impl<M, V: Node<M>> Grid<'_, M, V> {
     /// cell's view and an outline over it.
     ///
     /// The style is the app's, or one set round the grid with
-    /// [`selection_style`](crate::Modifiers::selection_style); the ring
-    /// unless either is. The cell's closure still sees
+    /// [`selection_style`](crate::Modifiers::selection_style); the
+    /// highlight unless either is. The cell's closure still sees
     /// [`GridCell::selected`](super::GridCell::selected), for art of its
     /// own. The mark follows a rect unless the style names a shape, reaches
     /// at most half the gap between cells, and keeps 2 pixels clear of every

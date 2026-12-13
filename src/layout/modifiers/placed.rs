@@ -8,13 +8,12 @@ use crate::geometry::Point;
 use crate::view::{Interactions, Node};
 
 /// Draws `child` at `offset` from `origin`.
-#[inline(never)]
 pub(crate) fn render_at<M>(child: &dyn Node<M>, origin: Point, offset: Point) {
+    super::outline::end();
     child.render(origin.offset(offset.x, offset.y));
 }
 
 /// Declares `child`'s controls at `offset` from `origin`.
-#[inline(never)]
 pub(crate) fn interactions_at<M>(
     child: &mut dyn Node<M>,
     origin: Point,

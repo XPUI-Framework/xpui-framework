@@ -88,8 +88,8 @@ pub trait Surface {
 
     /// Draws a 1-bpp bitmap of `size` with its top-left corner at `origin`.
     ///
-    /// Row-major, MSB first, `(w + 7) / 8` bytes per row, and **bit 0 is ink** —
-    /// inverted from the usual convention.
+    /// Row-major, MSB first, `(size.width + 7) / 8` bytes per row, and
+    /// **bit 0 is ink** — inverted from the usual convention.
     fn draw_image(&self, origin: Point, data: &[u8], size: Size);
 
     /// Draws `icon` with its top-left corner at `origin`, at the size
@@ -121,14 +121,17 @@ pub trait Surface {
     /// A line in `ink`, `width` pixels wide, centred on the line from `from`
     /// to `to`.
     ///
-    /// The default lays `width` one-pixel lines side by side.
+    /// A `width` of 0 or less is drawn one pixel wide: a
+    /// [`Path`](crate::Path) with no width of its own, under no
+    /// [`line_width`](crate::Modifiers::line_width), asks for 0. The default lays
+    /// `width` one-pixel lines side by side.
     fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink) {
         shapes::thick_line(self, from, to, width, ink)
     }
 
-    /// Fills the triangle with corners `a`, `b` and `c`, edges included.
-    fn fill_triangle(&self, a: Point, b: Point, c: Point, ink: Ink) {
-        shapes::triangle(self, a, b, c, ink)
+    /// Fills the triangle with corners `first`, `second` and `third`, edges included.
+    fn fill_triangle(&self, first: Point, second: Point, third: Point, ink: Ink) {
+        shapes::triangle(self, first, second, third, ink)
     }
 
     /// [`draw_text`](Surface::draw_text) in `ink`: [`Ink::White`] is light text
@@ -141,8 +144,17 @@ pub trait Surface {
         self.draw_text(origin, text, font, style)
     }
 
+    /// Hands what has been drawn to the panel now, in the middle of a frame:
+    /// a [`Popup`](crate::Popup) shown before work that blocks.
+    ///
+    /// A host that refreshes the panel only after a frame (e-ink) does it
+    /// here too. The default does nothing, for a host whose panel shows each
+    /// draw as it lands.
+    fn refresh(&self) {}
+
     /// Reports what a component is, for tests: its `kind`, the `rect` it drew
-    /// in, its `label` and its state as `key=value` pairs.
+    /// in as far as the clip in force shows it, its `label` and its state as
+    /// `key=value` pairs. A component the clip hides entirely is not reported.
     ///
     /// Only with the `inspect` feature, and nothing is drawn. Components call
     /// it through [`describe!`](crate::describe). The default ignores it; a
@@ -168,14 +180,22 @@ impl Renderer {
     /// Components call it through [`describe!`](crate::describe).
     #[cfg(feature = "inspect")]
     pub fn describe(kind: &str, rect: Rect, label: &str, props: &[(&str, &str)]) {
-        if !super::inspect::silenced() && !super::clip::hides(rect) {
-            super::current().describe(kind, rect, label, props)
+        if super::inspect::silenced() {
+            return;
+        }
+        if let Some(shown) = super::clip::shown(rect) {
+            super::current().describe(kind, shown, label, props)
         }
     }
 
     /// See [`Surface::screen_size`].
     pub fn screen_size() -> Size {
         super::current().screen_size()
+    }
+
+    /// See [`Surface::refresh`].
+    pub(crate) fn refresh() {
+        super::current().refresh()
     }
 
     /// The whole panel, as a rect at the origin.
@@ -220,10 +240,6 @@ impl Renderer {
 
     drawing! {
         /// See [`Surface::draw_line`].
-        #[cfg_attr(
-            not(feature = "engine"),
-            expect(dead_code, reason = "a primitive outside XPUI draws with it; none inside does")
-        )]
         fn draw_line(from: Point, to: Point) {
             super::current().draw_line(from, to)
         }
@@ -285,8 +301,8 @@ impl Renderer {
 
     drawing! {
         /// See [`Surface::fill_triangle`].
-        fn fill_triangle(a: Point, b: Point, c: Point, ink: Ink) {
-            super::current().fill_triangle(a, b, c, ink)
+        fn fill_triangle(first: Point, second: Point, third: Point, ink: Ink) {
+            super::current().fill_triangle(first, second, third, ink)
         }
     }
 

@@ -20,18 +20,41 @@ pub(crate) enum ValueMode {
     Open = 2,
 }
 
-/// Says what the focused control is doing. Called once a frame by the runtime,
-/// before the tree that holds the bar paints.
-pub(crate) fn set_value_mode(mode: ValueMode) {
-    storage::set(mode as u8);
+/// Where Previous and Next move the focus, for the words over them.
+///
+/// In the same byte as the [`ValueMode`], two bits up, with room for a third
+/// kind: a value's own pair of words.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Walk {
+    /// From row to row, or nothing focused: the slots' own words stand.
+    #[default]
+    Column = 0,
+    /// Along a row, such as a tab bar's cells: Left and Right.
+    Row = 1,
+}
+
+/// Says what the focused control is doing, and which way the keys walk from
+/// it. Called once a frame by the runtime, before the tree that holds the bar
+/// paints.
+pub(crate) fn set_value_mode(mode: ValueMode, walk: Walk) {
+    storage::set(mode as u8 | (walk as u8) << 2);
 }
 
 /// What the focused control is doing, as the chrome paints the bar.
 pub(crate) fn value_mode() -> ValueMode {
-    match storage::get() {
+    match storage::get() & 3 {
         1 => ValueMode::Openable,
         2 => ValueMode::Open,
         _ => ValueMode::None,
+    }
+}
+
+/// Which way the keys walk from the focused control, as the chrome paints
+/// the bar.
+pub(crate) fn walk() -> Walk {
+    match storage::get() >> 2 {
+        1 => Walk::Row,
+        _ => Walk::Column,
     }
 }
 

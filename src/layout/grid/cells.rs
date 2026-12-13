@@ -36,10 +36,10 @@ impl Cells {
     /// The cells' own rectangle, for the grid laid out at `origin`, inside
     /// the outside rules.
     pub(super) fn board(&self, origin: Point) -> Rect {
-        let (h, v) = self.spacing;
+        let (horizontal, vertical) = self.spacing;
         let (columns, rows) = (self.used as i32, self.rows() as i32);
-        let width = columns * self.cell_size.width + (columns - 1).max(0) * h;
-        let height = rows * self.cell_size.height + (rows - 1).max(0) * v;
+        let width = columns * self.cell_size.width + (columns - 1).max(0) * horizontal;
+        let height = rows * self.cell_size.height + (rows - 1).max(0) * vertical;
         let outer = self.outer();
         let x = origin.x + (self.width - width) / 2;
         Rect::new(x, origin.y + outer, width, height)
@@ -61,13 +61,13 @@ impl Cells {
     /// Draws `lines` round and between the cells of `board`.
     pub(super) fn draw_rules(&self, lines: Lines, board: Rect) {
         // The rules run the length of the board and its outside rules.
-        let (cell, (h, v), outer) = (self.cell_size, self.spacing, lines.major);
+        let (cell, (horizontal, vertical), outer) = (self.cell_size, self.spacing, lines.major);
         let (wide, tall) = (board.width() + 2 * outer, board.height() + 2 * outer);
         let (columns, rows) = (self.used, self.rows());
         for boundary in 0..=columns {
             let width = lines.width(boundary, columns);
             if width > 0 {
-                let x = Lines::offset(boundary, columns, cell.width, h, width);
+                let x = Lines::offset(boundary, columns, cell.width, horizontal, width);
                 let rule = Rect::new(board.x() + x, board.y() - outer, width, tall);
                 Renderer::fill_rect(rule, true);
             }
@@ -75,7 +75,7 @@ impl Cells {
         for boundary in 0..=rows {
             let width = lines.width(boundary, rows);
             if width > 0 {
-                let y = Lines::offset(boundary, rows, cell.height, v, width);
+                let y = Lines::offset(boundary, rows, cell.height, vertical, width);
                 let rule = Rect::new(board.x() - outer, board.y() + y, wide, width);
                 Renderer::fill_rect(rule, true);
             }
@@ -100,24 +100,24 @@ impl Cells {
     /// Lays the cells out in `available`; `build` measures the first cell,
     /// for a grid as tall as it.
     pub(super) fn measure(&mut self, available: Size, build: &dyn Build) {
-        let (h, v) = self.spacing;
+        let (horizontal, vertical) = self.spacing;
         self.width = available.width.max(0);
         self.used = match self.adaptive {
-            Some(min) => adaptive_columns(self.width, min, h),
+            Some(min) => adaptive_columns(self.width, min, horizontal),
             // A short row keeps the cells' width: two covers on a four-wide
             // shelf are two quarter-width cells, not two halves.
             None => self.columns.max(1),
         };
         let (columns, outer) = (self.used as i32, 2 * self.outer());
-        let mut width = ((self.width - outer - h * (columns - 1)) / columns).max(0);
+        let mut width = ((self.width - outer - horizontal * (columns - 1)) / columns).max(0);
         let height = match self.height {
             Height::Square => {
                 let rows = self.rows().max(1) as i32;
-                let tall = available.height - outer - v * (rows - 1);
+                let tall = available.height - outer - vertical * (rows - 1);
                 width = width.min((tall / rows).max(0));
                 width
             }
-            Height::Aspect(w, h) => width * h / w,
+            Height::Aspect(ratio_width, ratio_height) => width * ratio_height / ratio_width,
             Height::Content if self.count > 0 => build.cell(
                 self.cell_at(Rect::new(0, 0, 0, 0), 0).0,
                 Size::new(width, available.height),

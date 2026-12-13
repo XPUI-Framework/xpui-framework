@@ -95,7 +95,7 @@ fn wrap_takes_as_many_lines_as_it_needs() {
     let mut text = Text::new("the quick brown fox jumps over").wrap();
     let drawn = texts(&mut text, Size::new(60, 100));
     assert_eq!(Node::<()>::size(&text).height, 3 * 17);
-    let lines: Vec<_> = drawn.iter().map(|(_, s)| s.as_str()).collect();
+    let lines: Vec<_> = drawn.iter().map(|(_, text)| text.as_str()).collect();
     assert_eq!(lines, ["the quick", "brown fox", "jumps over"]);
 }
 
@@ -124,7 +124,7 @@ fn wrapped_lines_are_placed_by_the_alignment() {
 fn a_hard_newline_cuts_a_single_line_text() {
     let mut text = Text::new("first\nsecond");
     let drawn = texts(&mut text, Size::new(300, 100));
-    let lines: Vec<_> = drawn.iter().map(|(_, s)| s.as_str()).collect();
+    let lines: Vec<_> = drawn.iter().map(|(_, text)| text.as_str()).collect();
     assert_eq!(lines, ["first", "…"], "more follows, so it says so");
 }
 
@@ -159,19 +159,18 @@ fn wrapping_allocates_nothing() {
 fn a_cut_wrapped_text_offered_no_width_is_its_lines_wide() {
     testing::install();
     let mut text = Text::new("Line one\nLine two\nLine three").line_limit(2);
-    Node::<()>::measure(&mut text, Size::new(crate::layout::UNBOUNDED, 100));
+    Node::<()>::measure(&mut text, Size::new(crate::layout::INFINITY, 100));
     // "Line two" and its ellipsis: 8 characters and one, 6 px each.
     assert_eq!(Node::<()>::size(&text), Size::new(9 * 6, 2 * 17));
 }
 
-/// A shared text draws what an owned one does, wrapped or cut, and building,
-/// measuring and drawing it copies none of the app's words.
+/// A borrowed text draws what an owned one does, wrapped or cut, and
+/// building, measuring and drawing it copies none of the app's words.
 #[test]
-fn a_shared_text_draws_the_same_and_copies_nothing() {
+fn a_borrowed_text_draws_the_same_and_copies_nothing() {
     use crate::testing::allocations::allocations;
-    use alloc::rc::Rc;
     testing::install();
-    let words: Rc<str> = Rc::from("the quick brown fox jumps over the lazy dog");
+    let words = String::from("the quick brown fox jumps over the lazy dog");
     let drawn = |view: &mut dyn Node<()>| {
         testing::reset();
         view.measure(Size::new(60, 100));
@@ -179,14 +178,25 @@ fn a_shared_text_draws_the_same_and_copies_nothing() {
         let lines: Vec<String> = testing::ops_log().iter().map(|op| op.to_line()).collect();
         (view.size(), lines)
     };
-    let mut owned = Text::new(&*words).line_limit(2).bold();
-    let mut shared = Text::shared(words.clone()).line_limit(2).bold();
-    assert_eq!(drawn(&mut shared), drawn(&mut owned));
+    let mut owned = Text::new(words.clone()).line_limit(2).bold();
+    let mut borrowed = Text::new(words.as_str()).line_limit(2).bold();
+    assert_eq!(drawn(&mut borrowed), drawn(&mut owned));
 
     let built = allocations(|| {
-        let mut text = Text::shared(words.clone()).font(Font::ui_small());
+        let mut text = Text::new(words.as_str()).font(Font::ui_small());
         Node::<()>::measure(&mut text, Size::new(60, 100));
     });
     assert_eq!(built, 0, "no copy of the words");
-    assert_eq!(Rc::strong_count(&words), 2, "the app's and `shared`'s");
+}
+
+/// A text's look wastes no byte on padding: the font's id and its style are
+/// kept apart, so the style packs with the other one-byte fields. Every text
+/// a list holds is that much smaller.
+#[test]
+fn a_look_packs_its_small_fields() {
+    use super::Look;
+    use crate::host::FontId;
+    let words = size_of::<Size>() + size_of::<Option<&'static super::lines::Lines>>();
+    // The id, then the style, the ink, the line count and the alignment.
+    assert_eq!(size_of::<Look>(), words + size_of::<FontId>() + 4);
 }

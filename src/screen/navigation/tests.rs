@@ -2,10 +2,11 @@
 
 use super::NavigationScreen;
 use crate::geometry::{Point, Rect};
+use crate::host::Ink;
 use crate::layout::Modifiers;
 use crate::testing::{self, CONTENT_BOTTOM, CONTENT_TOP, SCREEN_WIDTH, SIDE_PADDING};
 use crate::view::{InputMask, Interactions, Node, Trigger};
-use crate::widgets::{PushButton, Text};
+use crate::widgets::{BarButton, Button, Pen, Text};
 
 mod probe;
 pub(super) use probe::{placed, probe};
@@ -75,7 +76,7 @@ fn the_detail_and_the_page_stand_two_spaces_after_the_title() {
 
     fresh();
     let paging = crate::Paging::new();
-    let rows = (0..200).map(|n| Text::new(crate::join!("Row ", n)));
+    let rows = (0..200).map(|number| Text::new(crate::join!("Row ", number)));
     let paged = crate::PagedView::new(paging.clone(), 4, rows);
     let (lines, _) = shown(NavigationScreen::new(paged).paging(paging.clone()));
     let page = crate::join!(
@@ -116,12 +117,12 @@ fn a_pushed_bar_leads_with_the_way_back_and_a_rule() {
     let (lines, out) = shown(NavigationScreen::new(Text::new("x")).detail("hidden"));
     assert!(lines.contains(&RULE.into()), "{lines:?}");
     assert_eq!(
-        lines.iter().filter(|l| l.starts_with("line")).count(),
+        lines.iter().filter(|line| line.starts_with("line")).count(),
         3,
         "the arrow"
     );
     assert!(
-        !lines.iter().any(|l| l.contains("hidden")),
+        !lines.iter().any(|line| line.contains("hidden")),
         "no detail on a pushed screen"
     );
     let back = out
@@ -134,7 +135,8 @@ fn a_pushed_bar_leads_with_the_way_back_and_a_rule() {
     testing::reset();
     testing::set_can_go_back(true);
     let (lines, _) = shown(NavigationScreen::new(Text::new("x")).back_button(false));
-    let arrow = |lines: &[String]| lines.iter().filter(|l| l.starts_with("line")).count() == 3;
+    let arrow =
+        |lines: &[String]| lines.iter().filter(|line| line.starts_with("line")).count() == 3;
     assert!(!arrow(&lines), "forced off");
     assert!(lines.contains(&RULE.into()), "the rule stays");
     testing::reset();
@@ -142,21 +144,39 @@ fn a_pushed_bar_leads_with_the_way_back_and_a_rule() {
     assert!(arrow(&lines), "forced on");
 }
 
+/// A glyph for tests: one line, corner to corner of the square it is
+/// handed, so where it is drawn is where the glyph was placed.
+pub(super) fn slash(pen: &Pen, bounds: Rect) {
+    let far = Point::new(bounds.right(), bounds.bottom());
+    pen.line(bounds.origin, far, 1, Ink::Black);
+}
+
+/// Three buttons in the bar, sending 1, 2 and 3.
+fn three_icons() -> [BarButton<'static, u8>; 3] {
+    [1, 2, 3].map(|number| BarButton::new(slash, "Act", number))
+}
+
 #[test]
-fn the_toolbar_is_at_most_three_buttons_right_aligned_after_the_content() {
+fn the_toolbar_is_its_icons_right_aligned_after_the_content() {
     fresh();
-    let buttons = [1, 2, 3, 4].map(|n| PushButton::new("?", n));
-    let screen = NavigationScreen::new(Text::new("x").on_tap(9)).toolbar(buttons);
+    let screen = NavigationScreen::new(Text::new("x").on_tap(9)).toolbar(three_icons());
     let (lines, out) = shown(screen);
-    let capsules: Vec<_> = lines
+    let glyphs: Vec<_> = lines
         .iter()
-        .filter(|l| l.contains("capsule stroke=2"))
+        .filter(|line| line.starts_with("line"))
         .collect();
-    // "?" is 6 wide, so each button is 46; three with two 9-px gaps, so a
-    // focus ring (7 px out) stays 2 px clear of the next button.
-    assert_eq!(capsules.len(), 3, "{lines:?}");
-    assert_eq!(*capsules[2], "shape       (418,8 46x40) capsule stroke=2");
-    assert_eq!(*capsules[0], "shape       (308,8 46x40) capsule stroke=2");
+    // Each button is the bar's 40 square, the glyph 24 in its middle; three
+    // with two 9-px gaps, so a focus ring (7 px out) stays 2 px clear of
+    // the next button, the last ending 16 px from the panel's edge. Each
+    // glyph's line is two hairlines side by side: a glyph is 2 px wide.
+    assert_eq!(glyphs.len(), 6, "{lines:?}");
+    assert_eq!(*glyphs[0], "line        (334,15) -> (358,39)");
+    assert_eq!(*glyphs[1], "line        (334,16) -> (358,40)");
+    assert_eq!(*glyphs[5], "line        (432,16) -> (456,40)");
+    assert!(
+        !lines.iter().any(|line| line.contains("capsule")),
+        "no capsule in the bar: {lines:?}"
+    );
     let sends: Vec<_> = out
         .items()
         .iter()
@@ -207,7 +227,7 @@ fn a_dialog_in_the_content_leaves_the_bar_dead_and_covers_the_footer() {
         9,
     );
     let screen = NavigationScreen::new(content)
-        .toolbar([PushButton::new("?", 7)])
+        .toolbar([BarButton::help(7)])
         .hint("Pick one.");
     let (lines, out) = shown(screen);
     let sent: Vec<u8> = out
@@ -216,31 +236,10 @@ fn a_dialog_in_the_content_leaves_the_bar_dead_and_covers_the_footer() {
         .filter_map(|item| item.trigger.resolve(item.rect, item.rect.x()))
         .collect();
     assert_eq!(sent, [0, 1], "only the dialog's choices: {sent:?}");
-    let at = |needle: &str| lines.iter().position(|l| l.contains(needle)).unwrap();
+    let at = |needle: &str| lines.iter().position(|line| line.contains(needle)).unwrap();
     assert!(
         at("\"Pick one.\"") < at("\"Start Over?\""),
         "the dialog is drawn over the hint"
-    );
-}
-
-#[test]
-fn a_solid_button_in_the_toolbar_is_drawn_outlined() {
-    fresh();
-    let solid = PushButton::new("New", 1).style(crate::widgets::ButtonStyle::Prominent);
-    let (lines, _) = shown(NavigationScreen::new(Text::new("x")).toolbar([solid]));
-    let capsule = lines
-        .iter()
-        .find(|l| l.contains("capsule"))
-        .expect("a capsule");
-    assert!(
-        capsule.contains("stroke"),
-        "outlined, not filled: {capsule}"
-    );
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("\"New\"") && !l.contains("white")),
-        "its title in ink: {lines:?}"
     );
 }
 
@@ -248,14 +247,14 @@ fn a_solid_button_in_the_toolbar_is_drawn_outlined() {
 fn shape_rows(lines: &[String]) -> Vec<(i32, i32)> {
     lines
         .iter()
-        .filter(|l| l.starts_with("shape"))
-        .map(|l| {
-            let open = l.find('(').unwrap() + 1;
-            let rect = &l[open..l.find(')').unwrap()];
+        .filter(|line| line.starts_with("shape"))
+        .map(|line| {
+            let open = line.find('(').unwrap() + 1;
+            let rect = &line[open..line.find(')').unwrap()];
             let (at, size) = rect.split_once(' ').unwrap();
             let y: i32 = at.split(',').nth(1).unwrap().parse().unwrap();
-            let h: i32 = size.split('x').nth(1).unwrap().parse().unwrap();
-            (y, y + h)
+            let height: i32 = size.split('x').nth(1).unwrap().parse().unwrap();
+            (y, y + height)
         })
         .collect()
 }
@@ -268,7 +267,7 @@ fn nothing_touches_the_rule_not_even_a_focus_ring() {
         fresh();
         testing::set_can_go_back(true);
         let mut screen = testing::lower(
-            NavigationScreen::new(PushButton::new("Go", 1u8)).toolbar([PushButton::new("?", 2)]),
+            NavigationScreen::new(Button::new("Go", 1u8)).toolbar([BarButton::help(2)]),
         );
         screen.measure(testing::screen());
         let mut out = Interactions::new(focus);
@@ -277,7 +276,8 @@ fn nothing_touches_the_rule_not_even_a_focus_ring() {
         let lines: Vec<String> = testing::ops_log().iter().map(|op| op.to_line()).collect();
         assert!(lines.contains(&RULE.into()), "{lines:?}");
         let rows = shape_rows(&lines);
-        assert_eq!(rows.len(), 3, "two buttons and a ring: {lines:?}");
+        // The content's capsule, a focus ring, and the `?`'s ring and dot.
+        assert_eq!(rows.len(), 4, "{lines:?}");
         for (top, bottom) in rows {
             assert!(
                 bottom <= 55 || top >= 60,
@@ -290,8 +290,9 @@ fn nothing_touches_the_rule_not_even_a_focus_ring() {
 #[test]
 fn a_button_in_the_footer_keeps_its_ring_clear_of_the_hints_line() {
     fresh();
+    crate::layout::set_theme_style(crate::layout::SelectionStyle::ring());
     let mut screen =
-        testing::lower(NavigationScreen::new(Text::new("x")).footer(PushButton::new("Done", 1u8)));
+        testing::lower(NavigationScreen::new(Text::new("x")).footer(Button::new("Done", 1u8)));
     screen.measure(testing::screen());
     let mut out = Interactions::new(0);
     screen.interactions(Point::ORIGIN, &mut out);
@@ -308,9 +309,10 @@ fn a_button_in_the_footer_keeps_its_ring_clear_of_the_hints_line() {
 #[test]
 fn a_button_at_the_bottom_of_the_content_keeps_its_ring_clear_of_the_hints_line() {
     fresh();
+    crate::layout::set_theme_style(crate::layout::SelectionStyle::ring());
     let content = crate::layout::VStack::new(0)
         .push(crate::layout::Spacer::new())
-        .push(PushButton::new("Last", 1u8));
+        .push(Button::new("Last", 1u8));
     let mut screen = testing::lower(NavigationScreen::new(content));
     screen.measure(testing::screen());
     let mut out = Interactions::new(0);
@@ -328,7 +330,7 @@ fn under_paging_the_way_back_ends_where_the_cut_title_does() {
     fresh();
     testing::set_can_go_back(true);
     let paging = crate::Paging::new();
-    let rows = (0..200).map(|n| Text::new(crate::join!("Row ", n)));
+    let rows = (0..200).map(|number| Text::new(crate::join!("Row ", number)));
     let screen = NavigationScreen::new(crate::PagedView::new(paging.clone(), 4, rows))
         // 77 characters of 6 px: wider than the 448-px band.
         .title("A title far too long to fit beside anything in the bar, on any panel at all")
@@ -371,19 +373,28 @@ fn a_footer_keeps_a_controls_spacing_under_a_tight_theme() {
     assert_eq!(gap, crate::CONTROL_SPACING, "not the theme's 4");
 }
 
+mod popup;
+mod ring;
 mod toolbar;
 
 /// The chrome round the content, the bar, the hints and what places them,
-/// is built again on every frame, so it is held inline rather than boxed:
-/// lowering a screen allocates nothing the screen did not already hold.
+/// is held inline rather than boxed: building and lowering a screen puts
+/// on the heap only what it is given, the content's box and the footer's.
 #[test]
 fn lowering_a_screen_puts_nothing_of_its_own_on_the_heap() {
     use crate::testing::allocations::allocations;
     fresh();
-    let screen = NavigationScreen::new(Text::new("Body"))
-        .title("Title")
-        .detail("detail")
-        .toolbar([PushButton::new("Edit", 1u8)]);
-    let counted = allocations(|| drop(testing::lower(screen)));
-    assert_eq!(counted, 0, "the chrome must not box itself every frame");
+    let (content, footer) = (Text::new("Body"), Text::new("Foot"));
+    let (title, detail) = (String::from("Title"), String::from("detail"));
+    let counted = allocations(|| {
+        let screen = NavigationScreen::<u8>::new(content)
+            .title(title)
+            .detail(detail)
+            .footer(footer);
+        drop(testing::lower(screen));
+    });
+    assert_eq!(counted, 2, "the chrome must not box itself");
 }
+
+mod footer;
+mod sizes;

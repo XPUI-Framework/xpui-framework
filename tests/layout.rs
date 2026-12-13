@@ -5,15 +5,15 @@
 //! the one that kept breaking by hand: everything a screen draws has to land
 //! inside the region the theme reserved for it.
 
-use xpui::testing::Node;
+use xpui::NATURAL;
+use xpui::modified::Padding;
 use xpui::testing::{
-    self, CONTENT_BOTTOM, CONTENT_TOP, RectKind, SCREEN_HEIGHT, SCREEN_WIDTH, SIDE_PADDING,
-    VERTICAL_SPACING,
+    self, CONTENT_BOTTOM, CONTENT_TOP, Interactions, Node, RectKind, SCREEN_HEIGHT, SCREEN_WIDTH,
+    SIDE_PADDING, VERTICAL_SPACING,
 };
-use xpui::view::Interactions;
 use xpui::{
-    Font, Grid, HStack, Modifiers, NavigationScreen, OverlayPanel, Padding, Point, Rectangle,
-    Scrim, Size, Spacer, Text, VStack, hstack, vstack,
+    Font, Grid, HStack, Modifiers, NavigationScreen, OverlayPanel, Point, Rectangle, Scrim, Size,
+    Spacer, Text, VStack, hstack, vstack,
 };
 
 fn screen_size() -> Size {
@@ -24,7 +24,7 @@ fn screen_size() -> Size {
 /// A screen shaped like a real settings page: labelled fields, a flexible gap,
 /// then a footer pinned to the bottom.
 fn info_screen() -> NavigationScreen<'static, ()> {
-    let field = |label: &str, value: &str| {
+    let field = |label: &'static str, value: &'static str| {
         vstack![4;
             Text::new(label).font(Font::ui_small()),
             Text::new(value).bold(),
@@ -202,7 +202,7 @@ fn bold_reaches_the_renderer() {
 /// Padding insets on every edge and grows the measured size accordingly.
 #[test]
 fn padding_insets_its_child() {
-    let mut padded: Padding<()> = Padding::all(Text::new("x"), 12);
+    let mut padded: Padding<()> = Text::new("x").padding(12);
     padded.measure(screen_size());
 
     testing::reset();
@@ -353,7 +353,10 @@ fn an_overlay_panel_offers_its_content_the_screen_less_header_and_padding() {
 /// does not fit runs off its bottom.
 #[test]
 fn an_overlay_panel_is_never_taller_than_the_screen() {
-    let tall = Modifiers::<()>::frame(Rectangle::new(), 100, 2 * SCREEN_HEIGHT);
+    let tall = Modifiers::<()>::frame(
+        Rectangle::new(),
+        NATURAL.width(100).height(2 * SCREEN_HEIGHT),
+    );
     let (x, y, width, height) = panel_band(OverlayPanel::new(tall));
     assert_eq!((x, y, width, height), (0, 0, SCREEN_WIDTH, SCREEN_HEIGHT));
 }
@@ -370,7 +373,10 @@ fn an_overlay_panel_keeps_to_what_it_is_offered() {
         (0, 0, 200),
         "the offer's width, not the screen's"
     );
-    let tall = Modifiers::<()>::frame(Rectangle::new(), 100, 2 * SCREEN_HEIGHT);
+    let tall = Modifiers::<()>::frame(
+        Rectangle::new(),
+        NATURAL.width(100).height(2 * SCREEN_HEIGHT),
+    );
     let band = panel_band_in(OverlayPanel::new(tall), offered);
     assert_eq!(band, (0, 0, 200, 300), "the offer's height at most");
 }
@@ -382,7 +388,7 @@ fn an_overlay_panel_keeps_to_what_it_is_offered() {
 fn a_thin_strip_dismisses_only_where_it_shows() {
     let strip = 10;
     let content = SCREEN_HEIGHT - CONTENT_TOP - VERTICAL_SPACING - strip;
-    let content = Modifiers::<u8>::frame(Rectangle::new(), 100, content);
+    let content = Modifiers::<u8>::frame(Rectangle::new(), NATURAL.width(100).height(content));
     let mut panel = testing::lower(OverlayPanel::new(content).on_scrim_tap(9u8));
     panel.measure(screen_size());
     let mut out = Interactions::new(0);
@@ -407,7 +413,10 @@ fn a_panel_with_no_strip_has_nothing_to_tap() {
         panel.interactions(Point::ORIGIN, &mut out);
         out.items().len()
     };
-    let tall = Modifiers::<u8>::frame(Rectangle::new(), 100, 2 * SCREEN_HEIGHT);
+    let tall = Modifiers::<u8>::frame(
+        Rectangle::new(),
+        NATURAL.width(100).height(2 * SCREEN_HEIGHT),
+    );
     let panel = OverlayPanel::new(tall).scrim(Scrim::Dim).on_scrim_tap(9);
     assert_eq!(
         declared(panel, screen_size()),
@@ -544,4 +553,32 @@ fn the_dimmed_area_is_the_area_that_dismisses() {
         ),
         "the dimmed strip and the dismiss target must coincide"
     );
+}
+
+/// Accented words reach the host as they were written: whole, cut short
+/// with an ellipsis, and wrapped, every run on a character boundary. A box
+/// where a letter should be is the host's font missing the glyph.
+#[test]
+fn accented_text_reaches_the_host_unchanged() {
+    const TITLE: &str = "Le Mystère de la chambre jaune";
+
+    let mut whole = testing::lower(Text::new(TITLE));
+    let draws = layout_and_capture(&mut whole);
+    assert_eq!(draws[0].2, TITLE, "whole");
+
+    // Room for 14 characters, the ellipsis one of them.
+    let width = testing::text_width("Le Mystère de ", 1003);
+    let mut cut = testing::lower(Text::new(TITLE).frame(NATURAL.width(width)));
+    let runs: Vec<String> = layout_and_capture(&mut cut)
+        .into_iter()
+        .map(|draw| draw.2)
+        .collect();
+    assert_eq!(runs, ["Le Mystère de", "…"], "cut short");
+
+    let mut wrapped = testing::lower(Text::new(TITLE).wrap().frame(NATURAL.width(width)));
+    let lines: Vec<String> = layout_and_capture(&mut wrapped)
+        .into_iter()
+        .map(|draw| draw.2)
+        .collect();
+    assert_eq!(lines[0], "Le Mystère de", "wrapped");
 }

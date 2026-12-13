@@ -5,12 +5,12 @@
 //! modal's hit rects line up with the rows it drew.
 
 use xpui::host::IconRef;
-use xpui::testing::Node;
 use xpui::testing::{
-    self, MIN_TOUCH_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH, SLIDER_KNOB_WIDTH, SLIDER_SIDE_INSET,
+    self, Interactions, MIN_TOUCH_SIZE, Node, SCREEN_HEIGHT, SCREEN_WIDTH, SLIDER_KNOB_WIDTH,
+    SLIDER_SIDE_INSET, Trigger, value_at,
 };
-use xpui::view::{InputMask, Interactions, Trigger};
-use xpui::{IconToggle, Image, List, ListRow, Modal, Point, Reading, Rect, Size, Slider, value_at};
+use xpui::view::InputMask;
+use xpui::{IconToggle, Image, List, ListRow, Modal, Point, Reading, Rect, Size, Slider};
 
 fn available() -> Size {
     testing::install();
@@ -105,8 +105,8 @@ fn toggle_row_shows_the_state_as_its_value() {
 }
 
 /// One interaction per option, disjoint, or a tap would choose the wrong row.
-/// The rects come from the C++ popup's own layout, so this also pins that the
-/// Rust side is reading that geometry correctly.
+/// The rects come from the C++ option popup's own layout, so this also pins
+/// that the Rust side is reading that geometry correctly.
 #[test]
 fn modal_declares_one_interaction_per_option() {
     let mut modal = Modal::new("Orientation", ["Portrait", "Landscape CW", "Inverted"])
@@ -117,7 +117,7 @@ fn modal_declares_one_interaction_per_option() {
     let mut out = Interactions::new(0);
     modal.interactions(Point::ORIGIN, &mut out);
 
-    let rects: Vec<_> = out.items().iter().map(|i| i.rect).collect();
+    let rects: Vec<_> = out.items().iter().map(|item| item.rect).collect();
     assert_eq!(rects.len(), 3, "one per option");
     for pair in rects.windows(2) {
         assert!(
@@ -182,7 +182,7 @@ fn modal_captures_input() {
 }
 
 /// An empty dialog draws nothing and captures nothing, rather than asking the
-/// theme for a zero-row popup or trapping input in something invisible.
+/// theme for a zero-row option popup or trapping input in something invisible.
 #[test]
 fn empty_modal_is_inert() {
     let mut modal = Modal::new("Nothing", Vec::<String>::new()).on_select(|index: usize| index);
@@ -270,5 +270,32 @@ fn icon_toggle_reports_the_state_it_moves_to() {
             Node::<bool>::size(&toggle),
             "the hit rect must cover the whole control"
         );
+    }
+}
+
+/// Drawn for a finger, an icon toggle is a focus stop on every board,
+/// highlighted while it holds the focus: a tap selects it, then flips it, and where the
+/// board has keys Confirm flips it.
+#[test]
+fn icon_toggle_is_a_highlighted_focus_stop_on_every_board() {
+    for keys in [false, true] {
+        testing::install();
+        testing::reset();
+        testing::set_has_keys(keys);
+        let toggle = IconToggle::new(IconRef::new(0), false).on_change(|next| next);
+        let mut toggle = testing::lower::<bool>(toggle);
+        toggle.measure(available());
+
+        let mut out = Interactions::new(0);
+        toggle.interactions(Point::ORIGIN, &mut out);
+        assert_eq!(out.focusable_count(), 1, "keys: {keys}");
+        assert!(out.items()[0].mask.contains(InputMask::TAP), "keys: {keys}");
+
+        testing::reset();
+        toggle.render(Point::ORIGIN);
+        let marked = testing::ops_log()
+            .iter()
+            .any(|op| op.to_line().contains("fill light-grey"));
+        assert!(marked, "highlighted while it holds the focus, keys: {keys}");
     }
 }

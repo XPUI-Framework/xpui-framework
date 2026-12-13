@@ -158,12 +158,14 @@ words are supplied alongside the row.
 | `RowKey::Next` | Walks a list forwards. |
 | `RowKey::Unassigned` | A key with no word in the hint vocabulary, drawn blank. |
 
-`Previous` is `Button::Up` on a device with a reader's four keys, and `Next` is
-`Button::Down`. `Unassigned` covers a key nothing is mapped to and one whose
+`Previous` is `Key::Up` on a device with a reader's four keys, and `Next` is
+`Key::Down`. `Unassigned` covers a key nothing is mapped to and one whose
 meaning has no label, as a power key's does.
 
 How a value control shows that these keys have changed meaning while it is open
-is [`ControlState`](theme.md#controlstate).
+is [`ControlState`](theme.md#controlstate). While the focus walks a row, such as
+a tab bar's cells, the runtime asks for the host's words for Left and Right over
+`Previous` and `Next`; see [`NavigationScreen`](navigation.md#navigationscreen).
 
-**See also:** [`KeyRow`](#keyrow), [`Button`](input.md#button),
+**See also:** [`KeyRow`](#keyrow), [`Key`](input.md#key),
 [`ControlState`](theme.md#controlstate)

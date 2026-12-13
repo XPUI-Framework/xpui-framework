@@ -23,7 +23,7 @@ This page is what a stepper does.
 The row every adjustable setting uses: fine steps at each end, a draggable track between them.
 
 ```text
-pub struct Stepper<M>
+pub struct Stepper<'a, M>
 ```
 
 ![A Brightness stepper at 60%, idle: the name and 60% on the line above a track flanked by a minus and a plus](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/controls_stepper.png)
@@ -37,8 +37,9 @@ touch target, so a one-character `-` is still easy to hit.
 
 **A composite is one focus stop.** A stepper offers three touch targets, `-`,
 the track and `+`, but a single stop for the keys, so Up and Down move between
-settings rather than through glyphs. The glyphs are touch-only and the track
-takes no focus of its own.
+settings rather than through glyphs. The glyphs are tap targets on every
+board, Left and Right doing what they do, and the track takes no focus of its
+own.
 
 | Builder | Sets | When not called |
 |---|---|---|
@@ -60,7 +61,7 @@ glyphs and no focus stop.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Reading, Screen, Stepper, Element, testing};
+use xpui::{Key, NavigationScreen, Reading, Screen, Stepper, View, testing};
 use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
@@ -75,7 +76,7 @@ struct Contrast {
 impl Screen for Contrast {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(Stepper::ranged(Reading { value: self.level, max: 10 }).on_change(Msg::Contrast).title("Contrast"))
     }
 
@@ -99,8 +100,8 @@ let drawn: Vec<String> = testing::drawn_text().into_iter().map(|(_, _, text, _, 
 assert!(drawn.iter().any(|text| text == "-") && drawn.iter().any(|text| text == "+"), "both glyphs");
 
 for _ in 0..2 {
-    testing::press(Button::Right);
-    runtime.loop_();
+    testing::press(Key::Right);
+    runtime.run_loop();
 }
 assert_eq!(runtime.screen().level, 10, "one step up, then held at the top of the range");
 ```
@@ -110,7 +111,7 @@ A stepper has no `without_focus`: it is the larger control that owns the stop.
 **Example — a brightness setting**
 
 ```rust
-use xpui::{NavigationScreen, Screen, Stepper, Element};
+use xpui::{NavigationScreen, Screen, Stepper, View};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -125,7 +126,7 @@ struct Display {
 impl Screen for Display {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(
             Stepper::new(self.brightness)
                 .on_change(Msg::Brightness)
@@ -198,7 +199,7 @@ pub fn ranged(reading: Reading) -> Self
 **Example — minutes up to two hours**
 
 ```rust
-use xpui::{NavigationScreen, Reading, Screen, Stepper, Element};
+use xpui::{NavigationScreen, Reading, Screen, Stepper, View};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -213,7 +214,7 @@ struct SleepTimer {
 impl Screen for SleepTimer {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(
             Stepper::ranged(Reading { value: self.minutes, max: 120 })
                 .on_change(Msg::SetMinutes)
@@ -262,7 +263,7 @@ keys, and `on_change` keeps the track and the edit.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, Stepper, Element, testing};
+use xpui::{Key, NavigationScreen, Screen, Stepper, View, testing};
 use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
@@ -278,7 +279,7 @@ struct Frontlight {
 impl Screen for Frontlight {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(Stepper::new(self.level).on_change(Msg::Set).on_step(Msg::Step))
     }
 
@@ -301,15 +302,15 @@ testing::reset();
 testing::set_has_left_right_keys(true);
 let mut runtime = Runtime::new(Frontlight { level: 40 });
 runtime.render();
-testing::press(Button::Right);
-runtime.loop_();
+testing::press(Key::Right);
+runtime.run_loop();
 assert_eq!(runtime.screen().level, 45);
 
 // Without it, an edit moves by one and commits an absolute value.
 testing::set_has_left_right_keys(false);
-for key in [Button::Confirm, Button::Up, Button::Confirm] {
+for key in [Key::Confirm, Key::Up, Key::Confirm] {
     testing::press(key);
-    runtime.loop_();
+    runtime.run_loop();
 }
 assert_eq!(runtime.screen().level, 46);
 ```
@@ -333,7 +334,7 @@ Right send it too, with the value one step either side, held inside the range.
 Names the control on the same line as its number.
 
 ```text
-pub fn title(self, title: impl Into<String>) -> Self
+pub fn title(self, title: impl Into<Cow<'a, str>>) -> Self
 ```
 
 See [`Slider::title`](controls.md#slidertitle).

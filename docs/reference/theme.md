@@ -100,7 +100,7 @@ assert!(content.width() < Renderer::screen_size().width);
 
 ```rust
 # #[cfg(feature = "engine")] {
-use xpui::{Point, Rect, Size, Theme, ThemeMetric, Element, testing};
+use xpui::{Point, Rect, Size, Theme, ThemeMetric, View, testing};
 use xpui::testing::Node;
 
 /// A section heading, as tall as the theme's heading line.
@@ -183,7 +183,7 @@ assert_eq!(content.bottom(), Theme::metric(ThemeMetric::ContentBottom));
 assert_eq!(content.right(), Renderer::screen_size().width - side);
 ```
 
-### Finding a popup's rows
+### Finding an option popup's rows
 
 #### `Theme::option_popup_row_rect`
 
@@ -198,7 +198,7 @@ pub fn option_popup_row_rect<'a>(
 ) -> Option<Rect>
 ```
 
-Pass the same `title`, `options` and `count` the popup is drawn with: the host
+Pass the same `title`, `options` and `count` the option popup is drawn with: the host
 lays the dialog out from them, so the rect is the same whether or not it has
 been drawn yet. `None` means the row is not on screen.
 
@@ -251,13 +251,16 @@ crosses the C ABI, which is why the numbers are not in declaration order:
 | `ThemeMetric::ListRowHeight` | Height of a one-line list row. | 7 | `List`, `Slider`, `Stepper` |
 | `ThemeMetric::ListRowHeightWithSubtitle` | Height of a list row carrying a subtitle. | 8 | `List` |
 | `ThemeMetric::ListRowGap` | Space the theme leaves between one row and the next. | 14 | `List` |
-| `ThemeMetric::ProgressBarHeight` | Height of the themed progress bar. | 9 | `ProgressBar`, when not given a height |
+| `ThemeMetric::ProgressBarHeight` | Height of the themed progress bar. | 9 | a `Linear` `ProgressView`, when not given a height |
 | `ThemeMetric::MinTouchSize` | The smallest comfortably tappable dimension. | 10 | `IconToggle`, and every touch target too small for a finger |
 | `ThemeMetric::SliderKnobWidth` | A slider knob's width. | 11 | the conversion from a touch to a slider's value |
 | `ThemeMetric::SliderKnobHeight` | A slider knob's height, and so the least height its track needs. | 12 | `Slider` |
 | `ThemeMetric::SliderSideInset` | The padding a slider's track is inset by at each end. | 13 | the conversion from a touch to a slider's value |
 | `ThemeMetric::SubHeaderHeight` | Height of the band a sub-header needs: the heading's own line, not a list row. | 15 | `Section` |
 | `ThemeMetric::SpacingSmall` | The theme's small step, for space *within* a group. | 16 | `Section`, a control's title line |
+| `ThemeMetric::Stroke` | How many pixels wide a line is drawn where neither it nor a [`line_width`](modifiers.md#modifiersline_width) round it sets a width: a bar button's glyph, a [`Path`](shapes.md#path) with no width of its own. 0 is read as 1. | 17 | `BarButton`'s glyph and a `Path` with no `.stroke`, where no `.line_width` is in force; the backend answers it, and xpui-chrome's `Metrics` answers 0 |
+| `ThemeMetric::Selection` | How a selection is marked where neither the app nor a [`selection_style`](modifiers.md#modifiersselection_style) round it sets one: its shape, fill and stroke, as [`SelectionStyle::metric`](modifiers.md#selectionstylemetric) answers them. 0, with [`SelectionOffset`](#thememetric) 0, is the highlight. | 18 | every focus ring, focused button and tab, `.selected` view and grid cursor, where neither a `.selection_style` nor `App::selection_style` is in force; xpui-chrome's `Metrics` answers 0 |
+| `ThemeMetric::SelectionOffset` | The rest of the theme's selection mark: how far outside a view's bounds it reaches on each side, as [`SelectionStyle::metric`](modifiers.md#selectionstylemetric) answers it. | 19 | with `Selection`; xpui-chrome's `Metrics` answers 0 |
 
 > [!WARNING]
 > A list measured without `ListRowGap` asks for less height than the host
@@ -273,7 +276,7 @@ crosses the C ABI, which is why the numbers are not in declaration order:
 **Example — the height a list of rows needs**
 
 ```rust
-use xpui::{List, ListRow, Size, Theme, ThemeMetric, Element, testing};
+use xpui::{List, ListRow, Size, Theme, ThemeMetric, View, testing};
 use xpui::testing::Node;
 
 testing::install();

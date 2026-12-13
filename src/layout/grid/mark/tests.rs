@@ -4,9 +4,9 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::super::Grid;
-use crate::geometry::{Point, Rect, Size};
+use crate::geometry::{Insets, Point, Rect, Size};
 use crate::host::Ink;
-use crate::layout::{Modifiers, SelectionStyle, set_selection_style};
+use crate::layout::{Modifiers, SelectionStyle};
 use crate::testing::{self, DrawOp};
 use crate::view::Node;
 use crate::widgets::Rectangle;
@@ -22,7 +22,7 @@ fn fills() -> Vec<Rect> {
         .collect()
 }
 
-/// The rects a mark drew: an outline, or a grey fill.
+/// The rects a mark drew: an outline, or a grey or light-grey fill.
 fn marks() -> Vec<Rect> {
     testing::ops_log()
         .into_iter()
@@ -34,7 +34,7 @@ fn marks() -> Vec<Rect> {
             }
             | DrawOp::Shape {
                 rect,
-                ink: Ink::Grey,
+                ink: Ink::Grey | Ink::LightGrey,
                 ..
             } => Some(rect),
             _ => None,
@@ -78,12 +78,19 @@ fn a_grid_marks_its_selection_only_when_asked() {
     assert!(marks().is_empty(), "a selection alone draws no mark");
 
     // Unruled, 2 px apart: the ring reaches half the gap, not its 7 px.
-    painted(three_by_three().mark_selection(), None);
+    painted(
+        three_by_three().mark_selection(),
+        Some(SelectionStyle::ring()),
+    );
     assert_eq!(
         marks(),
         [Rect::new(84, 30, 31, 31)],
         "cell 4 is (85,31 29x29)"
     );
+
+    // With no style set, the highlight: grey over the cell alone.
+    painted(three_by_three().mark_selection(), None);
+    assert_eq!(marks(), [Rect::new(85, 31, 29, 29)]);
 }
 
 #[test]
@@ -103,7 +110,7 @@ fn a_grid_marks_its_selection_in_the_style_in_force() {
 
     // The app's style, with nothing round the grid.
     testing::reset();
-    set_selection_style(grey);
+    crate::layout::set_theme_style(grey);
     let mut grid = three_by_three().mark_selection();
     grid.measure(Size::new(200, 92));
     grid.render(Point::ORIGIN);
@@ -149,7 +156,7 @@ fn a_grid_mark_never_comes_within_2_px_of_a_rule() {
     testing::install();
     let styles = [
         SelectionStyle::ring(),
-        SelectionStyle::filled(Ink::Grey).offset(7),
+        SelectionStyle::filled(Ink::Grey).offset(Insets::all(7)),
     ];
     for gap in 0..=6 {
         for minor in 1..=3 {

@@ -22,10 +22,11 @@ impl App {
         }
     }
 
-    /// After screens came off: uncovers what shows again, bottom first, unless
-    /// all were overlays, which hid nothing. Going home pops many and calls
-    /// this once, so the screens between are never woken to be dropped; a
-    /// replacement goes where the finished screen was, and calls neither.
+    /// After screens came off and were dropped: uncovers what shows again,
+    /// bottom first, unless all were overlays, which hid nothing. Going home
+    /// pops many and calls this once, so the screens between are never woken
+    /// to be dropped; a replacement goes where the finished screen was, and
+    /// calls neither.
     pub(super) fn uncover_after(&mut self, popped_overlay: bool) {
         if !popped_overlay {
             self.tell_showing(false);

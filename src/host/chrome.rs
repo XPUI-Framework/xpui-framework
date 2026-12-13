@@ -68,6 +68,22 @@ pub enum ThemeMetric {
     /// the larger of the two or a heading reads as belonging to whatever sits
     /// above it.
     SpacingSmall = 16,
+    /// How many pixels wide a line is drawn where neither it nor a
+    /// [`line_width`](crate::Modifiers::line_width) round it sets a width: a bar
+    /// button's glyph, a [`Path`](crate::Path) with no width of its own. 0
+    /// is read as 1.
+    Stroke = 17,
+    /// How a selection is marked where neither the app nor a
+    /// [`selection_style`](crate::Modifiers::selection_style) round it sets
+    /// one: its shape, fill and stroke, as
+    /// [`SelectionStyle::metric`](crate::SelectionStyle::metric) answers
+    /// them. 0, with [`SelectionOffset`](ThemeMetric::SelectionOffset) 0,
+    /// is the highlight.
+    Selection = 18,
+    /// The rest of the theme's selection mark: how far outside a view's
+    /// bounds it reaches on each side, as
+    /// [`SelectionStyle::metric`](crate::SelectionStyle::metric) answers it.
+    SelectionOffset = 19,
 }
 
 /// What the keys will do to a control next, so a person can see it: a value
@@ -216,6 +232,15 @@ pub enum Hint {
     /// Over Back while a control is open — the key that would otherwise leave
     /// the screen.
     Cancel,
+    /// The host's word for the key that moves the focus left.
+    ///
+    /// Over Previous while the focus walks a row, as it walks a
+    /// [`TabBar`](crate::TabBar)'s cells, where the slot's own word says Up.
+    Left,
+    /// The host's word for the key that moves the focus right.
+    ///
+    /// Over Next while the focus walks a row.
+    Right,
 }
 
 impl Hint {
@@ -228,7 +253,9 @@ impl Hint {
     /// [`word`](Hint::word) says which.
     pub fn label(&self) -> Option<&str> {
         match self {
-            Hint::Standard | Hint::Edit | Hint::Done | Hint::Cancel => None,
+            Hint::Standard | Hint::Edit | Hint::Done | Hint::Cancel | Hint::Left | Hint::Right => {
+                None
+            }
             Hint::None => Some(""),
             Hint::Text(text) => Some(text),
         }
@@ -245,6 +272,8 @@ impl Hint {
             Hint::Edit => HintWord::Edit,
             Hint::Done => HintWord::Done,
             Hint::Cancel => HintWord::Cancel,
+            Hint::Left => HintWord::Left,
+            Hint::Right => HintWord::Right,
             Hint::Standard | Hint::None | Hint::Text(_) => HintWord::Standard,
         }
     }
@@ -253,9 +282,13 @@ impl Hint {
 /// Which of a host's own words a hint slot is asking for.
 ///
 /// The four standard labels are chosen by the key a slot sits over — Back,
-/// Select, Up, Down. These three are chosen by what the framework is *doing*,
+/// Select, Up, Down. The rest are chosen by what the framework is *doing*,
 /// and no key implies them.
+///
+/// **More may come.** A host's `match` ends in an arm that draws the slot's
+/// standard label, the safe word for one it does not know yet.
 #[repr(u8)]
+#[non_exhaustive]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum HintWord {
     /// Whatever this slot's key is normally called.
@@ -269,6 +302,13 @@ pub enum HintWord {
     /// "Leave it as you found it" — over Back while a value is open, where Back
     /// would otherwise leave the screen.
     Cancel = 3,
+    /// "This key moves the focus left" — over Previous while the focus walks a
+    /// row, such as a tab bar's cells, where Up would send a person looking
+    /// for a row above.
+    Left = 4,
+    /// "This key moves the focus right" — over Next while the focus walks a
+    /// row.
+    Right = 5,
 }
 
 /// Set whenever a repaint is asked for, and cleared when one happens.
@@ -294,7 +334,11 @@ pub(crate) fn needs_paint() -> bool {
     NEEDS_PAINT.load(Ordering::Relaxed)
 }
 
-/// Marks the pending repaint as satisfied.
+/// Marks the pending repaint as satisfied. A paint begins: what was drawn
+/// over the panel outside one, a network sign or a shown popup, is drawn
+/// over now.
 pub(crate) fn clear_needs_paint() {
     NEEDS_PAINT.store(false, Ordering::Relaxed);
+    super::network::painting();
+    crate::widgets::popup::painting();
 }

@@ -3,21 +3,19 @@
 use alloc::boxed::Box;
 
 use crate::geometry::{Insets, Point, Size};
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::view::engine::Seal;
+use crate::view::{Interactions, Node, Stacking, View};
 
-/// Surrounds a child with empty space.
+/// Surrounds a child with empty space: what
+/// [`padding`](crate::Modifiers::padding) and
+/// [`margin`](crate::Modifiers::margin) return, the one way to build it.
 ///
 /// ```rust
-/// # use xpui::{Padding, Text};
+/// # use xpui::modified::Padding;
+/// # use xpui::{Insets, Modifiers, Text};
 /// # xpui::testing::install();
-/// # let content = Text::new("Body");
-/// # let _: Padding<()> =
-/// Padding::all(content, 12)
-/// # ;
-/// # let content = Text::new("Body");
-/// # let _: Padding<()> =
-/// Padding::symmetric(content, 16, 8)
-/// # ;
+/// let _: Padding<()> = Text::new("Body").padding(12);
+/// let _: Padding<()> = Text::new("Body").padding(Insets::symmetric(16, 8));
 /// ```
 pub struct Padding<'a, M> {
     child: Box<dyn Node<M> + 'a>,
@@ -26,29 +24,13 @@ pub struct Padding<'a, M> {
 }
 
 impl<'a, M> Padding<'a, M> {
-    /// The same inset on every edge.
-    pub fn all(child: impl Element<M> + 'a, inset: i32) -> Self
-    where
-        M: 'static,
-    {
-        Padding::new(child, Insets::all(inset))
-    }
-
-    /// Independent horizontal and vertical insets.
-    pub fn symmetric(child: impl Element<M> + 'a, horizontal: i32, vertical: i32) -> Self
-    where
-        M: 'static,
-    {
-        Padding::new(child, Insets::symmetric(horizontal, vertical))
-    }
-
     /// `child` inset by `insets`.
-    pub fn new(child: impl Element<M> + 'a, insets: Insets) -> Self
+    pub(crate) fn new(child: impl View<M> + 'a, insets: Insets) -> Self
     where
         M: 'static,
     {
         Padding {
-            child: Box::new(Element::lower(child)),
+            child: Node::into_box(View::lower(child, Seal)),
             insets,
             measured: Size::ZERO,
         }
@@ -80,6 +62,7 @@ impl<M> Node<M> for Padding<'_, M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::layout::end_outline();
         self.child.render(self.child_origin(origin));
     }
 
@@ -95,11 +78,9 @@ impl<M> Node<M> for Padding<'_, M> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::AnElement<M> for Padding<'_, M> {}
-impl<M> Element<M> for Padding<'_, M> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M> View<M> for Padding<'_, M> {
+    crate::view::primitive!(M);
 }
+
+#[cfg(test)]
+mod tests;

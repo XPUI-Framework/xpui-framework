@@ -49,16 +49,18 @@ impl Renderer {
     }
 }
 
-/// Whether the clip in force hides all of `rect`: what scrolled out of sight
-/// is not there to read, so it is not reported. A rect the clip only cuts is
-/// reported whole; the host knows its clip.
+/// What of `rect` the clip in force shows, or `None` when it hides all of
+/// it: what scrolled out of sight is not there to read, so it is not
+/// reported, and a rect the clip cuts is reported as far as it shows, so a
+/// test never finds or taps the part off screen.
 #[cfg(feature = "inspect")]
-pub(super) fn hides(rect: Rect) -> bool {
+pub(super) fn shown(rect: Rect) -> Option<Rect> {
     match clips::depth().min(CLIP_DEPTH) {
-        0 => false,
-        remembered => intersection(rect, clips::get(remembered - 1))
-            .size
-            .is_empty(),
+        0 => Some(rect),
+        remembered => {
+            let shown = intersection(rect, clips::get(remembered - 1));
+            (!shown.size.is_empty()).then_some(shown)
+        }
     }
 }
 
@@ -66,11 +68,11 @@ pub(super) fn hides(rect: Rect) -> bool {
 const CLIP_DEPTH: usize = 8;
 
 /// What two rects share; zero-sized where they do not meet.
-fn intersection(a: Rect, b: Rect) -> Rect {
-    let left = a.x().max(b.x());
-    let top = a.y().max(b.y());
-    let right = a.right().min(b.right());
-    let bottom = a.bottom().min(b.bottom());
+fn intersection(first: Rect, second: Rect) -> Rect {
+    let left = first.x().max(second.x());
+    let top = first.y().max(second.y());
+    let right = first.right().min(second.right());
+    let bottom = first.bottom().min(second.bottom());
     Rect::new(left, top, (right - left).max(0), (bottom - top).max(0))
 }
 
@@ -156,8 +158,9 @@ mod tests {
 
     /// What the clip hides entirely is not reported: a row scrolled out of a
     /// scroll view is not there to read, and dessen would report it at 0,0
-    /// with no size. A row the clip only cuts is reported, and so is anything
-    /// once the clip is lifted.
+    /// with no size. A row the clip only cuts is reported as far as the clip
+    /// shows it, so a test taps its middle on screen; anything once the clip
+    /// is lifted is reported whole.
     #[cfg(feature = "inspect")]
     #[test]
     fn what_the_clip_hides_is_not_reported() {
@@ -170,11 +173,18 @@ mod tests {
         Renderer::clear_clip();
         Renderer::describe("row", Rect::new(0, 20, 200, 40), "unclipped", &[]);
 
-        let labels: alloc::vec::Vec<_> = testing::reports()
+        let reports: alloc::vec::Vec<_> = testing::descriptions()
             .into_iter()
-            .map(|report| report.label)
+            .map(|report| (report.label, report.rect))
             .collect();
-        assert_eq!(labels, ["cut", "inside", "unclipped"]);
+        assert_eq!(
+            reports,
+            [
+                ("cut".into(), Rect::new(0, 100, 200, 20)),
+                ("inside".into(), Rect::new(0, 120, 200, 40)),
+                ("unclipped".into(), Rect::new(0, 20, 200, 40)),
+            ]
+        );
     }
 
     #[test]
@@ -228,7 +238,7 @@ mod tests {
         let clips = testing::clips();
         assert_eq!(
             &clips[..10],
-            (0..10).map(|l| Some(nested(l))).collect::<Vec<_>>()
+            (0..10).map(|level| Some(nested(level))).collect::<Vec<_>>()
         );
         assert_eq!(
             clips[10],

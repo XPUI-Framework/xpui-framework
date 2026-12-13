@@ -3,12 +3,12 @@
 
 #![cfg(feature = "inspect")]
 
+use xpui::NATURAL;
 use xpui::screen::{Driver, Runtime};
-use xpui::testing::Node;
-use xpui::testing::{self, Report};
+use xpui::testing::{self, Described, Interactions, Node};
 use xpui::{
-    Badge, BadgeState, Button, Element, ForEach, InputMask, Interactions, Modifiers, PagedView,
-    Paging, Point, PushButton, Screen, Size, Text, View, ViewExt, hstack, vstack,
+    Badge, BadgeState, Button, ForEach, InputMask, Key, Modifiers, PagedView, Paging, Point,
+    Screen, Size, Text, View, hstack, vstack,
 };
 
 /// The model the screen owns and every row reads.
@@ -27,10 +27,8 @@ struct BookRow<'a, M> {
     on_open: fn(usize) -> M,
 }
 
-impl<M: Clone + 'static> View for BookRow<'_, M> {
-    type Message = M;
-
-    fn body(self) -> impl Element<M> {
+impl<M: Clone + 'static> View<M> for BookRow<'_, M> {
+    fn body(self) -> impl View<M> {
         let state = match self.book.read {
             100 => BadgeState::Done,
             _ => BadgeState::Todo,
@@ -38,7 +36,7 @@ impl<M: Clone + 'static> View for BookRow<'_, M> {
         hstack![8;
             Text::new(self.book.title),
             Badge::new(format!("{}%", self.book.read)).state(state),
-            PushButton::new("Open", (self.on_open)(self.index)),
+            Button::new("Open", (self.on_open)(self.index)),
         ]
     }
 }
@@ -56,7 +54,7 @@ struct Library {
 impl Library {
     /// A part of the screen's body built by a method of its own, borrowing
     /// the screen as the body does.
-    fn header(&self) -> impl Element<Msg> {
+    fn header(&self) -> impl View<Msg> {
         Text::new(format!("{} books", self.shelf.len())).bold()
     }
 }
@@ -64,7 +62,7 @@ impl Library {
 impl Screen for Library {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         vstack![12;
             self.header(),
             ForEach::new(self.shelf.iter().enumerate(), |(index, book)| BookRow {
@@ -98,13 +96,13 @@ fn library() -> Library {
     }
 }
 
-fn painted(runtime: &mut Runtime<Library>) -> Vec<Report> {
+fn painted(runtime: &mut Runtime<Library>) -> Vec<Described> {
     testing::reset();
     runtime.render();
-    testing::reports()
+    testing::descriptions()
 }
 
-fn of_kind<'r>(reports: &'r [Report], kind: &str) -> Vec<&'r Report> {
+fn of_kind<'r>(reports: &'r [Described], kind: &str) -> Vec<&'r Described> {
     reports
         .iter()
         .filter(|report| report.kind == kind)
@@ -156,8 +154,8 @@ fn the_callback_the_parent_chose_reaches_its_update_by_key() {
     let mut runtime = Runtime::new(library());
     runtime.render();
 
-    testing::press(Button::Down);
-    runtime.loop_();
+    testing::press(Key::Down);
+    runtime.run_loop();
     let reports = painted(&mut runtime);
     let focused: Vec<_> = of_kind(&reports, "button")
         .iter()
@@ -169,8 +167,8 @@ fn the_callback_the_parent_chose_reaches_its_update_by_key() {
         "focus moved to the second row"
     );
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     assert_eq!(runtime.screen().opened, [1]);
 }
 
@@ -179,12 +177,12 @@ fn a_tap_on_a_rows_button_sends_that_rows_message() {
     testing::install();
     testing::reset();
     let screen = library();
-    let mut tree = Element::lower(screen.body());
+    let mut tree = testing::lower(screen.body());
     tree.measure(testing::screen());
     let mut out = Interactions::new(0);
     tree.interactions(Point::ORIGIN, &mut out);
     tree.render(Point::ORIGIN);
-    let reports = testing::reports();
+    let reports = testing::descriptions();
 
     let second = of_kind(&reports, "button")[1].rect;
     let centre = Point::new(
@@ -217,11 +215,11 @@ fn a_rows_own_message_arrives_with_its_index() {
     testing::reset();
     let row = |index: usize| {
         Text::new("Remove")
-            .frame(200, 40)
+            .frame(NATURAL.width(200).height(40))
             .on_tap(RowMsg::Remove)
             .map_with(index, ShelfMsg::Row)
     };
-    let mut tree = Element::lower(vstack![0; row(0), row(1), row(2)]);
+    let mut tree = testing::lower(vstack![0; row(0), row(1), row(2)]);
     tree.measure(testing::screen());
     let mut out = Interactions::new(0);
     tree.interactions(Point::ORIGIN, &mut out);

@@ -1,7 +1,7 @@
 //! Makes any view absorb the space its siblings leave.
 
 use crate::geometry::{Point, Size};
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::view::{Interactions, Node, Stacking, View};
 
 /// Makes any view absorb leftover space along its parent's stacking axis.
 ///
@@ -60,11 +60,6 @@ impl<V: Node<M>, M> Node<M> for Flexible<V> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M> crate::view::engine::AnElement<M> for Flexible<V> {}
-impl<V: Node<M>, M> Element<M> for Flexible<V> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<V: Node<M>, M> View<M> for Flexible<V> {
+    crate::view::primitive!(M);
 }

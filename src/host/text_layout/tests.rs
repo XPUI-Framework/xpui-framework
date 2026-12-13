@@ -1,7 +1,7 @@
 //! Fitting and wrapping against the fake's fixed advance: 6 px a character
 //! in the interface face.
 
-use super::{ELLIPSIS, fit, next_line};
+use super::{ELLIPSIS, fit, next_char, next_line};
 use crate::host::Font;
 use crate::testing;
 
@@ -51,4 +51,15 @@ fn a_word_wider_than_the_line_is_broken_where_it_stops_fitting() {
 #[test]
 fn the_ellipsis_is_one_character() {
     assert_eq!(ELLIPSIS.chars().count(), 1);
+}
+
+#[test]
+fn the_next_character_is_as_long_as_its_encoding() {
+    let text = "aé€😀";
+    let mut at = 0;
+    for expected in ['a', 'é', '€', '😀'] {
+        assert_eq!(next_char(text, at), expected.len_utf8(), "at {at}");
+        at += expected.len_utf8();
+    }
+    assert_eq!(next_char(text, at), 0, "nothing past the end");
 }

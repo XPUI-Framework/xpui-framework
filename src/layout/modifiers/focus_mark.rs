@@ -2,7 +2,7 @@
 //! no style describes.
 
 use crate::geometry::{Point, Rect, Size};
-use crate::view::{Element, Interactions, Node, Stacking};
+use crate::view::{Interactions, Node, Stacking, View};
 use crate::widgets::Pen;
 
 /// A view that hands whether something inside it holds the key focus to a
@@ -15,9 +15,10 @@ use crate::widgets::Pen;
 /// cursor from [`GridCell::selected`](crate::GridCell::selected) instead.
 ///
 /// ```rust
-/// # use xpui::{Ink, Modifiers, Pen, Rect, Shape, Text};
+/// # use xpui::prelude::*;
+/// # use xpui::{Pen, Rect};
 /// # xpui::testing::install();
-/// Modifiers::<u8>::frame(Text::new("4"), 60, 60)
+/// Modifiers::<u8>::frame(Text::new("4"), NATURAL.width(60).height(60))
 ///     .on_tap(4)
 ///     .focus_mark(|pen: &Pen, bounds: Rect, focused: bool| {
 ///         if focused {
@@ -77,11 +78,6 @@ impl<V: Node<M>, M, F: Fn(&Pen, Rect, bool)> Node<M> for FocusMark<V, F> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<V: Node<M>, M, F: Fn(&Pen, Rect, bool)> crate::view::engine::AnElement<M> for FocusMark<V, F> {}
-impl<V: Node<M>, M, F: Fn(&Pen, Rect, bool)> Element<M> for FocusMark<V, F> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<V: Node<M>, M, F: Fn(&Pen, Rect, bool)> View<M> for FocusMark<V, F> {
+    crate::view::primitive!(M);
 }

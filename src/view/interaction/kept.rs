@@ -11,22 +11,24 @@ use crate::view::Trigger;
 /// comparable, and the runtime that keeps this is not generic over one.
 #[derive(PartialEq, Debug)]
 pub(crate) struct Regions {
-    /// The focus, scroll and open edit the table was built with: the three
-    /// things the runtime owns that a tree reads.
-    built_for: (usize, i32, Option<i32>),
+    /// The focus, scroll and open edit the table was built with, the three
+    /// things the runtime owns that a tree reads, and whether the network
+    /// sign showed: the bar cuts its title, and the way back, to its room.
+    built_for: (usize, i32, Option<i32>, bool),
     /// Each region's rectangle, mask and kind of trigger, in order.
-    items: Vec<(Rect, u8, u8)>,
+    items: Vec<(Rect, u16, u8)>,
     focusable: usize,
     captured: Option<usize>,
     capture_identity: u32,
-    viewport: Option<(Rect, i32)>,
+    viewport: Option<super::scrolling::Viewport>,
 }
 
 impl Regions {
     /// Whether these were declared with focus at `focus`, the content
-    /// scrolled by `scroll` and `editing` open.
+    /// scrolled by `scroll`, `editing` open and the network sign as it
+    /// shows now.
     pub(crate) fn built_for(&self, focus: usize, scroll: i32, editing: Option<i32>) -> bool {
-        self.built_for == (focus, scroll, editing)
+        self.built_for == (focus, scroll, editing, signed())
     }
 }
 
@@ -40,7 +42,7 @@ impl<M> Interactions<M> {
             Trigger::Back => 3,
         };
         Regions {
-            built_for: (self.focus, self.scroll, self.editing),
+            built_for: (self.focus, self.scroll, self.editing, signed()),
             items: self
                 .items
                 .iter()
@@ -52,4 +54,9 @@ impl<M> Interactions<M> {
             viewport: self.viewport,
         }
     }
+}
+
+/// Whether the network sign shows in a bar laid out now.
+fn signed() -> bool {
+    crate::host::network::activity().is_some()
 }

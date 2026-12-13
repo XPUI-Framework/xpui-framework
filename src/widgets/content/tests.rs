@@ -16,7 +16,10 @@ fn drawn<M>(view: &mut impl Node<M>, offered: Size) -> (Size, Vec<String>) {
 }
 
 fn texts(lines: &[String]) -> Vec<&String> {
-    lines.iter().filter(|l| l.starts_with("text")).collect()
+    lines
+        .iter()
+        .filter(|line| line.starts_with("text"))
+        .collect()
 }
 
 #[test]
@@ -39,7 +42,7 @@ fn a_progress_view_reserves_room_for_100_percent_and_right_aligns_its_figure() {
 
 #[test]
 fn a_progress_view_with_an_empty_label_is_the_bar_alone() {
-    let mut bar = testing::lower::<()>(ProgressView::new(1, 4).label(""));
+    let mut bar = testing::lower::<()>(ProgressView::value(1, 4).label(""));
     let (size, lines) = drawn::<()>(&mut bar, Size::new(300, 100));
     // As tall as the bar (6 on the fake), not a small line, and as wide as
     // offered, with no room or gap kept for a figure.
@@ -59,7 +62,7 @@ fn a_progress_view_with_no_room_left_for_its_bar_draws_none() {
         Size::new(10, 100),
     );
     assert!(
-        !lines.iter().any(|l| l.starts_with("progress")),
+        !lines.iter().any(|line| line.starts_with("progress")),
         "{lines:?}"
     );
 }
@@ -89,10 +92,67 @@ fn a_progress_view_is_never_wider_than_offered() {
 
 #[test]
 fn a_progress_view_figure_never_overflows_32_bits() {
-    let view = ProgressView::<()>::new(3_000_000_000, 4_000_000_000);
+    let view = ProgressView::value(3_000_000_000, 4_000_000_000);
     assert_eq!(view.percentage(), 75);
-    assert_eq!(ProgressView::<()>::new(5, 0).percentage(), 0);
-    assert_eq!(ProgressView::<()>::new(9, 4).percentage(), 100);
+    assert_eq!(ProgressView::value(5, 0).percentage(), 0);
+    assert_eq!(ProgressView::value(9, 4).percentage(), 100);
+}
+
+/// With no value, a ring as tall and as wide as a line of body text: three
+/// dots filled, the five before them outlined, and no figure.
+#[test]
+fn a_progress_view_with_no_value_is_a_ring() {
+    let side = super::progress_view::Ring::side();
+    let (size, lines) = drawn(
+        &mut testing::lower::<()>(ProgressView::new()),
+        Size::new(300, 100),
+    );
+    assert_eq!(size, Size::new(side, side));
+    let filled = lines
+        .iter()
+        .filter(|line| line.contains("circle fill"))
+        .count();
+    let outlined = lines
+        .iter()
+        .filter(|line| line.contains("circle stroke=1"))
+        .count();
+    assert_eq!((filled, outlined), (3, 5), "{lines:?}");
+    assert!(texts(&lines).is_empty(), "{lines:?}");
+}
+
+/// A step turns the inked dots one place on, clockwise: two of the three
+/// stay inked and the top one joins them; eight steps go round once.
+#[test]
+fn a_step_moves_the_ring_s_inked_dots_on() {
+    let inked = |step| {
+        let ring = ProgressView::new().step(step);
+        let (_, lines) = drawn(&mut testing::lower::<()>(ring), Size::new(300, 100));
+        let mut inked: alloc::vec::Vec<_> = lines
+            .into_iter()
+            .filter(|line| line.contains("circle fill"))
+            .collect();
+        inked.sort();
+        inked
+    };
+    let (still, moved) = (inked(0), inked(1));
+    assert_eq!(moved.len(), 3, "{moved:?}");
+    let kept = moved.iter().filter(|dot| still.contains(dot)).count();
+    assert_eq!(kept, 2, "one dot on: {still:?} -> {moved:?}");
+    assert_eq!(inked(8), still, "eight steps go round once");
+    assert_eq!(inked(9), moved);
+}
+
+/// A ring's label goes after it.
+#[test]
+fn a_ring_with_a_label_has_it_after_the_ring() {
+    let side = super::progress_view::Ring::side();
+    let (size, lines) = drawn(
+        &mut testing::lower::<()>(ProgressView::new().label("Opening")),
+        Size::new(300, 100),
+    );
+    let label = texts(&lines);
+    assert_eq!(label.len(), 1, "{lines:?}");
+    assert!(size.width > side + 8, "{size:?}");
 }
 
 #[test]
@@ -105,11 +165,11 @@ fn labeled_content_puts_the_value_on_the_trailing_edge_and_cuts_the_title() {
     assert!(
         texts
             .iter()
-            .any(|l| l.starts_with("text        (80,20) \"1,204\"")),
+            .any(|line| line.starts_with("text        (80,20) \"1,204\"")),
         "{texts:?}"
     );
     assert!(
-        texts.iter().any(|l| l.contains('…')),
+        texts.iter().any(|line| line.contains('…')),
         "the title was cut: {texts:?}"
     );
     // A short title leaves a gap: the value stays on the trailing edge.
@@ -120,8 +180,34 @@ fn labeled_content_puts_the_value_on_the_trailing_edge_and_cuts_the_title() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("text        (80,20) \"1,204\"")),
+            .any(|line| line.starts_with("text        (80,20) \"1,204\"")),
         "{lines:?}"
+    );
+}
+
+/// A short title leaves its room to a long value: the value is not held to
+/// half the line, and is cut only where the title begins.
+#[test]
+fn labeled_content_gives_a_long_value_what_a_short_title_leaves() {
+    // "Port" is 24 wide; the value is cut, so it keeps twice the 8-pixel
+    // gap and has 200 - 24 - 16 = 160, past half.
+    let mut row = testing::lower::<()>(LabeledContent::new(
+        "Port",
+        "opds.example.org/catalog/root/v2/all",
+    ));
+    let (_, lines) = drawn::<()>(&mut row, Size::new(200, 100));
+    let texts = texts(&lines);
+    assert!(
+        texts
+            .iter()
+            .any(|line| line.starts_with("text        (10,20) \"Port\"")),
+        "the title whole: {texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|line| line.starts_with("text        (50,20) \"opds")),
+        "the value starts a clear gap after it: {texts:?}"
     );
 }
 
@@ -150,17 +236,17 @@ fn a_group_box_frames_its_caption_and_content() {
     assert_eq!(size, Size::new(200, 2 * pad + head + 17));
     assert!(lines[0].starts_with("shape       (10,20 200x"), "{lines:?}");
     let texts = texts(&lines);
-    assert!(texts.iter().any(|l| l.starts_with(&format!(
+    assert!(texts.iter().any(|line| line.starts_with(&format!(
         "text        ({},{}) \"Reading now\"",
         10 + pad,
         20 + pad
     ))));
-    assert!(texts.iter().any(|l| l.starts_with(&format!(
+    assert!(texts.iter().any(|line| line.starts_with(&format!(
         "text        ({},{}) \"3\"",
         10 + 200 - pad - 6,
         20 + pad
     ))));
-    assert!(texts.iter().any(|l| l.starts_with(&format!(
+    assert!(texts.iter().any(|line| line.starts_with(&format!(
         "text        ({},{}) \"Middlemarch\"",
         10 + pad,
         20 + pad + head
@@ -195,4 +281,16 @@ fn a_group_box_with_no_caption_is_a_card_with_no_caption_row() {
         "the padding and the content, no head"
     );
     assert_eq!(texts(&lines).len(), 1, "{lines:?}");
+}
+
+/// A bar and its figure are held in place, not boxed in a stack, and a
+/// percentage and its room are borrowed: a page of bars puts nothing of
+/// theirs on the heap. (With `inspect`, its report holds the numbers as text.)
+#[test]
+#[cfg(not(feature = "inspect"))]
+fn a_progress_view_puts_nothing_on_the_heap() {
+    use crate::testing::allocations::allocations;
+    testing::install();
+    let view = ProgressView::value(1, 4);
+    assert_eq!(allocations(|| drop(testing::lower::<()>(view))), 0);
 }

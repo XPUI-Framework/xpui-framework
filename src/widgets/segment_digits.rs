@@ -1,11 +1,9 @@
 //! A number in seven-segment digits, drawn from filled rectangles.
 
-use core::marker::PhantomData;
-
 use crate::geometry::{Point, Rect, Size};
-use crate::host::{Font, Ink, Renderer};
-use crate::layout::{Modifiers, Report, UNBOUNDED};
-use crate::view::{Element, View};
+use crate::host::{Font, Ink, Renderer, Shape};
+use crate::layout::{Description, INFINITY, Modifiers};
+use crate::view::View;
 use crate::widgets::{Canvas, Pen};
 
 /// Segments lit for 0 to 9: bit 0 the top, then clockwise, bit 6 the middle.
@@ -26,33 +24,30 @@ const SEGMENTS: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f
 /// # xpui::testing::install();
 /// let _: VStack<()> = vstack![8;
 ///     SegmentDigits::new(42),
-///     SegmentDigits::new(7).digit_width(24).stroke(5).foreground(Ink::Grey),
+///     SegmentDigits::new(7).digit_width(24).thickness(5).foreground(Ink::Grey),
 ///     SegmentDigits::new(7).min_digits(3),
 /// ];
 /// ```
-pub struct SegmentDigits<M> {
+pub struct SegmentDigits {
     value: u32,
     width: Option<i32>,
     /// How many digits the size is worked out for, at least.
     min_digits: i32,
-    /// The strokes: `part` / `whole` of the digit's width, at least
-    /// `least` pixels and at most a third; with `whole` 0, `part` pixels.
-    stroke: (i32, i32, i32),
+    /// The strokes' thickness in pixels, or `None` for a fifth of the
+    /// digit's width, at least 3 pixels and at most a third.
+    thickness: Option<i32>,
     ink: Ink,
-    message: PhantomData<fn() -> M>,
 }
 
-impl<M> SegmentDigits<M> {
+impl SegmentDigits {
     /// `value`, in as many digits as it has.
     pub fn new(value: u32) -> Self {
         SegmentDigits {
             value,
             width: None,
             min_digits: 1,
-            // A fifth, at least 3 pixels.
-            stroke: (1, 5, 3),
+            thickness: None,
             ink: Ink::Black,
-            message: PhantomData,
         }
     }
 
@@ -73,23 +68,11 @@ impl<M> SegmentDigits<M> {
         self
     }
 
-    /// Strokes `stroke` pixels thick, rather than a fifth of the digit's
-    /// width (at least 3, but at most a third, so a small digit's openings
-    /// stay open).
-    pub fn stroke(mut self, stroke: i32) -> Self {
-        self.stroke = (stroke.max(1), 0, 0);
-        self
-    }
-
-    /// Strokes `part` / `whole` of the digit's width thick, so the weight
-    /// keeps to the size: a heavy clue at a third, a light entry at a
-    /// seventh, on every panel. At least 2 pixels, but at most a third of
-    /// the width, so the openings stay open; `whole` of zero or less leaves
-    /// the default.
-    pub fn stroke_fraction(mut self, part: i32, whole: i32) -> Self {
-        if whole > 0 {
-            self.stroke = (part, whole, 2);
-        }
+    /// Draws its segments `thickness` pixels thick, rather than a fifth of
+    /// the digit's width (at least 3, but at most a third, so a small
+    /// digit's openings stay open).
+    pub fn thickness(mut self, thickness: i32) -> Self {
+        self.thickness = Some(thickness.max(1));
         self
     }
 
@@ -115,11 +98,11 @@ fn span(count: i32, digit: i32) -> i32 {
     count * digit + (count - 1) * (digit / 4)
 }
 
-/// How the digits are drawn: their stroke, as [`SegmentDigits`] keeps it,
-/// and their ink.
+/// How the digits are drawn: their thickness, as [`SegmentDigits`] keeps
+/// it, and their ink.
 #[derive(Clone, Copy)]
 struct Look {
-    stroke: (i32, i32, i32),
+    thickness: Option<i32>,
     ink: Ink,
 }
 
@@ -131,6 +114,7 @@ impl Look {
             Ink::Black => Renderer::fill_rect(rect, true),
             Ink::White => Renderer::fill_rect(rect, false),
             Ink::Grey => Renderer::fill_rect_dither(rect, true),
+            Ink::LightGrey => Renderer::fill_shape(rect, Shape::Rect, Ink::LightGrey),
         }
     }
 
@@ -139,10 +123,9 @@ impl Look {
         let (left, top) = (origin.x, origin.y);
         // Two strokes and the opening between them: never thicker than the
         // opening, so an 8 stays an 8 below 9 px.
-        let (part, whole, least) = self.stroke;
-        let thick = match whole {
-            0 => part,
-            _ => (width * part / whole).max(least).min(width / 3),
+        let thick = match self.thickness {
+            Some(thickness) => thickness,
+            None => (width / 5).max(3).min(width / 3),
         }
         .min(width / 2)
         .max(1);
@@ -164,12 +147,10 @@ impl Look {
     }
 }
 
-impl<M> View for SegmentDigits<M> {
-    type Message = M;
-
+impl<M> View<M> for SegmentDigits {
     /// The digits on a canvas sized to them: as large as fits what it is
     /// offered, or as [`digit_width`](SegmentDigits::digit_width) says.
-    fn body(self) -> impl Element<M> {
+    fn body(self) -> impl View<M> {
         let value = self.value;
         // The number is written out only for a report there is to read.
         #[cfg(feature = "inspect")]
@@ -178,9 +159,9 @@ impl<M> View for SegmentDigits<M> {
         let label = number.as_str();
         #[cfg(not(feature = "inspect"))]
         let label = "";
-        let report = Report::new("text", label).state("font", "digits");
+        let report = Description::new("text", label).state("font", "digits");
         let look = Look {
-            stroke: self.stroke,
+            thickness: self.thickness,
             ink: self.ink,
         };
         let (fixed, least) = (self.width, count(value).max(self.min_digits));
@@ -212,7 +193,7 @@ impl<M> View for SegmentDigits<M> {
                 digit => Size::new(span(count(value), digit), 2 * digit),
             },
         )
-        .report(report)
+        .describe(report)
     }
 }
 
@@ -220,14 +201,14 @@ impl<M> View for SegmentDigits<M> {
 /// fit `available`; on an unbounded space, half a line of interface text.
 fn digit_width(fixed: Option<i32>, least: i32, available: Size) -> i32 {
     let mut digit = fixed.unwrap_or_else(|| {
-        let tall = if available.height >= UNBOUNDED {
+        let tall = if available.height >= INFINITY {
             i32::MAX
         } else {
             available.height / 2
         };
         // `span(least, w) <= width` for the largest `w`, with the gap a
         // quarter of a digit: w * (5 * least - 1) / 4 <= width.
-        let wide = if available.width >= UNBOUNDED {
+        let wide = if available.width >= INFINITY {
             i32::MAX
         } else {
             available.width * 4 / (5 * least - 1)
@@ -239,7 +220,7 @@ fn digit_width(fixed: Option<i32>, least: i32, available: Size) -> i32 {
     });
     // Never wider than it was told to be, now that the gaps are rounded.
     while digit > 0
-        && available.width < UNBOUNDED
+        && available.width < INFINITY
         && span(least, digit) > available.width
         && fixed.is_none()
     {

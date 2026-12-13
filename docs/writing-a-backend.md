@@ -145,14 +145,14 @@ You do not need the panel to know the backend is right:
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{App, NavigationScreen, Text, Element, testing, vstack};
+use xpui::{App, NavigationScreen, Text, View, testing, vstack};
 use xpui::testing::Node;
 
 struct Sleep;
 
 impl Screen for Sleep {
     type Message = ();
-    fn body(&self) -> impl Element<Self::Message> {
+    fn body(&self) -> impl View<Self::Message> {
         NavigationScreen::new(vstack![14; Text::new("Sleep after")]).title("Sleep timer")
     }
     fn update(&mut self, _message: Self::Message) {}

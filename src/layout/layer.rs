@@ -10,20 +10,15 @@
 //! only for the layers a screen uses.
 
 use crate::geometry::{Point, Rect, Size};
-use crate::view::{Element, Interactions, Node};
+use crate::view::{Interactions, Node, View};
 
-/// Implements `ANode` and `Element` for a layer, which lowers to itself.
-macro_rules! layer_element {
+/// Implements `ANode` and `View` for a layer, which lowers to itself.
+macro_rules! layer_view {
     ($name:ident < $($param:ident),+ >) => {
         #[cfg(not(feature = "engine"))]
         impl<M, $($param: Node<M>),+> crate::view::engine::ANode<M> for $name<$($param),+> {}
-        #[cfg(not(feature = "engine"))]
-        impl<M, $($param: Node<M>),+> crate::view::engine::AnElement<M> for $name<$($param),+> {}
-        impl<M, $($param: Node<M>),+> Element<M> for $name<$($param),+> {
-            #[inline(always)]
-            fn lower(self) -> impl Node<M> {
-                self
-            }
+        impl<M, $($param: Node<M>),+> View<M> for $name<$($param),+> {
+            crate::view::primitive!(M);
         }
     };
 }
@@ -68,13 +63,8 @@ impl<M, A: Area, C: Node<M>> Node<M> for Place<A, C> {
 
 #[cfg(not(feature = "engine"))]
 impl<M, A: Area, C: Node<M>> crate::view::engine::ANode<M> for Place<A, C> {}
-#[cfg(not(feature = "engine"))]
-impl<M, A: Area, C: Node<M>> crate::view::engine::AnElement<M> for Place<A, C> {}
-impl<M, A: Area, C: Node<M>> Element<M> for Place<A, C> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<M, A: Area, C: Node<M>> View<M> for Place<A, C> {
+    crate::view::primitive!(M);
 }
 
 /// The second view over the child, both offered all there is: measured,
@@ -104,7 +94,7 @@ impl<M, C: Node<M>, S: Node<M>> Node<M> for Over<C, S> {
         self.second.interactions(origin, out);
     }
 }
-layer_element!(Over<C, S>);
+layer_view!(Over<C, S>);
 
 /// The second view behind the child: measured and declared after it, drawn
 /// before it, and its controls step aside while the child holds a dialog.
@@ -136,35 +126,69 @@ impl<M, C: Node<M>, S: Node<M>> Node<M> for Behind<C, S> {
         }
     }
 }
-layer_element!(Behind<C, S>);
+layer_view!(Behind<C, S>);
 
-/// The second view, if any, the line under the child: centred at the bottom
-/// of all there is, at least `tall` high, `gap` below what the child is
-/// left. Measured and drawn before the child, declared after it, and
-/// stepping aside while the child holds a dialog.
+/// Two lines under the child, if given: `under` centred at the bottom of all
+/// there is, and `second` centred at the bottom of what `under` and a `gap`
+/// leave, at least `tall` high, a line that tall kept with no second view;
+/// the child above, `gap` clear. Measured and drawn before the child,
+/// declared after it, and stepping aside while the child holds a dialog.
+/// One layer for both, so its code is linked once.
 pub(crate) struct Footer<C, S> {
     pub(crate) gap: i32,
     pub(crate) tall: i32,
     pub(crate) child: C,
     pub(crate) second: Option<S>,
     pub(crate) second_at: Point,
+    pub(crate) under: Option<S>,
+    pub(crate) under_at: Point,
+}
+
+/// What a [`Footer`]'s child is offered out of `available` over a second
+/// view `second` big, a line at least `tall` and `gap` between them; and
+/// where the second goes.
+pub(crate) fn over(available: Size, second: Size, gap: i32, tall: i32) -> (Size, Point) {
+    let at = Point::new(
+        (available.width - second.width) / 2,
+        available.height - second.height,
+    );
+    let line = second.height.max(tall);
+    let height = (available.height - line - gap).max(0);
+    (Size::new(available.width, height), at)
+}
+
+/// Measures a [`Footer`]'s `line`, if given, in `room` and puts it at `at`:
+/// what is left above it. Out of line, so both lines share one copy.
+#[inline(never)]
+fn line<M, S: Node<M>>(
+    line: &mut Option<S>,
+    room: Size,
+    gap: i32,
+    tall: i32,
+    at: &mut Point,
+) -> Size {
+    match line {
+        Some(line) => {
+            line.measure(room);
+            let (left, place) = over(room, line.size(), gap, tall);
+            *at = place;
+            left
+        }
+        None if tall > 0 => over(room, Size::ZERO, gap, tall).0,
+        None => room,
+    }
 }
 
 impl<M, C: Node<M>, S: Node<M>> Node<M> for Footer<C, S> {
     fn measure(&mut self, available: Size) {
-        let offer = match &mut self.second {
-            Some(second) => {
-                second.measure(available);
-                let size = second.size();
-                self.second_at = Point::new(
-                    (available.width - size.width) / 2,
-                    available.height - size.height,
-                );
-                let line = size.height.max(self.tall);
-                Size::new(available.width, (available.height - line - self.gap).max(0))
-            }
-            None => available,
-        };
+        let room = line(&mut self.under, available, self.gap, 0, &mut self.under_at);
+        let offer = line(
+            &mut self.second,
+            room,
+            self.gap,
+            self.tall,
+            &mut self.second_at,
+        );
         self.child.measure(offer);
     }
 
@@ -175,6 +199,8 @@ impl<M, C: Node<M>, S: Node<M>> Node<M> for Footer<C, S> {
     fn render(&self, origin: Point) {
         self.second
             .render(origin.offset(self.second_at.x, self.second_at.y));
+        self.under
+            .render(origin.offset(self.under_at.x, self.under_at.y));
         self.child.render(origin);
     }
 
@@ -183,10 +209,12 @@ impl<M, C: Node<M>, S: Node<M>> Node<M> for Footer<C, S> {
         if !out.has_captured() {
             self.second
                 .interactions(origin.offset(self.second_at.x, self.second_at.y), out);
+            self.under
+                .interactions(origin.offset(self.under_at.x, self.under_at.y), out);
         }
     }
 }
-layer_element!(Footer<C, S>);
+layer_view!(Footer<C, S>);
 
 /// The second view, if any, on the right, measured first; the child given
 /// what it leaves, less `GAP` when it takes room.
@@ -232,14 +260,6 @@ impl<M, C: Node<M>, S: Node<M>, const GAP: i32> crate::view::engine::ANode<M>
     for Trailing<C, S, GAP>
 {
 }
-#[cfg(not(feature = "engine"))]
-impl<M, C: Node<M>, S: Node<M>, const GAP: i32> crate::view::engine::AnElement<M>
-    for Trailing<C, S, GAP>
-{
-}
-impl<M, C: Node<M>, S: Node<M>, const GAP: i32> Element<M> for Trailing<C, S, GAP> {
-    #[inline(always)]
-    fn lower(self) -> impl Node<M> {
-        self
-    }
+impl<M, C: Node<M>, S: Node<M>, const GAP: i32> View<M> for Trailing<C, S, GAP> {
+    crate::view::primitive!(M);
 }

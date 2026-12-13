@@ -6,11 +6,11 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use crate::geometry::{Point, Rect, Size};
-use crate::hstack;
-use crate::layout::{Modifiers, Spacer};
-use crate::view::{Element, InputMask, Interactions, Node, Stacking, Trigger, View};
+use crate::layout::{across, end_outline};
+use crate::view::engine::Seal;
+use crate::view::{InputMask, Interactions, Node, Stacking, Trigger, View};
 use crate::widgets::controls::bar_height;
-use crate::widgets::{BackArrow, ButtonStyle, PushButton};
+use crate::widgets::{BackArrow, Button, ButtonStyle};
 
 /// Which page is showing, shared between a screen and its [`PagedView`].
 ///
@@ -18,6 +18,14 @@ use crate::widgets::{BackArrow, ButtonStyle, PushButton};
 /// frame. The view writes back how many pages its content made, so the
 /// screen can turn pages from `on_swipe` or `on_key` without knowing where
 /// they break: [`next`](Paging::next) stops at the last.
+///
+/// ```rust
+/// # use xpui::Paging;
+/// let paging = Paging::new();
+/// assert_eq!((paging.page(), paging.count()), (0, 1));
+/// assert!(!paging.next(), "one page: there is no next");
+/// assert_eq!(paging.page(), 0);
+/// ```
 #[derive(Clone, Default)]
 pub struct Paging(Rc<Cell<(usize, usize)>>);
 
@@ -79,8 +87,8 @@ impl Paging {
 /// messages, it ends in two arrow buttons, and a vertical swipe anywhere
 /// sends the same messages: on, the way the host moves a selection on; at
 /// either end, nothing. Both buttons are always there, the way on first in
-/// the focus order, the one that cannot turn without its capsule. The page
-/// number goes in the bar: hand it the same [`Paging`] with
+/// the focus order, the one that cannot turn idle, without its capsule. The
+/// page number goes in the bar: hand it the same [`Paging`] with
 /// [`NavigationScreen::paging`](crate::NavigationScreen::paging).
 ///
 /// ```rust
@@ -89,7 +97,7 @@ impl Paging {
 /// # #[derive(Clone)] enum Msg { Back, On }
 /// let paging = Paging::new();
 /// # let _: PagedView<Msg> =
-/// PagedView::new(paging.clone(), 8, (1..=40).map(|n| Text::new(xpui::join!("Row ", n))))
+/// PagedView::new(paging.clone(), 8, (1..=40).map(|number| Text::new(xpui::join!("Row ", number))))
 ///     .turns(Msg::Back, Msg::On)
 /// # ;
 /// ```
@@ -109,14 +117,14 @@ pub struct PagedView<'a, M> {
 
 impl<'a, M: Clone + 'static> PagedView<'a, M> {
     /// `items`, `spacing` apart, on the page `paging` says.
-    pub fn new<V: Element<M> + 'a>(
+    pub fn new<V: View<M> + 'a>(
         paging: Paging,
         spacing: i32,
         items: impl IntoIterator<Item = V>,
     ) -> Self {
         let items = items
             .into_iter()
-            .map(|item| Box::new(item.lower()) as Box<dyn Node<M> + 'a>)
+            .map(|item| Node::into_box(item.lower(crate::view::engine::Seal)))
             .collect();
         PagedView {
             paging,
@@ -132,7 +140,7 @@ impl<'a, M: Clone + 'static> PagedView<'a, M> {
     /// Arrow buttons sending `previous` and `next`, and the swipes down and up
     /// that send them too.
     pub fn turns(mut self, previous: M, next: M) -> Self {
-        self.turns = Some((previous, next, Arrows::build));
+        self.turns = Some((previous, next, arrows));
         self
     }
 
@@ -222,16 +230,14 @@ impl<M: Clone + 'static> Node<M> for PagedView<'_, M> {
         // Swipes first, over the whole view: a swipe has no position, and the
         // first claim on the screen takes it.
         if let (Some((previous, next, _)), true) = (&self.turns, self.buttons.is_some()) {
-            let area = Rect::new(
-                origin.x,
-                origin.y,
-                self.measured.width,
-                self.measured.height,
-            );
+            let area = Rect {
+                origin,
+                size: self.measured,
+            };
             // On, the way the host moves a selection forward; at either end
             // the swipe is still held, by a region with no message, so it
             // turns nothing rather than walking the focus.
-            let (page, count) = (self.paging.page(), self.paging.count());
+            let (page, count) = self.paging.state();
             let (on, back) = match crate::host::Input::swipe_moves_selection() {
                 true => (InputMask::SWIPE_DOWN, InputMask::SWIPE_UP),
                 false => (InputMask::SWIPE_UP, InputMask::SWIPE_DOWN),
@@ -257,13 +263,8 @@ impl<M: Clone + 'static> Node<M> for PagedView<'_, M> {
     }
 }
 
-#[cfg(not(feature = "engine"))]
-impl<M: Clone + 'static> crate::view::engine::AnElement<M> for PagedView<'_, M> {}
-impl<M: Clone + 'static> Element<M> for PagedView<'_, M> {
-    #[inline(always)]
-    fn lower(self) -> impl crate::view::Node<M> {
-        self
-    }
+impl<M: Clone + 'static> View<M> for PagedView<'_, M> {
+    crate::view::primitive!(M);
 }
 
 /// What builds the arrows from the two messages, the room offered, and
@@ -271,48 +272,95 @@ impl<M: Clone + 'static> Element<M> for PagedView<'_, M> {
 type BuildArrows<M> = fn(&M, &M, Size, (bool, bool)) -> Box<dyn Node<M>>;
 
 /// The two arrow buttons under the items: the way back at the leading edge,
-/// the way on at the trailing one.
-struct Arrows<M> {
-    back: PushButton<'static, M>,
-    on: PushButton<'static, M>,
+/// the way on at the trailing one. One node holding both, laid out as the
+/// stacks it stands for would lay them, so it draws and declares the same.
+struct Arrows<B> {
+    back: B,
+    on: B,
+    width: i32,
+    /// Whether the page is the first and the last: the arrow that cannot
+    /// turn is idle, and focus does not land on it.
+    ends: (bool, bool),
 }
 
-impl<M: Clone + 'static> Arrows<M> {
-    /// The arrows for `previous` and `next`, measured in `available`. The one
-    /// that cannot turn, at the first or the last page, is drawn without its
-    /// capsule; both stay in the focus order, so Confirm held on one keeps
-    /// turning.
-    fn build(previous: &M, next: &M, available: Size, ends: (bool, bool)) -> Box<dyn Node<M>> {
-        let arrow = |right: bool, message: &M, idle: bool| {
-            let arrow = if right {
-                BackArrow::new().mirrored()
-            } else {
-                BackArrow::new()
-            };
-            let style = if idle {
-                ButtonStyle::Plain
-            } else {
-                ButtonStyle::Bordered
-            };
-            PushButton::label(arrow, message.clone()).style(style)
+/// The arrows for `previous` and `next`, measured in `available`. The one
+/// that cannot turn, at the first or the last page, is drawn without its
+/// capsule and idle; both stay in the focus order, so Confirm held on one
+/// keeps turning and stays at the end.
+fn arrows<M: Clone + 'static>(
+    previous: &M,
+    next: &M,
+    available: Size,
+    ends: (bool, bool),
+) -> Box<dyn Node<M>> {
+    let arrow = |right: bool, message: &M, idle: bool| {
+        let arrow = if right {
+            BackArrow::new().mirrored()
+        } else {
+            BackArrow::new()
         };
-        let arrows = Arrows {
-            back: arrow(false, previous, ends.0),
-            on: arrow(true, next, ends.1),
+        let style = if idle {
+            ButtonStyle::Plain
+        } else {
+            ButtonStyle::Bordered
         };
-        let mut row = Element::lower(arrows);
-        row.measure(available);
-        Box::new(row)
+        View::lower(
+            Button::label(arrow.mark(), message.clone()).style(style),
+            Seal,
+        )
+    };
+    let mut row = Arrows {
+        back: arrow(false, previous, ends.0),
+        on: arrow(true, next, ends.1),
+        width: 0,
+        ends,
+    };
+    row.measure(available);
+    Box::new(row)
+}
+
+#[cfg(not(feature = "engine"))]
+impl<B: Node<M>, M> crate::view::engine::ANode<M> for Arrows<B> {}
+impl<B: Node<M>, M> Node<M> for Arrows<B> {
+    /// The way on across `available`, as a row with a spacer before it; the
+    /// way back in the size that makes, as the row laid behind it.
+    fn measure(&mut self, available: Size) {
+        across::enter(true);
+        self.on.measure(available);
+        across::leave();
+        let on = self.on.size();
+        self.width = available.width.max(on.width);
+        across::enter(true);
+        self.back.measure(Size::new(self.width, on.height));
+        across::leave();
     }
-}
 
-impl<M: Clone + 'static> View for Arrows<M> {
-    type Message = M;
+    fn size(&self) -> Size {
+        Size::new(self.width, self.on.size().height)
+    }
 
-    /// The way on at the trailing edge, with the way back laid behind it at
-    /// the leading one: drawn first, but declared after the way on, so keys
-    /// start on the way on, which on the first page is the only way there is.
-    fn body(self) -> impl Element<M> {
-        hstack![0; Spacer::new(), self.on].background_view(hstack![0; self.back, Spacer::new()])
+    /// The way back first, as the row behind.
+    fn render(&self, origin: Point) {
+        end_outline();
+        self.back.render(origin);
+        end_outline();
+        let on = self.width - self.on.size().width;
+        self.on.render(origin.offset(on, 0));
+    }
+
+    /// The way on first, so keys start on it, which on the first page is the
+    /// only way there is. The one that cannot turn is idle.
+    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
+        let on = self.width - self.on.size().width;
+        let start = out.declared();
+        self.on.interactions(origin.offset(on, 0), out);
+        if self.ends.1 {
+            out.mark_from(start, InputMask::IDLE, false);
+        }
+        let start = out.declared();
+        self.back.interactions(origin, out);
+        if self.ends.0 {
+            out.mark_from(start, InputMask::IDLE, false);
+        }
     }
 }

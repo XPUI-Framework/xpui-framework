@@ -18,9 +18,8 @@ does.
 | | |
 |---|---|
 | [`Spacer`](#spacer) | Absorbs the space its siblings do not use, pushing whatever follows to the far end of the stack. |
-| [`Padding`](#padding) | Surrounds a child with empty space. |
+| [`modified::Padding`](#modifiedpadding) | Surrounds a child with empty space. |
 | [`ScrollView`](#scrollview) | Shows as much of its content as fits, and lets the rest be scrolled to. |
-| [`UNBOUNDED`](#unbounded) | The height offered to content that may be as tall as it likes. |
 
 ## `Spacer`
 
@@ -64,11 +63,13 @@ A spacer that takes whatever its stack has left.
 pub fn new() -> Self
 ```
 
-**See also:** [`VStack`](stacks.md#vstack), [`HStack`](stacks.md#hstack), [`Flexible`](modifiers.md#flexible)
+**See also:** [`VStack`](stacks.md#vstack), [`HStack`](stacks.md#hstack), [`modified::Flexible`](modifiers.md#modifiedflexible)
 
-## `Padding`
+## `modified::Padding`
 
-Surrounds a child with empty space.
+Surrounds a child with empty space: what
+[`padding`](modifiers.md#modifierspadding) and
+[`margin`](modifiers.md#modifiersmargin) return, the one way to build it.
 
 ```text
 pub struct Padding<'a, M>
@@ -89,12 +90,12 @@ Padding is as flexible as its child: padding around a spacer is still a spacer.
 **Example — the same inset on every edge**
 
 ```rust
-use xpui::{Divider, Padding, Text, VStack, vstack};
+use xpui::{Divider, Modifiers, Text, VStack, vstack};
 
 # xpui::testing::install();
 let group: VStack<()> = vstack![0;
     Divider::new(),
-    Padding::all(Text::new("Sleep after 5 min"), 12),
+    Text::new("Sleep after 5 min").padding(12),
     Divider::new(),
 ];
 ```
@@ -104,12 +105,12 @@ let group: VStack<()> = vstack![0;
 ![Sleep after 5 min between two rules, four pixels clear of each and forty pixels in from the left edge](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/layout_padding_symmetric.png)
 
 ```rust
-use xpui::{Divider, Padding, Text, VStack, vstack};
+use xpui::{Divider, Insets, Modifiers, Text, VStack, vstack};
 
 # xpui::testing::install();
 let group: VStack<()> = vstack![0;
     Divider::new(),
-    Padding::symmetric(Text::new("Sleep after 5 min"), 40, 4),
+    Text::new("Sleep after 5 min").padding(Insets::symmetric(40, 4)),
     Divider::new(),
 ];
 ```
@@ -117,8 +118,9 @@ let group: VStack<()> = vstack![0;
 **Example — one edge at a time**
 
 ```rust
-use xpui::{Insets, Padding, Size, Text, Element};
+use xpui::modified::Padding;
 use xpui::testing::Node;
+use xpui::{Insets, Modifiers, Size, Text};
 
 # xpui::testing::install();
 let mut text = Text::new("Indented");
@@ -126,45 +128,14 @@ Node::<()>::measure(&mut text, Size::new(480, 800));
 let natural = Node::<()>::size(&text);
 
 let insets = Insets { top: 0, right: 0, bottom: 8, left: 24 };
-let mut padded: Padding<()> = Padding::new(Text::new("Indented"), insets);
+let mut padded: Padding<()> = Text::new("Indented").padding(insets);
 padded.measure(Size::new(480, 800));
 assert_eq!(padded.size(), Size::new(natural.width + 24, natural.height + 8));
 ```
 
-### Creating padding
-
-#### `Padding::all`
-
-The same inset on every edge.
-
-```text
-pub fn all(child: impl Element<M> + 'a, inset: i32) -> Self where M: 'static,
-```
-
-#### `Padding::symmetric`
-
-Independent horizontal and vertical insets.
-
-```text
-pub fn symmetric(child: impl Element<M> + 'a, horizontal: i32, vertical: i32) -> Self where M: 'static,
-```
-
-| Parameter | Meaning |
-|---|---|
-| `horizontal` | Pixels on the left and on the right. |
-| `vertical` | Pixels on the top and on the bottom. |
-
-#### `Padding::new`
-
-`child` inset by `insets`.
-
-```text
-pub fn new(child: impl Element<M> + 'a, insets: Insets) -> Self where M: 'static,
-```
-
-`Insets` has a public field for each edge, and `Insets::all` and
-`Insets::symmetric` build the two shapes above; see
-[Geometry](geometry.md).
+`.padding` takes an amount for every edge or an `Insets`, which has a public
+field for each edge; `Insets::all` and `Insets::symmetric` build the two shapes
+above. See [Geometry](geometry.md).
 
 **See also:** [`Frame`](modifiers.md#frame), [`Spacer`](#spacer)
 
@@ -187,15 +158,30 @@ scroll position:
   it is not stranded, and reaching the last scrolls to the very bottom.
 - Where focus cannot move, because nothing on the screen is focusable, Up, Down
   and the page keys scroll by half the view instead.
-- A vertical swipe moves focus, and so scrolls only as focus does. Content with
-  nothing focusable does not scroll by swipe.
+- A vertical swipe the screen does not claim turns a page: the content moves
+  by the view less one list row (`ThemeMetric::ListRowHeight`), so the row or
+  line the edge cut shows again at the other edge. Which way follows
+  [`Input::swipe_moves_selection`](input.md#inputswipe_moves_selection): by
+  default a swipe up shows what is below, as though dragging the page. The
+  page stops at either end, and content that fits does not move or repaint.
+  A swipe paints once.
+- Focus follows the page, never the other way. On a board with keys it lands
+  on the first control wholly in sight, its ring included, the way the page
+  went: the topmost going down, the bottommost going up, beside the row the
+  page kept. With no control wholly in sight it goes until a key brings it
+  back. On a board without keys
+  ([`Input::has_keys`](input.md#inputhas_keys)) no focus appears.
 
 The scroll view fills the space it is offered and measures its content against
-[`UNBOUNDED`](#unbounded) height, so rows keep their natural size rather than
+[`INFINITY`](modifiers.md#infinity) height, so rows keep their natural size rather than
 being squeezed to fit. The furthest it scrolls puts the end of the content at
 the bottom of the view, never into blank space. Content is drawn under a clip
 the full width of the panel, so what overflows is discarded rather than painted
-over the header and the button hints, and the theme draws the scroll indicator
+over the header and the button hints. Scrolled to the top, the clip reaches a
+focus ring's reach (7 px) above the view, and scrolled to the end, as far
+below it: the room a screen's content area keeps clear, so the ring round the
+first row, or the last, is drawn whole. Scrolled past an edge, it ends there,
+so no row cut by the edge shows beyond it. The theme draws the scroll indicator
 in the side margin. It draws nothing when the content fits.
 
 Anything scrolled out of sight keeps its focus stop, which is how it can be
@@ -216,7 +202,7 @@ chrome, where a tap means something else.
 **Example — a long list that scrolls**
 
 ```rust
-use xpui::{List, ListRow, NavigationScreen, Screen, ScrollView, Element};
+use xpui::{List, ListRow, NavigationScreen, Screen, ScrollView, View};
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -230,7 +216,7 @@ struct Contents {
 impl Screen for Contents {
     type Message = Msg;
 
-    fn body(&self) -> impl Element<Msg> {
+    fn body(&self) -> impl View<Msg> {
         NavigationScreen::new(ScrollView::new(
             List::new().extend(
                 self.chapters
@@ -253,7 +239,7 @@ impl Screen for Contents {
 }
 
 let screen = Contents {
-    chapters: (1..=24).map(|n| format!("Chapter {n}")).collect(),
+    chapters: (1..=24).map(|number| format!("Chapter {number}")).collect(),
 };
 ```
 
@@ -265,7 +251,7 @@ scrolled just far enough to show it:
 **Example — the band a scroll view occupies**
 
 ```rust
-use xpui::{List, ListRow, ScrollView, Size, Element};
+use xpui::{List, ListRow, ScrollView, Size, View};
 use xpui::testing::Node;
 
 xpui::testing::install();
@@ -287,40 +273,10 @@ assert_eq!(
 A scrolling window over `content`.
 
 ```text
-pub fn new(content: impl Element<M> + 'a) -> Self
+pub fn new(content: impl View<M> + 'a) -> Self
 ```
 
 The content may be any view: a [`List`](lists.md#list), or a
 [`vstack!`](stacks.md#vstack-1) of sections.
 
-**See also:** [`UNBOUNDED`](#unbounded), [`List`](lists.md#list), [`NavigationScreen`](navigation.md#navigationscreen)
-
-## `UNBOUNDED`
-
-The height offered to content that may be as tall as it likes.
-
-```text
-pub const UNBOUNDED: i32
-```
-
-Sixteen million pixels, more than any real content reaches. A
-[`ScrollView`](#scrollview) offers it to its content. A view of your own that
-hosts content of any height offers it too.
-
-It is not `i32::MAX`, and the difference matters. A few views echo the height
-they were offered straight back, `Spacer`, `Modal` and a nested `ScrollView`
-among them, and a stack adds that to its siblings. With `i32::MAX` that
-overflows: a panic in a debug build, and a *negative* height or a scroll offset
-of two billion in a release one.
-
-```rust
-use xpui::{Size, Spacer, Text, UNBOUNDED, VStack, Element, vstack};
-use xpui::testing::Node;
-
-# xpui::testing::install();
-let mut column: VStack<()> = vstack![8; Text::new("Title"), Spacer::new(), Text::new("Footer")];
-column.measure(Size::new(480, UNBOUNDED));
-assert_eq!(column.size().height, UNBOUNDED, "the spacer took it all, and nothing overflowed");
-```
-
-**See also:** [`ScrollView`](#scrollview)
+**See also:** [`INFINITY`](modifiers.md#infinity), [`List`](lists.md#list), [`NavigationScreen`](navigation.md#navigationscreen)

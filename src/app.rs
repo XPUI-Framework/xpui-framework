@@ -8,12 +8,12 @@
 //! one never does:
 //!
 //! ```rust,no_run
-//! # use xpui::{App, NavigationScreen, Screen, Text, Element, vstack};
+//! # use xpui::{App, NavigationScreen, Screen, Text, View, vstack};
 //! # struct MainMenu;
 //! # impl MainMenu { fn new() -> MainMenu { MainMenu } }
 //! # impl Screen for MainMenu {
 //! #     type Message = ();
-//! #     fn body(&self) -> impl Element<()> {
+//! #     fn body(&self) -> impl View<()> {
 //! #         NavigationScreen::new(vstack![0; Text::new("Main menu")])
 //! #     }
 //! #     fn update(&mut self, _message: ()) {}
@@ -27,8 +27,8 @@
 //! ```
 //!
 //! [`Navigator`] is installed as a `&'static` and `App` needs `&mut self` to
-//! pump frames, so what the navigator writes lives in a leaked [`AppShell`]
-//! that `App` drains between frames. The same split keeps `finish()` — called
+//! pump frames, so what the navigator writes lives in a leaked shell
+//! that `App` drains between frames. The same split keeps `dismiss()` — called
 //! from inside a frame, while `App` holds `&mut` on the running screen — from
 //! popping the screen that is running.
 
@@ -44,10 +44,9 @@ mod cover;
 mod splash;
 
 /// What the navigator writes and [`App`] reads, in its own allocation.
-pub struct AppShell {
+pub(crate) struct AppShell {
     finish: AtomicBool,
-    /// Only ever `store`d and `load`ed, never swapped — see `NEEDS_PAINT` in
-    /// `host::chrome`.
+    /// Only ever `store`d and `load`ed, never swapped: see `host::chrome`'s `NEEDS_PAINT`.
     pending: UnsafeCell<Option<Box<dyn Driver>>>,
     title: UnsafeCell<&'static str>,
     /// How many screens the stack holds.
@@ -101,7 +100,7 @@ impl Navigator for AppShell {
         unsafe { *self.title.get() }
     }
 
-    fn finish(&self) {
+    fn dismiss(&self) {
         self.finish.store(true, Ordering::Relaxed);
     }
 
@@ -135,6 +134,7 @@ enum Home {
 }
 
 /// A stack of screens, and the frame loop that drives the top one.
+#[doc = include_str!("app/app.md")]
 pub struct App {
     stack: Vec<Box<dyn Driver>>,
     shell: &'static AppShell,
@@ -187,7 +187,7 @@ impl App {
     /// last screen finishing ends the app. A device does not: the stack
     /// emptying stops the frame loop, and a board that stops answering is
     /// indistinguishable from one that crashed. Declining the pop, rather than
-    /// withholding `Button::Back`, leaves the key's other two meanings — a
+    /// withholding `Key::Back`, leaves the key's other two meanings — a
     /// screen claiming it, an open edit cancelling with it — alone.
     pub fn keep_root(mut self) -> Self {
         self.keep_root = true;
@@ -224,15 +224,13 @@ impl App {
     ///
     /// The popped screen is returned to the caller rather than dropped here:
     /// its `Drop` may run screen code that calls back into the navigator, and
-    /// that must not happen while the stack is mid-edit. Uncovers what shows
-    /// again when `tell`: not when a replacement goes straight on.
-    fn pop(&mut self, tell: bool) -> Option<Box<dyn Driver>> {
+    /// that must not happen while the stack is mid-edit. The caller drops it
+    /// before what shows again is uncovered or a replacement enters, so what
+    /// it held is free for them.
+    fn pop(&mut self) -> Option<Box<dyn Driver>> {
         let mut screen = self.stack.pop()?;
         self.shell.depth.store(self.stack.len(), Ordering::Relaxed);
         screen.on_exit();
-        if tell {
-            self.uncover_after(screen.is_overlay());
-        }
         self.shell
             .set_title(self.stack.last().and_then(|top| top.title()).unwrap_or(""));
         self.dirty = true;
@@ -294,7 +292,7 @@ impl App {
 
         // The borrow on the stack ends here, before anything can edit it.
         if let Some(top) = self.stack.last_mut() {
-            top.loop_();
+            top.run_loop();
         }
 
         // Order is pop-then-push, so a screen that finishes itself and opens a
@@ -312,14 +310,16 @@ impl App {
         // a splash under a menu, on a 64 kB heap — and would reverse the
         // pop-then-push order the rest of this block exists to keep.
         let keep = self.is_root_kept() && next.is_none();
-        let replacing = next.is_some();
-        let finished = (asked && !keep).then(|| self.pop(!replacing)).flatten();
-        if let Some(next) = next {
-            self.push_driver(next, finished.is_none());
-        }
-        // Last, so a screen's `Drop` cannot re-enter a stack still being
-        // edited. Anything it asks for now lands on the next frame.
+        let finished = (asked && !keep).then(|| self.pop()).flatten();
+        let popped = finished.is_some();
+        let hid = finished.as_ref().is_some_and(|screen| !screen.is_overlay());
+        // After the stack edit, so a screen's `Drop` cannot re-enter it:
+        // anything it asks for lands on the next frame.
         drop(finished);
+        match next {
+            Some(next) => self.push_driver(next, !popped),
+            None => self.uncover_after(!hid),
+        }
     }
 
     /// Paints the top screen, and whatever it is transparent over.
@@ -389,11 +389,12 @@ impl App {
         }
         let mut popped = Vec::new();
         while self.stack.len() > 1 {
-            popped.extend(self.pop(false));
+            popped.extend(self.pop());
         }
-        if !popped.is_empty() {
-            self.uncover_after(popped.iter().all(|screen| screen.is_overlay()));
-        }
+        // All gone before the root shows again; none, or only overlays, hid
+        // nothing.
+        let overlays = popped.iter().all(|screen| screen.is_overlay());
         drop(popped);
+        self.uncover_after(overlays);
     }
 }
