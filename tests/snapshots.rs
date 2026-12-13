@@ -13,11 +13,13 @@
 //!
 //! Read the diff before committing it.
 
+#[cfg(feature = "touch")]
+use xpui::SwipeDir;
 use xpui::screen::{Driver, Runtime};
 use xpui::testing;
 use xpui::{
-    Button, Divider, Hint, List, ListRow, Modal, NavigationScreen, OverlayPanel, ProgressBar,
-    Screen, Scrim, ScrollView, Section, Slider, Spacer, Stepper, SwipeDir, Text, Toggle, View,
+    Divider, Hint, Key, List, ListRow, Modal, NavigationScreen, OverlayPanel, ProgressView,
+    Reading, Screen, Scrim, ScrollView, Section, Slider, Spacer, Stepper, Text, Toggle, View,
     hstack, vstack,
 };
 
@@ -102,11 +104,11 @@ impl Screen for Brightness {
             Stepper::new(self.level)
                 .on_change(LightMsg::Set)
                 .on_step(LightMsg::Step),
-            Slider::new(self.level, 100).on_change(LightMsg::Set),
-            ProgressBar::percent(self.level as u32),
+            Slider::new(Reading { value: self.level, max: 100 }).on_change(LightMsg::Set),
+            ProgressView::percent(self.level as u32).label(""),
         ])
         .title("Light")
-        .hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
+        .button_hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
     }
 
     fn update(&mut self, message: Self::Message) {
@@ -239,8 +241,8 @@ fn scrolling_sections_at_the_bottom() {
 
     // Wrap backwards to the last control: one press, no arithmetic about how
     // many focusable rows the page happens to have.
-    testing::press(Button::Up);
-    runtime.loop_();
+    testing::press(Key::Up);
+    runtime.run_loop();
 
     testing::reset();
     runtime.render();
@@ -266,7 +268,7 @@ impl Screen for Panel {
     fn body(&self) -> impl View<Self::Message> {
         OverlayPanel::new(vstack![8;
             Text::new("Aa").bold(),
-            Slider::new(40, 100),
+            Slider::new(Reading { value: 40, max: 100 }),
         ])
         .on_scrim_tap(())
         .scrim(Scrim::Dim)
@@ -310,8 +312,8 @@ fn focus_moves_the_highlight() {
         "focus opens on the first row"
     );
 
-    testing::press(Button::Down);
-    runtime.loop_();
+    testing::press(Key::Down);
+    runtime.run_loop();
     testing::reset();
     runtime.render();
     testing::assert_snapshot("settings_list_second_row_focused");
@@ -320,6 +322,7 @@ fn focus_moves_the_highlight() {
 /// A vertical swipe walks the same focus a button does, so a touch panel and a
 /// button one navigate identically. Snapshotting the result is how that stays
 /// true.
+#[cfg(feature = "touch")]
 #[test]
 fn a_swipe_walks_the_same_focus() {
     testing::install();
@@ -328,11 +331,13 @@ fn a_swipe_walks_the_same_focus() {
     runtime.render();
 
     testing::set_swipe(SwipeDir::Up);
-    runtime.loop_();
+    runtime.run_loop();
     testing::reset();
     runtime.render();
 
-    let selected = testing::drawn_lists().first().map(|(_, s)| *s);
+    let selected = testing::drawn_lists()
+        .first()
+        .map(|(_, selected)| *selected);
     assert_eq!(
         selected,
         Some(1),

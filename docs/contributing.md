@@ -158,7 +158,7 @@ stale remote is a stale answer. [`orientation.md`](orientation.md) describes the
   only — never `swap`, `fetch_or` or `compare_exchange`. Cortex-M0+ has none,
   and neither does `riscv32imc`, which has no A extension. The gates lint both
   so a crate cannot be checked on one and not the other.
-- **`Canvas::draw_text` takes a top-left origin, not a baseline.** Most
+- **`Surface::draw_text` takes a top-left origin, not a baseline.** Most
   drawing libraries take a baseline, so it is the obligation a new backend is
   most likely to get backwards — every glyph one line too high while
   everything compiles and every test passes. The method's own documentation

@@ -9,7 +9,7 @@ in order; then what the crate holds. It is short because the design is small.
         your screen                xpui                    the firmware
    ┌───────────────────┐   ┌──────────────────┐   ┌──────────────────────┐
    │                   │   │                  │   │                      │
-   │  body()   ────────┼──▶│   view tree      ├──▶│  Canvas       paint  │
+   │  body()   ────────┼──▶│   view tree      ├──▶│  Surface      paint  │
    │                   │   │   measure        │   │  TextMetrics  sizes  │
    │                   │   │   render         │   │  Chrome       theme  │
    │  update(msg) ◀────┼───┤   routing        │◀──┤  InputSource  touch  │
@@ -125,7 +125,8 @@ test a screen by calling `update()` directly with no UI at all.
 A view says *what* it responds to, never *whether it was hit*:
 
 ```rust
-# use xpui::{InputMask, Interactions, Point, Rect, Size, Trigger};
+# use xpui::{InputMask, Point, Rect, Size};
+# use xpui::testing::{Interactions, Trigger};
 # #[derive(Clone, Copy)]
 # enum Msg { Tapped }
 # let mut out: Interactions<Msg> = Interactions::new(0);
@@ -139,10 +140,17 @@ a finger is held down, so it cannot be dragged by accident; a slider asks for
 `DRAG` and does. The runtime handles focus, auto-repeat on a held button and the
 minimum touch target, because every control declares the same way.
 
+The two modules lean on each other on purpose. The runtime (`src/screen/runtime/`)
+reads the view tree's declarations, and a declaration in `src/view/` carries
+runtime code back: a value control's trigger holds the edit's `Rules`, and a
+scrolling view's `Interactions::set_viewport` stores the runtime's `Scrolls`.
+Both are function pointers set only where such a control is built, so an app
+with no slider, stepper or scroll view links none of that code.
+
 ## Where the backend fits
 
 The runtime never calls the backend directly. It goes through the five traits in
-[`src/host/`](../src/host/) — `Canvas`, `TextMetrics`, `Chrome`, `InputSource`,
+[`src/host/`](../src/host/) — `Surface`, `TextMetrics`, `Chrome`, `InputSource`,
 `Clock` — reached through small façades like `Renderer::fill_rect(..)`.
 
 A backend implements those five and installs the implementation once:

@@ -1,9 +1,8 @@
 //! An icon that both shows and flips a boolean.
 
-use crate::geometry::{Point, Rect, Size};
 use crate::host::{IconRef, Theme, ThemeMetric};
-use crate::layout::{Frame, Modifiers};
-use crate::view::{InputMask, Interactions, Trigger, View};
+use crate::layout::{Description, Modifiers, NATURAL};
+use crate::view::{Either, View};
 use crate::widgets::Icon;
 
 /// An icon whose fill shows a boolean, and whose tap flips it.
@@ -12,10 +11,9 @@ use crate::widgets::Icon;
 /// the *control* reserves the theme's minimum touch target, so two sitting
 /// side by side each own a full finger's worth of space.
 ///
-/// Touch only: it deliberately stays out of the button focus order. A panel
-/// meant for a finger should not grow focus stops that Up/Down has to walk
-/// past. Give the screen an [`on_key`](crate::Screen::on_key) mapping if the
-/// same action should also be reachable by button.
+/// Drawn for a finger, and a focus stop as every control is, ringed while it
+/// holds the focus: a tap selects it, then flips it, on every board, and
+/// where the board has keys they reach it and Confirm flips it.
 ///
 /// ```rust
 /// # use xpui::{IconRef, IconToggle};
@@ -32,7 +30,7 @@ use crate::widgets::Icon;
 /// IconToggle::new(Glyph::Sun, light_on).on_change(Msg::Light);
 /// ```
 pub struct IconToggle<M> {
-    control: Frame<Icon>,
+    icon: Icon,
     on: bool,
     /// Set by [`on_change`](IconToggle::on_change); absent leaves the icon
     /// display-only, so it still draws.
@@ -42,9 +40,8 @@ pub struct IconToggle<M> {
 impl<M: Clone> IconToggle<M> {
     /// An icon standing for `on`, drawn solid when true.
     pub fn new(icon: impl Into<IconRef>, on: bool) -> Self {
-        let target = Theme::metric(ThemeMetric::MinTouchSize);
         IconToggle {
-            control: Modifiers::<M>::frame(Icon::new(icon).filled(on), target, target),
+            icon: Icon::new(icon).filled(on),
             on,
             message: None,
         }
@@ -60,43 +57,17 @@ impl<M: Clone> IconToggle<M> {
     }
 }
 
-impl<M: Clone> View<M> for IconToggle<M> {
-    // `Frame<Icon>` implements `View<M>` for every `M`, so these calls name the
-    // one they mean. Keeping that here is the point of the widget: a screen
-    // composing an icon by hand would have to write the same thing.
-    fn measure(&mut self, available: Size) {
-        View::<M>::measure(&mut self.control, available);
-    }
-
-    fn size(&self) -> Size {
-        View::<M>::size(&self.control)
-    }
-
-    fn render(&self, origin: Point) {
-        crate::describe!("toggle", Rect { origin, size: View::<M>::size(&self.control) }, "",
-            "state" => if self.on { "on" } else { "off" });
-        View::<M>::render(&self.control, origin);
-    }
-
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        let Some(message) = self.message.clone() else {
-            return;
+impl<M: Clone + 'static> View<M> for IconToggle<M> {
+    fn body(self) -> impl View<M> {
+        // The whole control takes the touch, not just the glyph: the frame is
+        // the theme's minimum, so a tap needs no growing.
+        let target = Theme::metric(ThemeMetric::MinTouchSize);
+        let control = Modifiers::<M>::frame(self.icon, NATURAL.width(target).height(target));
+        let state = if self.on { "on" } else { "off" };
+        let control = match self.message {
+            Some(message) => Either::First(control.on_tap(message).focus_ring()),
+            None => Either::Second(control),
         };
-        // The whole control, not just the glyph: the frame is already at the
-        // theme minimum, so nothing needs growing afterwards.
-        out.declare(
-            Rect {
-                origin,
-                size: self.size(),
-            },
-            InputMask::TAP,
-            Trigger::Message(message),
-        );
-    }
-
-    /// A stated touch target counts towards a row's height even beside a
-    /// spacer, exactly as [`Frame`] does.
-    fn contributes_cross_size(&self) -> bool {
-        true
+        control.describe(Description::new("toggle", "").state("state", state))
     }
 }

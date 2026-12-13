@@ -5,7 +5,8 @@ use alloc::vec::Vec;
 
 use super::Alignment;
 use crate::geometry::{Point, Size};
-use crate::view::{Children, Interactions, View};
+use crate::view::engine::Seal;
+use crate::view::{Interactions, Node, Stacking, View};
 
 /// Where a view sits inside a larger box, on both axes.
 ///
@@ -55,14 +56,18 @@ impl Alignment2D {
     ///
     /// Never negative: an `inner` larger than `outer` starts at its corner.
     pub fn offset(self, outer: Size, inner: Size) -> Point {
-        let along = |alignment: Alignment, slack: i32| {
-            match alignment {
-                Alignment::Start => 0,
-                Alignment::Center => slack / 2,
-                Alignment::End => slack,
-            }
-            .max(0)
-        };
+        let at = self.place(outer, inner);
+        Point::new(at.x.max(0), at.y.max(0))
+    }
+
+    /// Where `inner` sits inside `outer`, from `outer`'s top-left corner,
+    /// past `outer`'s edges when `inner` is the larger: half either side
+    /// when centred. What a frame does with a child bigger than itself.
+    #[inline(never)]
+    pub(crate) fn place(self, outer: Size, inner: Size) -> Point {
+        // `Start`, `Center` and `End` are 0, 1 and 2 halves of the slack: no
+        // slack, half of it rounded down, all of it.
+        let along = |alignment: Alignment, slack: i32| (slack * alignment as i32) >> 1;
         Point::new(
             along(self.horizontal, outer.width - inner.width),
             along(self.vertical, outer.height - inner.height),
@@ -84,26 +89,27 @@ impl Default for Alignment2D {
 /// that takes one.
 ///
 /// ```rust
-/// # use xpui::{Alignment2D, Capsule, Ink, Modifiers, Text, ZStack, zstack};
+/// # use xpui::prelude::*;
+/// # use xpui::{Alignment2D, Capsule};
 /// # xpui::testing::install();
 /// let button: ZStack<()> = zstack![
-///     Modifiers::<()>::frame(Capsule::new(), 120, 40),
+///     Modifiers::<()>::frame(Capsule::new(), NATURAL.width(120).height(40)),
 ///     Text::new("Play").bold().foreground(Ink::White),
 /// ];
 /// ```
-pub struct ZStack<M> {
-    children: Vec<Box<dyn View<M>>>,
+pub struct ZStack<'a, M> {
+    children: Vec<Box<dyn Node<M> + 'a>>,
     alignment: Alignment2D,
     measured: Size,
 }
 
-impl<M: 'static> Default for ZStack<M> {
+impl<M: 'static> Default for ZStack<'_, M> {
     fn default() -> Self {
         ZStack::new()
     }
 }
 
-impl<M: 'static> ZStack<M> {
+impl<'a, M: 'static> ZStack<'a, M> {
     /// An empty stack that centres its children.
     pub fn new() -> Self {
         ZStack {
@@ -120,16 +126,15 @@ impl<M: 'static> ZStack<M> {
     }
 
     /// Lays `child` over those pushed before it.
-    pub fn push(mut self, child: impl View<M> + 'static) -> Self {
-        match child.into_children() {
-            Children::One(child) => self.children.push(Box::new(child)),
-            Children::Many(children) => self.children.extend(children),
-        }
+    pub fn push(mut self, child: impl View<M> + 'a) -> Self {
+        View::lower(child, Seal).push_into(&mut self.children);
         self
     }
 }
 
-impl<M> View<M> for ZStack<M> {
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for ZStack<'_, M> {}
+impl<M> Node<M> for ZStack<'_, M> {
     fn measure(&mut self, available: Size) {
         let mut size = Size::ZERO;
         for child in &mut self.children {
@@ -161,9 +166,16 @@ impl<M> View<M> for ZStack<M> {
         }
     }
 
-    fn is_flexible(&self) -> bool {
-        self.children.iter().any(|child| child.is_flexible())
+    fn stacking(&self) -> Stacking {
+        Stacking {
+            flexible: self.children.iter().any(|child| child.stacking().flexible),
+            counts_across: true,
+        }
     }
+}
+
+impl<M> View<M> for ZStack<'_, M> {
+    crate::view::primitive!(M);
 }
 
 /// Views laid over one another, the first at the back, written as

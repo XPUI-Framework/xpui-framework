@@ -5,18 +5,21 @@ use alloc::string::String;
 
 use super::host::TestHost;
 use super::metrics::{
-    BUTTON_HINTS_HEIGHT, CONTENT_BOTTOM, CONTENT_TOP, HEADER_HEIGHT, LIST_ROW_GAP, LIST_ROW_HEIGHT,
+    BUTTON_HINTS_HEIGHT, CONTENT_TOP, HEADER_HEIGHT, LIST_ROW_GAP, LIST_ROW_HEIGHT,
     LIST_ROW_HEIGHT_WITH_SUBTITLE, MIN_TOUCH_SIZE, PROGRESS_BAR_HEIGHT, SCREEN_HEIGHT,
     SCREEN_WIDTH, SIDE_PADDING, SLIDER_KNOB_HEIGHT, SLIDER_KNOB_WIDTH, SLIDER_SIDE_INSET,
-    SPACING_SMALL, SUB_HEADER_HEIGHT, TOP_PADDING, VERTICAL_SPACING,
+    SPACING_SMALL, SUB_HEADER_HEIGHT, TOP_PADDING, VERTICAL_SPACING, screen,
 };
 use super::ops::DrawOp;
-use super::state::{UPDATES, push};
+use super::state::{METRIC, UPDATES, push};
 use crate::geometry::Rect;
 use crate::host::{Chrome, ControlState, Hint, HintWord, RowField, ThemeMetric};
 
 impl Chrome for TestHost {
     fn metric(&self, metric: ThemeMetric) -> i32 {
+        if let Some(value) = METRIC.with(core::cell::Cell::get)[metric as usize] {
+            return value;
+        }
         match metric {
             ThemeMetric::TopPadding => TOP_PADDING,
             ThemeMetric::HeaderHeight => HEADER_HEIGHT,
@@ -24,7 +27,7 @@ impl Chrome for TestHost {
             ThemeMetric::ButtonHintsHeight => BUTTON_HINTS_HEIGHT,
             ThemeMetric::ContentSidePadding => SIDE_PADDING,
             ThemeMetric::ContentTop => CONTENT_TOP,
-            ThemeMetric::ContentBottom => CONTENT_BOTTOM,
+            ThemeMetric::ContentBottom => screen().height - BUTTON_HINTS_HEIGHT,
             ThemeMetric::ListRowHeight => LIST_ROW_HEIGHT,
             ThemeMetric::ListRowHeightWithSubtitle => LIST_ROW_HEIGHT_WITH_SUBTITLE,
             ThemeMetric::ListRowGap => LIST_ROW_GAP,
@@ -35,6 +38,8 @@ impl Chrome for TestHost {
             ThemeMetric::SliderSideInset => SLIDER_SIDE_INSET,
             ThemeMetric::SubHeaderHeight => SUB_HEADER_HEIGHT,
             ThemeMetric::SpacingSmall => SPACING_SMALL,
+            // Left unset, as a backend may: a hairline, and the ring.
+            ThemeMetric::Stroke | ThemeMetric::Selection | ThemeMetric::SelectionOffset => 0,
         }
     }
 
@@ -62,6 +67,8 @@ impl Chrome for TestHost {
             HintWord::Edit => Some(String::from("<edit>")),
             HintWord::Done => Some(String::from("<done>")),
             HintWord::Cancel => Some(String::from("<cancel>")),
+            HintWord::Left => Some(String::from("<left>")),
+            HintWord::Right => Some(String::from("<right>")),
         };
         push(DrawOp::Hints([
             label(back),
@@ -128,7 +135,9 @@ impl Chrome for TestHost {
         push(DrawOp::OptionPopup {
             title: String::from(title),
             selected,
-            options: (0..count).map(|i| options(i).map(String::from)).collect(),
+            options: (0..count)
+                .map(|index| options(index).map(String::from))
+                .collect(),
         });
     }
 

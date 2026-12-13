@@ -11,10 +11,11 @@
 
 use std::sync::{Mutex, MutexGuard};
 
+use xpui::host::ThemeMetric;
 use xpui::screen::Screen;
 use xpui::{
-    App, Button, List, ListRow, NavigationScreen, Text, View, finish_screen, present, testing,
-    vstack,
+    App, Button, Either, Key, List, ListRow, Modifiers, NavigationScreen, SelectionStyle, Text,
+    View, dismiss, present, testing, vstack,
 };
 
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -49,10 +50,10 @@ impl Screen for Leaf {
         Some(self.name)
     }
 
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
-        if key == Button::Confirm {
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
+        if key == Key::Confirm {
             // Straight out of the frame the runtime is currently running.
-            finish_screen();
+            dismiss();
         }
         None
     }
@@ -74,8 +75,8 @@ impl Screen for Opener {
         Some("Opener")
     }
 
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
-        if key == Button::Confirm {
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
+        if key == Key::Confirm {
             present(Leaf { name: "Pushed" });
         }
         None
@@ -112,9 +113,9 @@ impl Screen for NoisyOnDrop {
 
     fn update(&mut self, _message: Self::Message) {}
 
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
-        if key == Button::Confirm {
-            finish_screen();
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
+        if key == Key::Confirm {
+            dismiss();
         }
         None
     }
@@ -124,7 +125,7 @@ impl Drop for NoisyOnDrop {
     fn drop(&mut self) {
         // A screen dropped mid-navigation asking to navigate again. It must
         // not re-enter a stack that is still being edited.
-        finish_screen();
+        dismiss();
     }
 }
 
@@ -149,7 +150,7 @@ fn finishing_pops_after_the_frame_not_during_it() {
     app.push(Leaf { name: "Second" });
     assert_eq!(app.depth(), 2);
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
 
     assert_eq!(app.depth(), 1, "the pop happened, once the frame was over");
@@ -161,7 +162,7 @@ fn finishing_the_last_screen_ends_the_app() {
     let _guard = serial();
     let mut app = App::new(Leaf { name: "Only" });
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
 
     assert_eq!(app.depth(), 0);
@@ -182,9 +183,9 @@ impl Screen for Replacer {
 
     fn update(&mut self, _message: Self::Message) {}
 
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
-        if key == Button::Confirm {
-            finish_screen();
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
+        if key == Key::Confirm {
+            dismiss();
             present(Leaf { name: "Menu" });
         }
         None
@@ -209,8 +210,8 @@ impl Screen for Rooted {
 
     fn update(&mut self, _message: Self::Message) {}
 
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
-        if key == Button::Back {
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
+        if key == Key::Back {
             self.backs.set(self.backs.get() + 1);
         }
         None
@@ -227,7 +228,7 @@ fn a_kept_root_survives_the_key_that_would_finish_it() {
     let _guard = serial();
     let mut app = App::new(Leaf { name: "Only" }).keep_root();
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
 
     assert_eq!(app.depth(), 1, "the root is still on the stack");
@@ -249,9 +250,9 @@ fn a_kept_root_still_sees_back() {
     })
     .keep_root();
 
-    testing::press(Button::Back);
+    testing::press(Key::Back);
     app.tick();
-    testing::press(Button::Back);
+    testing::press(Key::Back);
     app.tick();
 
     assert_eq!(backs.get(), 2, "both presses reached the screen's on_key");
@@ -270,7 +271,7 @@ fn keeping_the_root_does_not_pin_the_screens_above_it() {
     app.push(Leaf { name: "Second" });
     assert_eq!(app.depth(), 2);
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
 
     assert_eq!(app.depth(), 1, "the screen above the root still finishes");
@@ -288,7 +289,7 @@ fn a_kept_root_can_still_replace_itself() {
     let _guard = serial();
     let mut app = App::new(Replacer).keep_root();
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
 
     assert_eq!(
@@ -301,7 +302,7 @@ fn a_kept_root_can_still_replace_itself() {
 
 /// A request declined at the root does not fire later.
 ///
-/// `finish_screen` sets a flag the shell clears when it acts on it. Left set
+/// `dismiss` sets a flag the shell clears when it acts on it. Left set
 /// while the root declines it, the next push would be popped straight back off
 /// by a request made frames earlier against a different screen.
 #[test]
@@ -309,7 +310,7 @@ fn a_declined_finish_is_not_remembered() {
     let _guard = serial();
     let mut app = App::new(Leaf { name: "Only" }).keep_root();
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
     assert_eq!(app.depth(), 1);
 
@@ -330,7 +331,7 @@ fn presenting_pushes_after_the_frame() {
     let _guard = serial();
     let mut app = App::new(Opener);
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
 
     assert_eq!(app.depth(), 2, "the pushed screen arrived");
@@ -344,7 +345,7 @@ fn a_screen_that_navigates_from_drop_does_not_re_enter() {
     let mut app = App::new(Leaf { name: "Root" });
     app.push(NoisyOnDrop);
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick(); // pops NoisyOnDrop; its Drop asks to finish again
 
     assert_eq!(app.depth(), 1, "exactly one screen came off this frame");
@@ -386,7 +387,7 @@ fn navigating_marks_the_screen_dirty() {
     assert!(app.is_dirty(), "and a push sets it again");
 
     app.render();
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
     assert!(
         app.is_dirty(),
@@ -460,7 +461,7 @@ fn the_title_follows_the_top_of_the_stack() {
     app.push(Leaf { name: "Second" });
     assert_eq!(xpui::ScreenChrome::screen_title(), "Second");
 
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
     assert_eq!(
         xpui::ScreenChrome::screen_title(),
@@ -520,7 +521,7 @@ fn moving_the_focus_repaints() {
     app.render();
     assert!(!app.is_dirty(), "painting clears it");
 
-    testing::press(Button::Down);
+    testing::press(Key::Down);
     app.tick();
 
     assert!(
@@ -546,8 +547,9 @@ impl Screen for Ticker {
 
     fn update(&mut self, _message: Self::Message) {}
 
-    fn tick(&mut self) {
+    fn tick(&self) -> Option<()> {
         self.frames.set(self.frames.get() + 1);
+        None
     }
 }
 
@@ -573,6 +575,65 @@ fn a_screen_is_told_about_quiet_frames() {
         5,
         "no key was pressed in any of those frames, and the screen still has to \
          hear that time passed"
+    );
+}
+
+/// Waits for something that is not input: a reply, a timer, a download.
+struct Download {
+    /// What the next quiet frame brings, as the screen's own message.
+    arriving: Option<u32>,
+    shown: u32,
+}
+
+impl Screen for Download {
+    type Message = u32;
+
+    fn body(&self) -> impl View<u32> {
+        NavigationScreen::new(vstack![0; Text::new(xpui::join!(self.shown, "%"))])
+    }
+
+    fn update(&mut self, percent: u32) {
+        self.shown = percent;
+        // Taken: it arrived once, and the next frame brings nothing.
+        self.arriving = None;
+    }
+
+    fn tick(&self) -> Option<u32> {
+        self.arriving
+    }
+}
+
+/// A change that arrives on a frame with no input is applied and shown,
+/// with nothing asking for the repaint.
+///
+/// `tick` is how a timer, a network reply or a download reaches a screen.
+/// Its message goes through `update` like a tap's, so the state changes and
+/// the panel follows; were it dropped, the screen would keep showing 0%.
+#[test]
+fn a_message_from_a_quiet_frame_is_applied_and_repainted() {
+    let _guard = serial();
+    let mut app = App::new(Download {
+        arriving: Some(40),
+        shown: 0,
+    });
+    app.render();
+    assert!(!app.is_dirty(), "painting clears it");
+
+    app.tick();
+    assert!(app.is_dirty(), "the arrival asks for a repaint by itself");
+
+    testing::reset();
+    app.render_if_dirty();
+    let drawn: Vec<String> = testing::drawn_text()
+        .into_iter()
+        .map(|draw| draw.2)
+        .collect();
+    assert!(drawn.iter().any(|text| text == "40%"), "drawn: {drawn:?}");
+
+    app.tick();
+    assert!(
+        !app.is_dirty(),
+        "a frame where nothing arrived repaints nothing"
     );
 }
 
@@ -676,10 +737,10 @@ fn a_press_aimed_at_the_splash_does_not_reach_the_screen_built_in_its_frame() {
     app.render();
     // The host never calls load: the first tick builds the screen, and the
     // Confirm pressed at the splash must not open anything on it.
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
     assert_eq!(app.depth(), 1, "the Confirm was the splash's");
-    testing::press(Button::Confirm);
+    testing::press(Key::Confirm);
     app.tick();
     assert_eq!(app.depth(), 2, "the next Confirm is the screen's");
 }
@@ -700,4 +761,110 @@ fn a_home_gesture_at_the_splash_does_not_swallow_the_next() {
     app.tick();
     testing::set_home_gesture(false);
     assert_eq!(app.depth(), 1, "the gesture after the splash unwinds");
+}
+
+// -- the app's selection style ---------------------------------------------
+
+/// One button, its root styled by `own` when there is one.
+struct Shelf {
+    own: Option<SelectionStyle>,
+}
+
+impl Screen for Shelf {
+    type Message = u8;
+
+    fn body(&self) -> impl View<u8> {
+        let root = vstack![0; Button::new("Go", 1u8)];
+        match self.own {
+            Some(style) => Either::First(root.selection_style(style)),
+            None => Either::Second(root),
+        }
+    }
+
+    fn update(&mut self, _message: u8) {}
+}
+
+/// The draw log of an app showing a [`Shelf`] its root styled by `own`,
+/// marked in `app`'s style when there is one, under a theme answering
+/// `theme`.
+fn painted(
+    theme: SelectionStyle,
+    app: Option<SelectionStyle>,
+    own: Option<SelectionStyle>,
+) -> Vec<String> {
+    let _serial = serial();
+    for metric in [ThemeMetric::Selection, ThemeMetric::SelectionOffset] {
+        testing::set_metric(metric, theme.metric(metric));
+    }
+    let mut shelf = App::new(Shelf { own });
+    if let Some(style) = app {
+        shelf = shelf.selection_style(style);
+    }
+    shelf.render();
+    let lines = testing::ops_log().iter().map(|op| op.to_line()).collect();
+    testing::reset();
+    lines
+}
+
+fn has(lines: &[String], end: &str) -> bool {
+    lines.iter().any(|line| line.ends_with(end))
+}
+
+/// An app keeps the ring for every screen that sets no style of its own;
+/// one that sets none gets the highlight.
+#[test]
+fn an_app_keeps_the_ring_for_every_screen_that_sets_no_style() {
+    let (highlight, ring) = (SelectionStyle::highlight(), SelectionStyle::ring());
+    let lines = painted(highlight, Some(ring), None);
+    assert!(has(&lines, "capsule stroke=3"), "{lines:?}");
+    assert!(!lines.iter().any(|line| line.contains("grey")), "{lines:?}");
+
+    // A screen's own style is nearer than the app's.
+    let lines = painted(highlight, Some(ring), Some(highlight));
+    assert!(has(&lines, "capsule fill light-grey"), "{lines:?}");
+    assert!(!has(&lines, "stroke=3"), "{lines:?}");
+
+    // The app's is nearer than the theme's.
+    let lines = painted(SelectionStyle::filled(xpui::Ink::Black), Some(ring), None);
+    assert!(has(&lines, "capsule stroke=3"), "{lines:?}");
+
+    // An app that sets none: the theme's, and with a theme that answers
+    // none, the highlight.
+    let lines = painted(highlight, None, None);
+    assert!(has(&lines, "capsule fill light-grey"), "{lines:?}");
+    assert!(!has(&lines, "stroke=3"), "{lines:?}");
+}
+
+// -- the network sign ------------------------------------------------------
+
+/// A pushed screen with a title too long for its bar and two rows to walk.
+struct Fetching;
+
+impl Screen for Fetching {
+    type Message = ();
+    fn body(&self) -> impl View<()> {
+        let rows = vstack![0; Text::new("one").on_tap(()), Text::new("two").on_tap(())];
+        NavigationScreen::new(rows)
+            .title("A title long enough to reach past the end of the bar, whatever the panel")
+            .back_button(true)
+    }
+    fn update(&mut self, _message: ()) {}
+}
+
+/// The sign takes room from the title, and with it from the way back, with
+/// no update: a key before the next paint finds a tree built with the sign
+/// where the paint had none, and the other way round, and is routed.
+#[test]
+fn a_key_after_the_network_sign_comes_or_goes_is_routed() {
+    let _guard = serial();
+    let mut app = App::new(Fetching);
+    app.render();
+    for active in [true, false] {
+        xpui::host::set_network_activity(active);
+        testing::press(Key::Down);
+        app.tick();
+        app.render_if_dirty();
+        testing::next_frame();
+    }
+    assert!(app.is_running());
 }

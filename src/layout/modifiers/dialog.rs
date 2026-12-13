@@ -1,10 +1,9 @@
 //! A confirmation dialog laid over a view while it is presented.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
-use crate::geometry::{Point, Size};
-use crate::host::Renderer;
-use crate::view::{Interactions, View};
+use crate::layout::Modifiers;
+use crate::view::{Scrim, View};
 use crate::widgets::Modal;
 
 /// A view with a [`Modal::confirm`] over it while the screen presents one.
@@ -15,7 +14,7 @@ use crate::widgets::Modal;
 /// too.
 ///
 /// ```rust
-/// # use xpui::{Modifiers, NavigationScreen, Text};
+/// # use xpui::{Modifiers, NavigationScreen, Scrim, Text};
 /// # #[derive(Clone)]
 /// # enum Msg { Answer(usize), Keep }
 /// # xpui::testing::install();
@@ -26,19 +25,20 @@ use crate::widgets::Modal;
 ///     ["New Game", "Keep Playing"],
 ///     Msg::Answer,
 ///     Msg::Keep,
-/// );
+/// )
+/// .scrim(Scrim::Dim);
 /// ```
-pub struct ConfirmationDialog<V, M> {
+pub struct ConfirmationDialog<'a, V, M> {
     child: V,
-    modal: Option<Modal<M>>,
+    modal: Option<Modal<'a, M>>,
 }
 
-impl<V, M: Clone> ConfirmationDialog<V, M> {
+impl<'a, V, M: Clone> ConfirmationDialog<'a, V, M> {
     /// `child`, with the dialog over it while `presented` holds.
-    pub fn new<S: Into<String>>(
+    pub(crate) fn new<S: Into<Cow<'a, str>>>(
         child: V,
         presented: bool,
-        title: impl Into<String>,
+        title: impl Into<Cow<'a, str>>,
         choices: impl IntoIterator<Item = S>,
         on_select: fn(usize) -> M,
         on_dismiss: M,
@@ -50,41 +50,67 @@ impl<V, M: Clone> ConfirmationDialog<V, M> {
         });
         ConfirmationDialog { child, modal }
     }
+
+    /// Sets how the whole panel behind the dialog is painted, as
+    /// [`Modal::scrim`] does: left as it was ([`Scrim::None`]) unless this
+    /// is called.
+    pub fn scrim(mut self, scrim: Scrim) -> Self {
+        self.modal = self.modal.map(|modal| modal.scrim(scrim));
+        self
+    }
 }
 
-impl<V: View<M>, M: Clone> View<M> for ConfirmationDialog<V, M> {
-    fn measure(&mut self, available: Size) {
-        self.child.measure(available);
-        if let Some(modal) = self.modal.as_mut() {
-            modal.measure(Renderer::screen_size());
+impl<V: View<M>, M: Clone + 'static> View<M> for ConfirmationDialog<'_, V, M> {
+    /// The dialog laid over the child, after it, so its capture discards
+    /// what the child declared. It centres itself on the panel, wherever
+    /// the child is.
+    fn body(self) -> impl View<M> {
+        self.child.overlay(self.modal)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::geometry::{Point, Size};
+    use crate::testing;
+    use crate::view::Node;
+    use crate::{Modifiers, NATURAL, Text};
+
+    /// A confirmation dialog dims the panel behind it when asked to, as a
+    /// [`Modal`](crate::Modal) does, and leaves it as it was otherwise.
+    #[test]
+    fn a_confirmation_dialog_dims_the_panel_when_asked() {
+        use crate::Scrim;
+        use crate::testing::{DrawOp, RectKind};
+        for (scrim, dimmed) in [(Scrim::Dim, true), (Scrim::None, false)] {
+            testing::install();
+            testing::reset();
+            let mut view = testing::lower(
+                Modifiers::<u8>::frame(Text::new("x"), NATURAL.width(50).height(50))
+                    .confirmation_dialog(
+                        true,
+                        "Restart?",
+                        ["Restart", "Keep"],
+                        |index| index as u8,
+                        7,
+                    )
+                    .scrim(scrim),
+            );
+            view.measure(Size::new(300, 300));
+            view.render(Point::ORIGIN);
+            let scrims = testing::ops_log()
+                .into_iter()
+                .filter(|op| {
+                    matches!(
+                        op,
+                        DrawOp::Rect {
+                            kind: RectKind::Scrim,
+                            ..
+                        }
+                    )
+                })
+                .count();
+            assert_eq!(scrims > 0, dimmed, "{scrim:?}");
         }
-    }
-
-    fn size(&self) -> Size {
-        self.child.size()
-    }
-
-    fn render(&self, origin: Point) {
-        self.child.render(origin);
-        if let Some(modal) = &self.modal {
-            modal.render(Point::ORIGIN);
-        }
-    }
-
-    /// After the child, so the dialog's capture discards what the child
-    /// declared.
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        self.child.interactions(origin, out);
-        if let Some(modal) = self.modal.as_mut() {
-            modal.interactions(Point::ORIGIN, out);
-        }
-    }
-
-    fn is_flexible(&self) -> bool {
-        self.child.is_flexible()
-    }
-
-    fn contributes_cross_size(&self) -> bool {
-        self.child.contributes_cross_size()
     }
 }

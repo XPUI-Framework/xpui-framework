@@ -71,21 +71,25 @@ pub struct Padded(pub u32, pub usize);
 
 impl Piece for Padded {
     fn push_to(&self, out: &mut String) {
-        let Padded(mut rest, width) = *self;
-        // u32::MAX has ten digits.
-        let mut digits = [b'0'; 10];
-        let mut start = digits.len();
-        while rest > 0 || start == digits.len() {
-            start -= 1;
-            digits[start] = b'0' + (rest % 10) as u8;
-            rest /= 10;
+        let Padded(value, width) = *self;
+        // The place of the first digit, and how many there are: written from
+        // the first, so no digit waits in a buffer on the stack, under a
+        // screen's body, where the stack is deepest.
+        let (mut place, mut count) = (1, 1);
+        while value / place >= 10 {
+            place *= 10;
+            count += 1;
         }
         // Short of `width`, zeros in front, however wide.
-        for _ in digits.len() - start..width {
+        for _ in count..width {
             out.push('0');
         }
-        for digit in &digits[start..] {
-            out.push(char::from(*digit));
+        loop {
+            out.push(char::from(b'0' + (value / place % 10) as u8));
+            if place == 1 {
+                break;
+            }
+            place /= 10;
         }
     }
 }
@@ -124,6 +128,16 @@ mod tests {
         assert_eq!(join!(-42, 'x', 0u32), "-42x0");
         assert_eq!(join!(i32::MIN), "-2147483648");
         assert_eq!(join!(u32::MAX), "4294967295");
+    }
+
+    #[test]
+    fn every_digit_of_a_power_of_ten_is_written() {
+        assert_eq!(
+            join!(9u32, " ", 10u32, " ", 99u32, " ", 100u32),
+            "9 10 99 100"
+        );
+        assert_eq!(join!(1_000_000_000u32), "1000000000");
+        assert_eq!(join!(Padded(100, 5)), "00100");
     }
 
     #[test]

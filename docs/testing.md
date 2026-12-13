@@ -26,7 +26,7 @@ Every item in `xpui::testing`, with its declaration, is in
 ```rust
 # #[derive(Clone, Copy)] enum Msg { Step(i32) }
 # struct Brightness { level: i32 }
-# impl Brightness { fn update(&mut self, m: Msg) { match m { Msg::Step(d) => self.level = (self.level + d).clamp(0, 100) } } }
+# impl Brightness { fn update(&mut self, message: Msg) { match message { Msg::Step(delta) => self.level = (self.level + delta).clamp(0, 100) } } }
 let mut screen = Brightness { level: 40 };
 screen.update(Msg::Step(-1));
 assert_eq!(screen.level, 39);

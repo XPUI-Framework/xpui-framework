@@ -10,6 +10,7 @@
 //!
 //! ```rust,no_run
 //! # use xpui::{App, NavigationScreen, Screen, Text, View, testing, vstack};
+//! # use xpui::testing::Node;
 //! # struct Settings;
 //! # impl Screen for Settings {
 //! #     type Message = ();
@@ -67,9 +68,10 @@ fn assert_text_snapshot(name: &str, actual: &str) {
     if updating() || existing.is_none() {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
-                .unwrap_or_else(|e| panic!("cannot create {}: {e}", parent.display()));
+                .unwrap_or_else(|error| panic!("cannot create {}: {error}", parent.display()));
         }
-        fs::write(&path, actual).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
+        fs::write(&path, actual)
+            .unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
 
         // A golden that did not exist is now whatever the code happens to do,
         // which proves nothing. Say so rather than passing quietly.
@@ -108,7 +110,7 @@ fn diff(expected: &str, actual: &str) -> String {
     let prefix = expected
         .iter()
         .zip(&actual)
-        .take_while(|(a, b)| a == b)
+        .take_while(|(expected_line, actual_line)| expected_line == actual_line)
         .count();
 
     // Do not let the suffix scan run back past what the prefix already claimed,
@@ -119,7 +121,7 @@ fn diff(expected: &str, actual: &str) -> String {
         .rev()
         .zip(actual.iter().rev())
         .take(remaining)
-        .take_while(|(a, b)| a == b)
+        .take_while(|(expected_line, actual_line)| expected_line == actual_line)
         .count();
 
     let mut out = String::new();

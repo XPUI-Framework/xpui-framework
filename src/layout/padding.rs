@@ -3,52 +3,34 @@
 use alloc::boxed::Box;
 
 use crate::geometry::{Insets, Point, Size};
-use crate::view::{Interactions, View};
+use crate::view::engine::Seal;
+use crate::view::{Interactions, Node, Stacking, View};
 
-/// Surrounds a child with empty space.
+/// Surrounds a child with empty space: what
+/// [`padding`](crate::Modifiers::padding) and
+/// [`margin`](crate::Modifiers::margin) return, the one way to build it.
 ///
 /// ```rust
-/// # use xpui::{Padding, Text};
+/// # use xpui::modified::Padding;
+/// # use xpui::{Insets, Modifiers, Text};
 /// # xpui::testing::install();
-/// # let content = Text::new("Body");
-/// # let _: Padding<()> =
-/// Padding::all(content, 12)
-/// # ;
-/// # let content = Text::new("Body");
-/// # let _: Padding<()> =
-/// Padding::symmetric(content, 16, 8)
-/// # ;
+/// let _: Padding<()> = Text::new("Body").padding(12);
+/// let _: Padding<()> = Text::new("Body").padding(Insets::symmetric(16, 8));
 /// ```
-pub struct Padding<M> {
-    child: Box<dyn View<M>>,
+pub struct Padding<'a, M> {
+    child: Box<dyn Node<M> + 'a>,
     insets: Insets,
     measured: Size,
 }
 
-impl<M> Padding<M> {
-    /// The same inset on every edge.
-    pub fn all(child: impl View<M> + 'static, inset: i32) -> Self
-    where
-        M: 'static,
-    {
-        Padding::new(child, Insets::all(inset))
-    }
-
-    /// Independent horizontal and vertical insets.
-    pub fn symmetric(child: impl View<M> + 'static, horizontal: i32, vertical: i32) -> Self
-    where
-        M: 'static,
-    {
-        Padding::new(child, Insets::symmetric(horizontal, vertical))
-    }
-
+impl<'a, M> Padding<'a, M> {
     /// `child` inset by `insets`.
-    pub fn new(child: impl View<M> + 'static, insets: Insets) -> Self
+    pub(crate) fn new(child: impl View<M> + 'a, insets: Insets) -> Self
     where
         M: 'static,
     {
         Padding {
-            child: Box::new(child),
+            child: Node::into_box(View::lower(child, Seal)),
             insets,
             measured: Size::ZERO,
         }
@@ -60,7 +42,9 @@ impl<M> Padding<M> {
     }
 }
 
-impl<M> View<M> for Padding<M> {
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for Padding<'_, M> {}
+impl<M> Node<M> for Padding<'_, M> {
     fn measure(&mut self, available: Size) {
         let insets = self.insets;
         self.child
@@ -78,6 +62,7 @@ impl<M> View<M> for Padding<M> {
     }
 
     fn render(&self, origin: Point) {
+        crate::layout::end_outline();
         self.child.render(self.child_origin(origin));
     }
 
@@ -88,12 +73,14 @@ impl<M> View<M> for Padding<M> {
 
     /// Padding is as flexible as what it wraps, so wrapping a spacer in padding
     /// keeps it flexible.
-    fn is_flexible(&self) -> bool {
-        self.child.is_flexible()
-    }
-
-    /// A padded spacer is still a spacer; the insets alone are not content.
-    fn contributes_cross_size(&self) -> bool {
-        self.child.contributes_cross_size()
+    fn stacking(&self) -> Stacking {
+        self.child.stacking()
     }
 }
+
+impl<M> View<M> for Padding<'_, M> {
+    crate::view::primitive!(M);
+}
+
+#[cfg(test)]
+mod tests;

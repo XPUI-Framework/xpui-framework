@@ -138,7 +138,7 @@ them to `update` — the only place state changes.
 
 ```rust
 use xpui::screen::Screen;
-use xpui::{NavigationScreen, Stepper, Text, View, vstack};
+use xpui::{NavigationScreen, Reading, Stepper, Text, View, vstack};
 
 #[derive(Clone, Copy)]
 enum Message {
@@ -158,7 +158,7 @@ impl Screen for SleepTimer {
     fn body(&self) -> impl View<Self::Message> {
         NavigationScreen::new(vstack![14;
             Text::new("Sleep after"),
-            Stepper::ranged(self.minutes, 120)
+            Stepper::ranged(Reading { value: self.minutes, max: 120 })
                 .on_change(Message::SetMinutes)
                 .on_step(Message::StepMinutes),
         ])
@@ -233,6 +233,7 @@ so layout is checked on a laptop with no window and no hardware:
 ```rust
 use xpui::screen::{Driver, Runtime, Screen};
 use xpui::{NavigationScreen, Text, View, testing, vstack};
+use xpui::testing::Node;
 
 struct Hello;
 
@@ -460,7 +461,7 @@ impl Screen for SleepTimer {
 ```
 
 Back is already wired: the runtime finishes the screen when nothing claims the
-key, and `App` pops it. You only write `finish_screen()` yourself when
+key, and `App` pops it. You only write `dismiss()` yourself when
 something *other* than Back should close the page — a Save button, say.
 
 ## 8. The finished screen

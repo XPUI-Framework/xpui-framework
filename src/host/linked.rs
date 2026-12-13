@@ -14,7 +14,7 @@
 //! through mismatched signatures. Change a signature here, and the number goes
 //! up with it.
 
-use super::{Canvas, Chrome, Clock, InputSource, TextMetrics};
+use super::{Chrome, Clock, InputSource, Surface, TextMetrics};
 
 /// The host of a `--cfg xpui_static_host` build: every call goes to the
 /// function [`link_host!`](crate::link_host) defined for it.
@@ -51,12 +51,12 @@ macro_rules! linked {
     };
 }
 
-/// [`Canvas::describe`] for the `inspect` feature, which only a test build
+/// [`Surface::describe`] for the `inspect` feature, which only a test build
 /// has: one more linked call, defined by [`link_host!`](crate::link_host)
 /// through `__xpui_link_describe!`. Without the feature it is neither declared
 /// nor defined, and the trait's default (nothing) stands.
 macro_rules! inspected {
-    (Canvas) => {
+    (Surface) => {
         #[cfg(feature = "inspect")]
         #[inline(always)]
         fn describe(&self, kind: &str, rect: crate::Rect, label: &str, props: &[(&str, &str)]) {
@@ -92,7 +92,7 @@ macro_rules! __xpui_link_describe {
         const _: () = {
             #[unsafe(export_name = "__xpui_host_1_describe")]
             fn describe(kind: &str, rect: $crate::Rect, label: &str, props: &[(&str, &str)]) {
-                $crate::host::Canvas::describe($host, kind, rect, label, props)
+                $crate::host::Surface::describe($host, kind, rect, label, props)
             }
         };
     };
@@ -114,7 +114,7 @@ macro_rules! __xpui_link_describe {
 macro_rules! __xpui_host_calls {
     ($callback:path $(, $extra:tt)*) => {
         $callback! { $($extra)*
-            Canvas {
+            Surface {
                 screen_size() -> $crate::Size;
                 clear();
                 draw_text(origin: $crate::Point, text: &str, font: $crate::host::FontId, style: $crate::host::FontStyle);
@@ -132,6 +132,7 @@ macro_rules! __xpui_host_calls {
                 draw_thick_line(from: $crate::Point, to: $crate::Point, width: i32, ink: $crate::host::Ink);
                 fill_triangle(a: $crate::Point, b: $crate::Point, c: $crate::Point, ink: $crate::host::Ink);
                 draw_text_ink(origin: $crate::Point, text: &str, font: $crate::host::FontId, style: $crate::host::FontStyle, ink: $crate::host::Ink);
+                refresh();
             }
             TextMetrics {
                 font(role: $crate::host::FontRole) -> $crate::host::FontId;
@@ -152,11 +153,15 @@ macro_rules! __xpui_host_calls {
                 request_update();
             }
             InputSource {
-                was_pressed(button: $crate::host::Button) -> bool;
-                is_pressed(button: $crate::host::Button) -> bool;
-                was_released(button: $crate::host::Button) -> bool;
+                was_pressed(button: $crate::host::Key) -> bool;
+                is_pressed(button: $crate::host::Key) -> bool;
+                long_pressed(button: $crate::host::Key) -> bool;
+                double_pressed(button: $crate::host::Key) -> bool;
+                was_released(button: $crate::host::Key) -> bool;
                 has_touch() -> bool;
                 has_left_right_keys() -> bool;
+                has_keys() -> bool;
+                has_touchscreen() -> bool;
                 tap() -> Option<$crate::Point>;
                 touch_held() -> Option<$crate::Point>;
                 touch_released() -> bool;

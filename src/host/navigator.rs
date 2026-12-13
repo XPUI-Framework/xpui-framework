@@ -23,7 +23,7 @@ pub trait Navigator: Sync {
     ///
     /// `'static` on purpose: a navigator that owns the stack and returned a
     /// title borrowed out of the top screen would dangle the moment
-    /// [`finish`](Navigator::finish) dropped it. A translation table on one
+    /// [`dismiss`](Navigator::dismiss) dropped it. A translation table on one
     /// side and a stored `&'static str` on the other satisfy it.
     fn screen_title(&self) -> &'static str;
 
@@ -32,7 +32,7 @@ pub trait Navigator: Sync {
     /// Called from inside a screen's own frame, so an implementation that owns
     /// the stack must **record** the request and act on it once the frame is
     /// over. Popping here would free the screen currently running.
-    fn finish(&self);
+    fn dismiss(&self);
 
     /// Pushes a screen on top of this one.
     ///
@@ -42,7 +42,7 @@ pub trait Navigator: Sync {
     /// host only hands back; a refusal means nowhere to put it: a
     /// single-screen host, or a push already queued for this frame.
     ///
-    /// Same re-entrancy rule as [`finish`](Navigator::finish): record, then
+    /// Same re-entrancy rule as [`dismiss`](Navigator::dismiss): record, then
     /// act after the frame.
     fn present(&self, screen: Box<dyn Driver>) -> Option<Box<dyn Driver>>;
 
@@ -74,7 +74,7 @@ impl Navigator for NoNavigator {
         ""
     }
 
-    fn finish(&self) {
+    fn dismiss(&self) {
         debug_assert!(
             false,
             "a screen asked to be finished, but no Navigator is installed — \
@@ -92,8 +92,8 @@ impl Navigator for NoNavigator {
 }
 
 /// Pops the current screen.
-pub fn finish_screen() {
-    super::navigator().finish()
+pub fn dismiss() {
+    super::navigator().dismiss()
 }
 
 /// Pushes `screen` on top of the current one.

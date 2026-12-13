@@ -2,21 +2,21 @@
 
 What `xpui` needs from whatever hosts it, as five traits and the functions that
 install them. The framework never talks to a backend directly: a host
-implements [`host::Canvas`](canvas-and-chrome.md#hostcanvas),
+implements [`host::Surface`](canvas-and-chrome.md#hostsurface),
 [`host::TextMetrics`](canvas-and-chrome.md#hosttextmetrics),
 [`host::Chrome`](canvas-and-chrome.md#hostchrome),
 [`host::InputSource`](#hostinputsource) and
 [`host::Clock`](#hostclock) on one type, which makes it a
 [`host::Host`](#hosthost), and hands a `'static` reference to
 [`host::install`](#hostinstall) before the first frame. None of these names is
-re-exported at the crate root, so a backend writes `xpui::host::Canvas`, and a
+re-exported at the crate root, so a backend writes `xpui::host::Surface`, and a
 screen never has a reason to.
 
 [The host contract](../host.md) explains what each trait owes the framework and
 what is easy to get wrong. [Writing a backend](../writing-a-backend.md) walks
 through building one, a trait at a time. This page is the `Host` object, input,
 the clock and installation, method by method; the three drawing traits are
-[Canvas and chrome](canvas-and-chrome.md). The navigation trait a shell
+[Surface and chrome](canvas-and-chrome.md). The navigation trait a shell
 installs beside the host is [`Navigator`](navigation.md#navigator).
 
 ## Topics
@@ -33,9 +33,9 @@ installs beside the host is [`Navigator`](navigation.md#navigator).
 
 ## Who implements what
 
-| Implementation | Canvas, TextMetrics, InputSource, Clock | Chrome |
+| Implementation | Surface, TextMetrics, InputSource, Clock | Chrome |
 |---|---|---|
-| `xpui-embedded-graphics` | by hand, over a `DrawTarget` | from `xpui_chrome::plain_chrome!`, painted with its own `Canvas` |
+| `xpui-embedded-graphics` | by hand, over a `DrawTarget` | from `xpui_chrome::plain_chrome!`, painted with its own `Surface` |
 | `xpui-fui` | by hand, across a C ABI into [FreeInkUI](https://github.com/Free-Ink/freeink-sdk/tree/main/libs/ui/FreeInkUI) | by hand, the same way |
 | the fake host, `xpui::testing::TestHost` | by hand, recording every call | by hand, recording every call |
 
@@ -48,7 +48,7 @@ it behind interior mutability, and the whole type must be `Sync`.
 Everything a backend must provide, as one object implementing all five traits.
 
 ```text
-pub trait Host: Canvas + TextMetrics + Chrome + InputSource + Clock + Sync
+pub trait Host: Surface + TextMetrics + Chrome + InputSource + Clock + Sync
 ```
 
 A host installs a single value and the framework keeps one pointer. Nothing
@@ -70,14 +70,14 @@ goes nowhere. It is the shape a new backend starts from, and it installs.
 
 ```rust
 use xpui::host::{
-    self, Button, Canvas, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint,
+    self, Key, Surface, Chrome, Clock, ControlState, FontId, FontRole, FontStyle, Hint,
     IconRef, InputSource, RowField, TextMetrics, ThemeMetric,
 };
 use xpui::{Point, Rect, Size, SwipeDir};
 
 struct Skeleton;
 
-impl Canvas for Skeleton {
+impl Surface for Skeleton {
     fn screen_size(&self) -> Size { Size::new(480, 800) }
     fn clear(&self) {}
     fn draw_text(&self, _origin: Point, _text: &str, _font: FontId, _style: FontStyle) {}
@@ -135,11 +135,13 @@ impl Chrome for Skeleton {
 }
 
 impl InputSource for Skeleton {
-    fn was_pressed(&self, _button: Button) -> bool { false }
-    fn is_pressed(&self, _button: Button) -> bool { false }
-    fn was_released(&self, _button: Button) -> bool { false }
+    fn was_pressed(&self, _button: Key) -> bool { false }
+    fn is_pressed(&self, _button: Key) -> bool { false }
+    fn was_released(&self, _button: Key) -> bool { false }
     fn has_touch(&self) -> bool { false }
     fn has_left_right_keys(&self) -> bool { false }
+    fn has_keys(&self) -> bool { true }
+    fn has_touchscreen(&self) -> bool { false }
     fn tap(&self) -> Option<Point> { None }
     fn touch_held(&self) -> Option<Point> { None }
     fn touch_released(&self) -> bool { false }
@@ -182,9 +184,11 @@ the framework may ask the same question more than once per frame. A host
 latches what its event loop saw at the top of a frame, and answers from that
 until the next one.
 
-One method is not about a frame at all:
-[`host::InputSource::has_left_right_keys`](#hostinputsourcehas_left_right_keys)
-describes the device, and answers the same every time. A screen reaches the
+Three methods are not about a frame at all:
+[`host::InputSource::has_left_right_keys`](#hostinputsourcehas_left_right_keys),
+[`host::InputSource::has_keys`](#hostinputsourcehas_keys) and
+[`host::InputSource::has_touchscreen`](#hostinputsourcehas_touchscreen)
+describe the device, and answer the same every time. A screen reaches the
 rest through [`Input`](input.md#input-1).
 
 ### Required methods
@@ -194,12 +198,12 @@ rest through [`Input`](input.md#input-1).
 Whether `button` went down this frame.
 
 ```text
-fn was_pressed(&self, button: Button) -> bool
+fn was_pressed(&self, button: Key) -> bool
 ```
 
 An edge. The runtime starts key auto-repeat from it, timed against
 [`host::Clock::millis`](#hostclockmillis). `button` is a
-[`Button`](input.md#button), by meaning: a host maps its physical keys, and the
+[`Key`](input.md#key), by meaning: a host maps its physical keys, and the
 user's remapping, onto it.
 
 #### `host::InputSource::is_pressed`
@@ -207,18 +211,49 @@ user's remapping, onto it.
 Whether `button` is down, this frame included.
 
 ```text
-fn is_pressed(&self, button: Button) -> bool
+fn is_pressed(&self, button: Key) -> bool
 ```
 
 A level, true on the frame `was_pressed` is and on every frame after until the
 key comes up. Auto-repeat reads it.
+
+#### `host::InputSource::long_pressed`
+
+Whether `button`'s press this frame was held past the device's own long press,
+as a firmware that times its keys decides it.
+
+```text
+fn long_pressed(&self, button: Key) -> bool
+```
+
+Read with `was_pressed`: a held Confirm is the keys' long press, and the
+runtime sends what a finger's long press on the focused control sends, the
+message `.on_long_press` gave. Where nothing round the focused control takes a
+long press, the held Confirm is an ordinary one. The runtime times nothing
+itself: the firmware knows its own threshold, and the user may have set it.
+Provided, returning `false`, so a backend whose keys have no long press writes
+nothing.
+
+#### `host::InputSource::double_pressed`
+
+Whether `button` went down this frame for the second time in quick succession,
+as a firmware that tells one press from two decides it.
+
+```text
+fn double_pressed(&self, button: Key) -> bool
+```
+
+A double Confirm sends the focused control's `.on_double_press` message, the
+innermost `DOUBLE_PRESS` region drawn round it; where there is none, it is an
+ordinary Confirm. Read only when `long_pressed` is `false`. Provided, returning
+`false`: no backend reports one yet.
 
 #### `host::InputSource::was_released`
 
 Whether `button` came up this frame.
 
 ```text
-fn was_released(&self, button: Button) -> bool
+fn was_released(&self, button: Key) -> bool
 ```
 
 #### `host::InputSource::has_touch`
@@ -250,6 +285,39 @@ its behalf.
 > whichever behaviour a default picked, with nothing to notice. When unsure,
 > `false` is the safe answer: a control told the keys are missing costs a
 > keystroke, and one told they exist when they do not cannot be changed at all.
+
+#### `host::InputSource::has_keys`
+
+Whether the device has keys at all: any of the `Key`s.
+
+```text
+fn has_keys(&self) -> bool
+```
+
+Without keys only a swipe that moves the selection can move the focus, so a
+screen starts with none and draws no focus ring until a key arrives after all,
+or such a swipe brings it in (on the first control going forward, the last
+going back). In a scroll view a swipe turns a page instead and brings no
+focus in.
+
+> [!IMPORTANT]
+> **Deliberately not defaulted**, like `has_left_right_keys`: a touch-only
+> device that inherited `true` would show a ring no one can move.
+
+#### `host::InputSource::has_touchscreen`
+
+Whether the device has a touchscreen at all, whether or not a finger is on it now.
+
+```text
+fn has_touchscreen(&self) -> bool
+```
+
+What waits for a tap, such as a hint shown only after a tap on nothing,
+shows at once on a device without one, where no tap comes.
+
+> [!IMPORTANT]
+> **Deliberately not defaulted**, like `has_keys`: a buttons-only device that
+> inherited `true` would wait for a tap forever.
 
 #### `host::InputSource::tap`
 
@@ -299,7 +367,7 @@ The system back gesture, an edge swipe on a touch device.
 fn was_back_gesture(&self) -> bool
 ```
 
-The runtime takes it as a press of `Button::Back`, offered to the screen first.
+The runtime takes it as a press of `Key::Back`, offered to the screen first.
 
 #### `host::InputSource::was_home_gesture`
 
@@ -325,10 +393,11 @@ fn swipe_moves_selection(&self) -> bool
 
 `false`, the default, means the swipe moves the *content*: swiping up walks
 **down** the list, as though dragging the page. `true` moves the focus with the
-swipe. Defaulted so a host need not implement it until there is a setting
-behind it.
+swipe. In a [`ScrollView`](layout.md#scrollview) the swipe turns a page the
+same way round: by default a swipe up shows what is below. Defaulted so a host
+need not implement it until there is a setting behind it.
 
-**See also:** [`Input`](input.md#input-1), [`Button`](input.md#button), [`SwipeDir`](input.md#swipedir)
+**See also:** [`Input`](input.md#input-1), [`Key`](input.md#key), [`SwipeDir`](input.md#swipedir)
 
 ## `host::Clock`
 
@@ -476,7 +545,7 @@ The second installable thing, apart from the host because it has a different
 owner: a backend crate supplies the host, and whoever owns the screen stack
 supplies the [`Navigator`](navigation.md#navigator). `App::new` installs itself,
 and a C++ firmware installs one that calls across its FFI. With none installed,
-`present` and `finish_screen` do nothing, and a debug build says so.
+`present` and `dismiss` do nothing, and a debug build says so.
 
 > [!WARNING]
 > **Safety.** The same contract as [`host::install`](#hostinstall): before any

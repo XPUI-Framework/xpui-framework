@@ -23,6 +23,7 @@ a row in a screen somebody else wrote are the same row:
 ```rust
 use xpui::screen::Screen;
 use xpui::{App, List, ListRow, NavigationScreen, View, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Message {
@@ -132,7 +133,7 @@ The answer is one call, and it is not discoverable from the reference:
 
 ```rust
 # use xpui::screen::Screen;
-# use xpui::{App, Button, NavigationScreen, Text, View, testing, vstack};
+# use xpui::{App, Key, NavigationScreen, Text, View, testing, vstack};
 # struct Menu;
 # impl Screen for Menu {
 #     type Message = ();
@@ -143,13 +144,13 @@ The answer is one call, and it is not discoverable from the reference:
 # testing::reset();
 // Back still arrives everywhere. The root simply declines to finish.
 let mut app = App::new(Menu).keep_root();
-testing::press(Button::Back);
+testing::press(Key::Back);
 app.tick();
 assert!(app.is_running(), "the root kept it");
 
 // Without it, the same key ends the application.
 let mut plain = App::new(Menu);
-testing::press(Button::Back);
+testing::press(Key::Back);
 plain.tick();
 assert!(!plain.is_running(), "and this is what a firmware went to the pin over");
 ```
@@ -165,6 +166,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use xpui::screen::Screen;
 use xpui::{App, NavigationScreen, ScrollView, Text, View, testing, vstack};
+use xpui::testing::Node;
 
 struct About {
     lines: Vec<String>,
@@ -173,7 +175,7 @@ struct About {
 impl About {
     fn new() -> Self {
         // Built once, when the screen is. `body` runs on every frame.
-        Self { lines: (1..=40).map(|n| alloc::format!("Line {n}")).collect() }
+        Self { lines: (1..=40).map(|number| alloc::format!("Line {number}")).collect() }
     }
 }
 
@@ -211,19 +213,19 @@ assert_eq!(offset, 0, "and it opens at the top");
 **One `ScrollView` per screen.** The offset lives in the runtime beside focus,
 so a second one would share the first one's position.
 
-A `ScrollView` measures its content against `UNBOUNDED` height — a large
+A `ScrollView` measures its content against `INFINITY` height — a large
 sentinel rather than `i32::MAX`, because several views echo the height they
 were offered and three of them added together must not wrap into a negative.
 That is why layout arithmetic here saturates, and it is worth knowing before
 you write a view that reports its own height.
 
-## 4. Your own widget
+## 4. Your own component
 
 When a `List`, a `Stepper`, a `Toggle` and a `Modal` are not the thing you
-need, write a `View`. That is a trait with three required
-methods — `measure`, `size` and `render` — and
-[`writing-a-widget.md`](writing-a-widget.md) is the walk through them,
-including the one about tap targets that a stack-depth test cannot catch.
+need, write a `View`: a struct holding what it shows, with one required
+method, `body`, that composes stacks, text, shapes and modifiers.
+[`writing-a-component.md`](writing-a-component.md) is the walk through one,
+from the struct to its test.
 
 Before you do, one rule that bites hardest here:
 
@@ -236,7 +238,7 @@ the `String` in `update`, when the value actually changes. `Slider` and
 ## Where next
 
 - [`reference.md`](reference.md) — every widget, modifier and host trait
-- [`writing-a-widget.md`](writing-a-widget.md) — adding to the framework
+- [`writing-a-component.md`](writing-a-component.md) — your own components
 - [`testing.md`](testing.md) — the four layers, and eight tests this repository
   shipped that could not fail
 - [`architecture.md`](architecture.md) — how one frame actually runs

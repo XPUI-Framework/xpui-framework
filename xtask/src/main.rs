@@ -120,9 +120,17 @@ const BARE_METAL: [(&str, bool); 2] = [
 /// What the bare-metal runs compile.
 const LINT_CRATES: [&str; 2] = ["-p", "xpui"];
 
-/// The features the host tests need: the fakes, and the reports components
-/// make for tests (`inspect`).
-const TEST_FEATURES: &str = "--features=testing,inspect";
+/// The features the host tests need: the fakes, the reports components make
+/// for tests (`inspect`), and taps and swipes (`touch`).
+const TEST_FEATURES: &str = "--features=testing,inspect,touch";
+
+/// The test features without `touch`: what a build for a board with keys only
+/// compiles, so a key path that leans on touch code fails here.
+const KEYS_ONLY_FEATURES: &str = "--features=testing,inspect";
+
+/// The test features with the engine open: what the examples that teach
+/// writing a primitive compile against. Without it they compile to nothing.
+const ENGINE_FEATURES: &str = "--features=testing,inspect,engine,touch";
 
 fn main() -> ExitCode {
     // Every path in every check is relative to the repository root, so the
@@ -188,8 +196,20 @@ fn main() -> ExitCode {
             Box::new(|| cargo::cargo(&["test", "--workspace", TEST_FEATURES])),
         ),
         (
+            "tests, touch left out",
+            Box::new(|| {
+                cargo::cargo(&["test", "--lib", "--tests", KEYS_ONLY_FEATURES])?;
+                // The doctests too: an example that swipes runs only with `touch`.
+                cargo::cargo(&["test", "--doc", KEYS_ONLY_FEATURES])
+            }),
+        ),
+        (
             "doctests",
             Box::new(|| cargo::cargo(&["test", "--workspace", TEST_FEATURES, "--doc"])),
+        ),
+        (
+            "doctests, the engine open",
+            Box::new(|| cargo::cargo(&["test", "--workspace", ENGINE_FEATURES, "--doc"])),
         ),
         (
             "README sections",

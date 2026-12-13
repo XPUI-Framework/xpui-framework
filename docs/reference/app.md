@@ -15,7 +15,6 @@ does.
 | | |
 |---|---|
 | [`App`](#app) | A stack of screens, and the frame loop that drives the top one. |
-| [`app::AppShell`](#appappshell) | What the navigator writes and `App` reads, in its own allocation. |
 | [`screen::Driver`](#screendriver) | A screen with its type erased, so a host can drive one without knowing which `Screen` it is. |
 | [`screen::Runtime`](#screenruntime) | Drives a `Screen`: owns focus, input routing, repeat timing and the first-paint guard. |
 
@@ -51,7 +50,7 @@ while app.is_running() {
 }
 ```
 
-**Navigation happens between frames.** A screen's `present` and `finish_screen`
+**Navigation happens between frames.** A screen's `present` and `dismiss`
 are recorded while its frame runs, and `tick` acts on them once the frame is
 over: the pop first, then the push. A screen that finishes itself and opens a
 replacement in the same frame is replaced. One push is taken per frame, and a
@@ -64,10 +63,12 @@ second `present` in that frame returns `false`.
 **Example — a loop that ends**
 
 ```rust
-use xpui::{App, Screen, Text, View, finish_screen, testing};
+use xpui::{App, Screen, Text, View, dismiss, millis, testing};
+
+const SHOWN_MS: u32 = 1_000;
 
 struct Splash {
-    frames: u32,
+    shown_at: u32,
 }
 
 impl Screen for Splash {
@@ -77,25 +78,27 @@ impl Screen for Splash {
         Text::new("xpui")
     }
 
-    fn update(&mut self, _message: ()) {}
+    fn update(&mut self, _message: ()) {
+        dismiss();
+    }
 
-    fn tick(&mut self) {
-        self.frames += 1;
-        if self.frames == 3 {
-            finish_screen();
-        }
+    fn tick(&self) -> Option<()> {
+        (millis().wrapping_sub(self.shown_at) >= SHOWN_MS).then_some(())
     }
 }
 
 testing::install();
-let mut app = App::new(Splash { frames: 0 });
+testing::set_millis(0);
+let mut app = App::new(Splash { shown_at: 0 });
 let mut paints = 0;
-while app.is_running() {
+for now in [0, 400, 800, 1_200] {
+    testing::set_millis(now);
     app.tick();
     if app.render_if_dirty() {
         paints += 1;
     }
 }
+assert!(!app.is_running(), "gone once its second was up");
 assert_eq!(paints, 1, "painted once, not once a frame");
 ```
 
@@ -103,6 +106,7 @@ assert_eq!(paints, 1, "painted once, not once a frame");
 
 ```rust
 use xpui::{App, Screen, Text, View, testing};
+use xpui::testing::Node;
 
 # struct Page(&'static str);
 # impl Screen for Page {
@@ -130,9 +134,9 @@ Starts an app showing `root`, and installs the navigator behind it.
 pub fn new<S: Screen + 'static>(root: S) -> Self
 ```
 
-The root's `on_enter` runs here, before anything is painted. The navigator is an
-[`app::AppShell`](#appappshell), leaked so it outlives every screen that could
-call it. A second `App` installs its own navigator over the first one's.
+The root's `on_enter` runs here, before anything is painted. The navigator is a
+shell the app leaks, so it outlives every screen that could call it: what a
+screen asks for lands there, and `App` reads it between frames. A second `App` installs its own navigator over the first one's.
 
 #### `App::keep_root`
 
@@ -152,7 +156,7 @@ is replaced as usual.
 **Example — a device's root screen**
 
 ```rust
-use xpui::{App, Button, Screen, Text, View, testing};
+use xpui::{App, Key, Screen, Text, View, testing};
 
 # struct Menu;
 # impl Screen for Menu {
@@ -162,12 +166,12 @@ use xpui::{App, Button, Screen, Text, View, testing};
 # }
 testing::install();
 let mut app = App::new(Menu).keep_root();
-testing::press(Button::Back);
+testing::press(Key::Back);
 app.tick();
 assert!(app.is_running(), "the root declined to finish");
 
 let mut plain = App::new(Menu);
-testing::press(Button::Back);
+testing::press(Key::Back);
 plain.tick();
 assert!(!plain.is_running(), "without it, Back ends the app");
 ```
@@ -186,6 +190,33 @@ Builds the screen a [`splash`](App::splash) stands for and puts it in the splash
 
 ```text
 pub fn load(&mut self) -> bool
+```
+
+#### `App::selection_style`
+
+Marks every selection in the app in `style`, unless part of a screen sets its own: the ring, say, for an app that keeps it. Without this, the theme's style, the highlight unless it answers another.
+
+```text
+pub fn selection_style(self, style: SelectionStyle) -> Self
+```
+
+The default is the [highlight](modifiers.md#selectionstylehighlight), light
+grey behind the focused control; this is how an app keeps the
+[ring](modifiers.md#selectionstylering) instead. A screen's own
+[`.selection_style`](modifiers.md#modifiersselection_style) still wins over
+it, and it wins over the theme's.
+
+```rust
+# use xpui::{App, SelectionStyle, Screen, Text, View};
+# struct Shelf;
+# impl Screen for Shelf {
+#     type Message = ();
+#     fn body(&self) -> impl View<()> { Text::new("Shelf") }
+#     fn update(&mut self, _message: ()) {}
+# }
+# xpui::testing::install();
+let app = App::new(Shelf).selection_style(SelectionStyle::ring());
+# let _ = app;
 ```
 
 ### Running the loop
@@ -263,6 +294,7 @@ pub fn invalidate(&mut self)
 
 ```rust
 # use xpui::{App, Screen, Text, View, testing};
+# use xpui::testing::Node;
 # struct Page(&'static str);
 # impl Screen for Page {
 #     type Message = ();
@@ -320,70 +352,7 @@ A host with another way home, a key of its own, calls it directly. Each popped
 screen gets its `on_exit`. The root is never popped here, with or without
 `keep_root`.
 
-**See also:** [`Screen`](screens.md#screen), [`Navigator`](navigation.md#navigator), [`app::AppShell`](#appappshell)
-
-## `app::AppShell`
-
-What the navigator writes and [`App`](#app) reads, in its own allocation.
-
-```text
-pub struct AppShell
-```
-
-A type no application names. It is public because it is the
-[`Navigator`](navigation.md#navigator) that `App::new` installs, and a
-navigator is installed as a `&'static`, while `App` needs `&mut self` to run
-frames. So what a screen asks for lands here, in a separate leaked allocation,
-and `App` reads it between frames. The same split keeps `finish_screen`, called
-from inside a frame, from popping the screen that is running.
-
-It holds three things: whether the running screen asked to finish, at most one
-screen waiting to be pushed, and the top screen's title for
-`Navigator::screen_title`. A second `present` in one frame finds the slot taken
-and is handed back, so `present` returns `false` and the screen is dropped.
-
-**Example — one push per frame**
-
-```rust
-use core::sync::atomic::{AtomicBool, Ordering};
-use xpui::{App, Button, Screen, Text, View, present, testing};
-
-static SECOND_TAKEN: AtomicBool = AtomicBool::new(true);
-
-# struct Page(&'static str);
-# impl Screen for Page {
-#     type Message = ();
-#     fn body(&self) -> impl View<()> { Text::new(self.0) }
-#     fn update(&mut self, _message: ()) {}
-# }
-struct Launcher;
-
-impl Screen for Launcher {
-    type Message = ();
-
-    fn body(&self) -> impl View<()> {
-        Text::new("Launcher")
-    }
-
-    fn on_key(&self, key: Button) -> Option<()> {
-        (key == Button::Confirm).then_some(())
-    }
-
-    fn update(&mut self, _message: ()) {
-        present(Page("Library"));
-        SECOND_TAKEN.store(present(Page("Settings")), Ordering::Relaxed);
-    }
-}
-
-testing::install();
-let mut app = App::new(Launcher);
-testing::press(Button::Confirm);
-app.tick();
-assert_eq!(app.depth(), 2, "Library, and only Library");
-assert!(!SECOND_TAKEN.load(Ordering::Relaxed));
-```
-
-**See also:** [`App`](#app), [`Navigator`](navigation.md#navigator)
+**See also:** [`Screen`](screens.md#screen), [`Navigator`](navigation.md#navigator)
 
 ## `screen::Driver`
 
@@ -407,6 +376,7 @@ screen never implements it.
 ```rust
 use xpui::screen::{Driver, Runtime};
 use xpui::{Screen, Text, View, testing};
+use xpui::testing::Node;
 
 # struct Page(&'static str);
 # impl Screen for Page {
@@ -424,7 +394,7 @@ for page in [Page("Home"), Page("Settings")] {
 }
 
 let top = stack.last_mut().unwrap();
-top.loop_();
+top.run_loop();
 top.render();
 assert_eq!(top.title(), Some("Settings"));
 ```
@@ -441,12 +411,28 @@ fn on_enter(&mut self)
 
 Forwards to `Screen::on_enter`.
 
-#### `screen::Driver::loop_`
+#### `screen::Driver::on_cover`
+
+A screen pushed over this one hides it.
+
+```text
+fn on_cover(&mut self)
+```
+
+#### `screen::Driver::on_uncover`
+
+The screen hiding this one was popped, and this one shows again.
+
+```text
+fn on_uncover(&mut self)
+```
+
+#### `screen::Driver::run_loop`
 
 Ticks the screen, then handles one frame of input.
 
 ```text
-fn loop_(&mut self)
+fn run_loop(&mut self)
 ```
 
 Called on every frame, quiet ones included, or `tick` never runs. The trailing
@@ -510,13 +496,17 @@ before drawing this one.
 Drives a [`Screen`](screens.md#screen): owns focus, input routing, repeat timing and the first-paint guard.
 
 ```text
-pub struct Runtime<S: Screen>
+pub struct Runtime<S: ?Sized>
 ```
 
 The state a screen never sees: which control holds focus, how far the scroll
 view is scrolled, a value open for editing, and the button being held. The view
 tree is rebuilt every frame and cannot remember any of it, so the runtime does.
-It is how a `Screen` becomes a [`screen::Driver`](#screendriver).
+It is how a `Screen` becomes a [`screen::Driver`](#screendriver). Its code
+works on the screen through a trait object, so it is built once per message
+type: an app's screens that send the same message share one copy, measuring
+and painting included, and a second screen type adds only the code that
+builds its tree.
 
 Each frame ticks the screen, then offers input in this order. The first step
 that produces a message, or moves the focus, ends the frame:
@@ -525,8 +515,25 @@ that produces a message, or moves the focus, ends the frame:
 |---|---|---|
 | tick | `Screen::tick` | always runs |
 | a drag, a long press or a tap | the control under it, then a dialog's `on_dismiss`, then `on_background_tap` | ignored |
-| a swipe | `on_swipe` | up and down move focus |
+| a swipe | `on_swipe` | up and down turn a scroll view's page, or else move focus |
 | a key, or the back gesture as `Back` | `on_key` | the runtime's own meaning: focus, Confirm, a nudge, Back |
+
+**Focus follows its control by where it was and how big it is, not by its place
+in the order.** When a message changes the tree, the runtime moves focus to the
+control of the same size nearest where the last paint showed the focused one. A
+button that moves because rows were added or removed above it keeps focus,
+unless another of its size now sits nearer where it was; a control that goes
+hands focus to the one of its size that took its place; when none of that size
+is left, focus keeps its place in the order, on the last control if the list
+got shorter. When a dialog closes, the control that opened it gets focus back.
+When a screen pushed over this one is popped, focus follows its control the
+same way, from where the last paint before the push showed it, however the
+screen on top changed this one: at any depth.
+
+The runtime does not know what a control is, only where it was and how big:
+two controls of the same size that swap places, or a row of the list's size
+added where the focused row was, take focus from it, and focus stays on the
+spot.
 
 **No touch or swipe is routed before the first paint**, since the tree it would
 be tested against has not been shown. Keys are. [How a frame
@@ -542,7 +549,7 @@ steps.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, List, ListRow, Screen, View, testing};
+use xpui::{Key, List, ListRow, Screen, View, testing};
 
 struct Rows;
 
@@ -559,8 +566,8 @@ testing::reset();
 let mut runtime = Runtime::new(Rows);
 Driver::render(&mut runtime);
 
-testing::press(Button::Down);
-Driver::loop_(&mut runtime);
+testing::press(Key::Down);
+Driver::run_loop(&mut runtime);
 assert_eq!(runtime.focused_index(), 1);
 assert_eq!(testing::drawn_lists(), [(2, 0)], "and it has not repainted yet");
 ```
@@ -569,7 +576,7 @@ assert_eq!(testing::drawn_lists(), [(2, 0)], "and it has not repainted yet");
 
 #### `screen::Runtime::new`
 
-A runtime driving `screen`, focus on its first control.
+A runtime driving `screen`, focus on its first control; on a device with no keys ([`Input::has_keys`]), no focus, and so no ring, until a key arrives or a swipe that moves the selection brings it in.
 
 ```text
 pub fn new(screen: S) -> Self

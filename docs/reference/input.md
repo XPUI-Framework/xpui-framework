@@ -17,7 +17,7 @@ widget declares, and how the runtime resolves it, is
 
 | | |
 |---|---|
-| [`Button`](#button) | A button by meaning, never by physical position. |
+| [`Key`](#key) | A button by meaning, never by physical position. |
 | [`SwipeDir`](#swipedir) | The direction a completed swipe travelled. |
 | [`Input`](#input-1) | One frame of input, as screens reach for it. |
 
@@ -87,8 +87,14 @@ impl Screen for Panel {
 Up and Down move focus through the focusable interactions **in tree order**,
 wrapping at both ends, and never reach `update`. Confirm fires the focused
 control's message, **the identical message a tap produces**, so touch and
-buttons cannot drift apart. A `List` highlights whichever row holds focus with
-no screen code at all. How a value control takes the keys over and gives them
+buttons cannot drift apart. **A tap selects what it acts on**, on every
+board: focus moves to the control tapped and the panel shows it selected,
+then, in the quiet frame the host runs after that paint, its message is sent,
+in the one tap. An action that opens a screen or leaves the app runs after
+the selection is on the panel, the keys go on from where the finger was, and
+Back returns to that control. A tap on the control already selected acts at
+once. A `List`
+highlights whichever row holds focus with no screen code at all. How a value control takes the keys over and gives them
 back is in [controls](controls.md#how-a-control-is-driven).
 
 The runtime reads one frame in this order, and at each step the screen is asked
@@ -98,18 +104,23 @@ first:
 |---|---|---|
 | a touch held on a `DRAG` region | nothing | sends that region's message every frame |
 | a touch held 500 ms on a `LONG_PRESS` region | nothing | sends that region's message once; the release sends nothing |
-| a tap on a `TAP` region | `Screen::on_background_tap`, when no region and no dialog's `on_dismiss` takes it | sends that region's message |
-| a swipe | `Screen::on_swipe` | moves focus on a vertical swipe |
-| a key press, a held key's repeat, or the back gesture | `Screen::on_key` | walks focus, nudges, confirms, dismisses a dialog, or finishes the screen |
+| a tap on a `TAP` region | `Screen::on_background_tap`, when no region and no dialog's `on_dismiss` takes it | moves focus to the region, when it is in the focus order and no dialog is up, and sends its message: in the frame after the paint that shows the focus moved, or at once when it did not move |
+| a swipe | `Screen::on_swipe` | turns a scroll view's page on a vertical swipe, or else moves focus |
+| a key press, a held key's repeat, the back gesture, or a tap on the bar's back arrow | `Screen::on_key` | walks focus, nudges, confirms, dismisses a dialog, or finishes the screen |
 
 Touches and swipes are declined while a value is open for editing. A held key
 repeats every 500 ms after a 500 ms delay, and a finger becomes a long press
 after the same 500 ms.
 
-### A vertical swipe moves focus
+### A vertical swipe turns a page, or moves focus
 
-A touch panel and a button device navigate the same list the same way. Which
-way a swipe walks is the host's preference,
+In a [`ScrollView`](layout.md#scrollview) a vertical swipe turns a page: the
+content moves by the view less one list row, and stops at either end. On a
+board with keys focus lands on the first control wholly in sight the way the
+page went; on a board without keys no focus appears. On a screen with nothing
+that scrolls, a swipe moves focus by one control, so a touch panel and a
+button device walk a short list the same way. Which way a swipe goes is the
+host's preference,
 [`Input::swipe_moves_selection`](#inputswipe_moves_selection). A horizontal swipe
 moves nothing: that axis belongs to the back and home gestures.
 
@@ -131,12 +142,12 @@ Back is the key worth knowing the runtime keeps: unclaimed, it finishes the
 screen, or, while a dialog is open, goes to the dialog instead; see
 [`Modal::on_dismiss`](dialogs.md#modalon_dismiss).
 
-## `Button`
+## `Key`
 
 A button by meaning, never by physical position.
 
 ```text
-pub enum Button
+pub enum Key
 ```
 
 The host applies the user's remapping and the screen orientation, so a screen
@@ -146,21 +157,21 @@ of the fifteen.
 
 | Variant | Meaning |
 |---|---|
-| `Button::Back` | Leaves the screen, cancels an open edit, or dismisses a dialog. |
-| `Button::Confirm` | Acts on whatever has focus. |
-| `Button::Left` | Nudges the focused value down; where nothing under the focus adjusts, moves focus back. |
-| `Button::Right` | Nudges the focused value up; where nothing under the focus adjusts, moves focus forward. |
-| `Button::Up` | Moves focus to the previous control, or raises an open value. |
-| `Button::Down` | Moves focus to the next control, or lowers an open value. |
-| `Button::Power` | The power key. |
-| `Button::PageBack` | Page navigation backwards, honouring the user's side-button swap. |
-| `Button::PageForward` | Page navigation forwards, honouring the user's side-button swap. |
-| `Button::NavNext` | The next item, as a reader's side key means it. |
-| `Button::NavPrevious` | The previous item, as a reader's side key means it. |
-| `Button::ScreenLeft` | Left as seen on the rendered screen, whatever the orientation. |
-| `Button::ScreenRight` | Right as seen on the rendered screen, whatever the orientation. |
-| `Button::ScreenUp` | Up as seen on the rendered screen, whatever the orientation. |
-| `Button::ScreenDown` | Down as seen on the rendered screen, whatever the orientation. |
+| `Key::Back` | Leaves the screen, cancels an open edit, or dismisses a dialog. |
+| `Key::Confirm` | Acts on whatever has focus. |
+| `Key::Left` | Nudges the focused value down; where nothing under the focus adjusts, moves focus back. |
+| `Key::Right` | Nudges the focused value up; where nothing under the focus adjusts, moves focus forward. |
+| `Key::Up` | Moves focus to the previous control, or raises an open value. |
+| `Key::Down` | Moves focus to the next control, or lowers an open value. |
+| `Key::Power` | The power key. |
+| `Key::PageBack` | Page navigation backwards, honouring the user's side-button swap. |
+| `Key::PageForward` | Page navigation forwards, honouring the user's side-button swap. |
+| `Key::NavNext` | The next item, as a reader's side key means it. |
+| `Key::NavPrevious` | The previous item, as a reader's side key means it. |
+| `Key::ScreenLeft` | Left as seen on the rendered screen, whatever the orientation. |
+| `Key::ScreenRight` | Right as seen on the rendered screen, whatever the orientation. |
+| `Key::ScreenUp` | Up as seen on the rendered screen, whatever the orientation. |
+| `Key::ScreenDown` | Down as seen on the rendered screen, whatever the orientation. |
 
 **All fifteen reach `Screen::on_key`**, before the runtime gives any of them a
 meaning, and a held key repeats whether or not the screen claims it.
@@ -182,7 +193,8 @@ dialog or finishing the screen. It does not repeat.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, Text, View, testing};
+use xpui::{Key, NavigationScreen, Screen, Text, View, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -205,10 +217,10 @@ impl Screen for Book {
         self.chapter = (self.chapter + by).max(1);
     }
 
-    fn on_key(&self, key: Button) -> Option<Msg> {
+    fn on_key(&self, key: Key) -> Option<Msg> {
         match key {
-            Button::NavNext => Some(Msg::Chapter(1)),
-            Button::NavPrevious => Some(Msg::Chapter(-1)),
+            Key::NavNext => Some(Msg::Chapter(1)),
+            Key::NavPrevious => Some(Msg::Chapter(-1)),
             _ => None,
         }
     }
@@ -222,19 +234,20 @@ testing::install();
 testing::reset();
 let mut runtime = Runtime::new(Book { chapter: 3 });
 runtime.render();
-testing::press(Button::NavNext);
-runtime.loop_();
+testing::press(Key::NavNext);
+runtime.run_loop();
 assert_eq!(runtime.screen().chapter, 4);
 ```
 
-`Button` is `#[repr(u8)]`, numbered in the order of the table from `Back = 0`
+`Key` is `#[repr(u8)]`, numbered in the order of the table from `Back = 0`
 to `ScreenDown = 14`, so a backend can pass it across a C boundary.
 
 **Example — a reader that claims the page keys and a horizontal swipe**
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, SwipeDir, Text, View, testing};
+use xpui::{Key, NavigationScreen, Screen, SwipeDir, Text, View, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -257,10 +270,10 @@ impl Screen for Reader {
         self.page = (self.page + by).max(0);
     }
 
-    fn on_key(&self, key: Button) -> Option<Msg> {
+    fn on_key(&self, key: Key) -> Option<Msg> {
         match key {
-            Button::PageForward => Some(Msg::Turn(1)),
-            Button::PageBack => Some(Msg::Turn(-1)),
+            Key::PageForward => Some(Msg::Turn(1)),
+            Key::PageBack => Some(Msg::Turn(-1)),
             _ => None, // Back stays the runtime's
         }
     }
@@ -278,21 +291,24 @@ impl Screen for Reader {
     }
 }
 
+# // A swipe reaches the runtime only with the `touch` feature.
+# #[cfg(feature = "touch")] {
 testing::install();
 testing::reset();
 let mut runtime = Runtime::new(Reader { page: 0 });
 runtime.render();
 
-testing::press(Button::PageForward);
-runtime.loop_();
+testing::press(Key::PageForward);
+runtime.run_loop();
 testing::set_swipe(SwipeDir::Left);
-runtime.loop_();
+runtime.run_loop();
 assert_eq!(runtime.screen().page, 2);
 
 // Unclaimed, Back finishes the screen.
-testing::press(Button::Back);
-runtime.loop_();
-assert_eq!(testing::finishes(), 1);
+testing::press(Key::Back);
+runtime.run_loop();
+assert_eq!(testing::dismissals(), 1);
+# }
 ```
 
 **See also:** [`Input`](#input-1), [`RowKey`](key-rows.md#rowkey),
@@ -318,19 +334,22 @@ and [`Input::swipe`](#inputswipe) answers `SwipeDir::None` on every other.
 | `SwipeDir::Up` | Towards the top edge. |
 | `SwipeDir::Down` | Towards the bottom edge. |
 
-A swipe the screen does not claim in `Screen::on_swipe` moves focus when it is
-vertical, and does nothing when it is horizontal:
+A swipe the screen does not claim in `Screen::on_swipe` turns a
+[`ScrollView`](layout.md#scrollview)'s page, or moves focus on a screen with
+nothing that scrolls, when it is vertical, and does nothing when it is
+horizontal:
 
 | `swipe_moves_selection()` | A swipe up | A swipe down |
 |---|---|---|
-| `false`, the default | moves focus to the next control, as though dragging the page | moves focus to the previous control |
-| `true` | moves focus to the previous control | moves focus to the next control |
+| `false`, the default | shows the page below, or moves focus to the next control, as though dragging the page | shows the page above, or moves focus to the previous control |
+| `true` | shows the page above, or moves focus to the previous control | shows the page below, or moves focus to the next control |
 
 **Example — both readings of a vertical swipe**
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, List, ListRow, NavigationScreen, Screen, SwipeDir, View, testing};
+use xpui::{Key, List, ListRow, NavigationScreen, Screen, SwipeDir, View, testing};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -363,6 +382,8 @@ impl Screen for Library {
     }
 }
 
+# // A swipe reaches the runtime only with the `touch` feature.
+# #[cfg(feature = "touch")] {
 testing::install();
 testing::reset();
 let mut runtime = Runtime::new(Library { opened: None });
@@ -370,22 +391,23 @@ runtime.render();
 
 // By default a swipe drags the content, so swiping up walks focus down.
 testing::set_swipe(SwipeDir::Up);
-runtime.loop_();
+runtime.run_loop();
 assert_eq!(runtime.focused_index(), 1);
 
 // With the host's preference flipped, the focus follows the finger.
 testing::set_swipe_moves_selection(true);
 testing::set_swipe(SwipeDir::Up);
-runtime.loop_();
+runtime.run_loop();
 assert_eq!(runtime.focused_index(), 0);
 
 // Confirm sends the focused row's message: the one a tap would send.
-testing::press(Button::Confirm);
-runtime.loop_();
+testing::press(Key::Confirm);
+runtime.run_loop();
 assert_eq!(runtime.screen().opened, Some(0));
+# }
 ```
 
-**See also:** [`Input::swipe`](#inputswipe), [`Button`](#button),
+**See also:** [`Input::swipe`](#inputswipe), [`Key`](#key),
 [`Screen::on_swipe`](screens.md#screenon_swipe)
 
 ## `Input`
@@ -407,6 +429,8 @@ fact about the device.
 |---|---|
 | [`was_pressed(b)`](#inputwas_pressed) / [`was_released(b)`](#inputwas_released) | an edge: true for exactly one frame |
 | [`is_pressed(b)`](#inputis_pressed) | whether the button is down now |
+| [`long_pressed(b)`](#inputlong_pressed) | whether this frame's press was held past the device's long press |
+| [`double_pressed(b)`](#inputdouble_pressed) | whether this frame's press was the second of two in quick succession |
 | [`tap()`](#inputtap) | a completed tap, at the position the finger went down |
 | [`touch_held()`](#inputtouch_held) | where the finger is while it is down, which is what a drag needs |
 | [`has_touch()`](#inputhas_touch) / [`touch_released()`](#inputtouch_released) | whether *this frame* carries a touch, never whether the panel has a digitiser |
@@ -414,9 +438,19 @@ fact about the device.
 | [`was_back_gesture()`](#inputwas_back_gesture) / [`was_home_gesture()`](#inputwas_home_gesture) | the system gestures |
 | [`swipe_moves_selection()`](#inputswipe_moves_selection) | which way a vertical swipe walks focus |
 | [`has_left_right_keys()`](#inputhas_left_right_keys) | whether the device has a pair to nudge a value with |
+| [`has_keys()`](#inputhas_keys) | whether the device has keys at all |
+| [`has_touchscreen()`](#inputhas_touchscreen) | whether the device has a touchscreen at all |
 
-Every query but the last describes this frame. `has_left_right_keys` describes
-the device, and answers the same thing every time it is asked.
+Every query but the last three describes this frame. `has_left_right_keys`,
+`has_keys` and `has_touchscreen` describe the device, and answer the same
+thing every time they are asked.
+
+Without the `touch` feature, the touch queries answer nothing without asking
+the host: `tap` and `touch_held` are `None`, `has_touch`, `touch_released`,
+`was_back_gesture`, `swipe_moves_selection` and `has_touchscreen` are
+`false`, and `swipe` is `SwipeDir::None`. The runtime code that answers them
+is left out of the build with them. A backend for a device with a touchscreen
+turns the feature on.
 
 > [!WARNING]
 > With no host installed, every query panics. A build with the `testing`
@@ -426,20 +460,20 @@ the device, and answers the same thing every time it is asked.
 **Example — reading a frame under the fake host**
 
 ```rust
-use xpui::{Button, Input, SwipeDir, testing};
+use xpui::{Key, Input, SwipeDir, testing};
 
 testing::install();
 testing::reset();
-assert!(!Input::was_pressed(Button::Back));
+assert!(!Input::was_pressed(Key::Back));
 assert_eq!(Input::swipe(), SwipeDir::None);
 assert_eq!(Input::tap(), None); // the fake host has no touch panel
 
 // A held key is an edge on its first frame and a level until it lifts.
-testing::hold(Button::Down);
-assert!(Input::was_pressed(Button::Down));
-assert!(Input::is_pressed(Button::Down));
+testing::hold(Key::Down);
+assert!(Input::was_pressed(Key::Down));
+assert!(Input::is_pressed(Key::Down));
 testing::release();
-assert!(!Input::is_pressed(Button::Down));
+assert!(!Input::is_pressed(Key::Down));
 ```
 
 **Example — a screen that asks what the device has**
@@ -481,7 +515,7 @@ assert!(Input::has_left_right_keys());
 See `InputSource::was_pressed`.
 
 ```text
-pub fn was_pressed(button: Button) -> bool
+pub fn was_pressed(button: Key) -> bool
 ```
 
 Whether `button` went down this frame. The runtime reads this for its eight
@@ -492,18 +526,42 @@ keys; a screen reads it for the other seven.
 See `InputSource::is_pressed`.
 
 ```text
-pub fn is_pressed(button: Button) -> bool
+pub fn is_pressed(button: Key) -> bool
 ```
 
 Whether `button` is down, this frame included. A level, not an edge: it is
 what auto-repeat reads.
+
+#### `Input::long_pressed`
+
+See `InputSource::long_pressed`.
+
+```text
+pub fn long_pressed(button: Key) -> bool
+```
+
+Whether `button`'s press this frame was held past the device's own long press.
+The runtime reads it for Confirm, which then sends the focused control's
+`.on_long_press` message; `false` on a device whose keys report none.
+
+#### `Input::double_pressed`
+
+See `InputSource::double_pressed`.
+
+```text
+pub fn double_pressed(button: Key) -> bool
+```
+
+Whether `button` went down this frame for the second time in quick succession.
+The runtime reads it for Confirm, which then sends the focused control's
+`.on_double_press` message; `false` on a device whose keys report none.
 
 #### `Input::was_released`
 
 See `InputSource::was_released`.
 
 ```text
-pub fn was_released(button: Button) -> bool
+pub fn was_released(button: Key) -> bool
 ```
 
 Whether `button` came up this frame.
@@ -574,7 +632,7 @@ pub fn was_back_gesture() -> bool
 ```
 
 The system back gesture, an edge swipe on a touch device. The runtime takes it
-as a press of `Button::Back`, so a screen sees it in `Screen::on_key`.
+as a press of `Key::Back`, so a screen sees it in `Screen::on_key`.
 
 #### `Input::was_home_gesture`
 
@@ -613,5 +671,28 @@ Whether the device has a Left/Right pair to nudge a value with. With the pair,
 Left and Right move a value where it stands. Without one, Confirm opens a
 value and Up and Down move it: see [the value mode](controls.md#the-value-mode).
 
-**See also:** [`Button`](#button), [`SwipeDir`](#swipedir),
+#### `Input::has_keys`
+
+See `InputSource::has_keys`.
+
+```text
+pub fn has_keys() -> bool
+```
+
+Whether the device has keys at all. Without them a screen starts with no
+focus and draws no focus ring; a key that arrives after all brings the focus
+in, on the first control, and presses nothing.
+
+#### `Input::has_touchscreen`
+
+See `InputSource::has_touchscreen`.
+
+```text
+pub fn has_touchscreen() -> bool
+```
+
+Whether the device has a touchscreen at all, whether or not a finger is on
+it now. A hint shown only after a tap on nothing shows at once without one.
+
+**See also:** [`Key`](#key), [`SwipeDir`](#swipedir),
 [`InputSource`](backend-contract.md#hostinputsource)

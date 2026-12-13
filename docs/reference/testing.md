@@ -68,14 +68,15 @@ and reads the log on another reads an empty log.
 
 ```rust
 use xpui::{Text, View, testing};
+use xpui::testing::Node;
 
 testing::install();
 
 let mut label = Text::new("Wi-Fi");
-View::<()>::measure(&mut label, testing::screen());
+Node::<()>::measure(&mut label, testing::screen());
 
 // The fake's interface font is 17px tall and 6px per character.
-let size = View::<()>::size(&label);
+let size = Node::<()>::size(&label);
 assert_eq!(size.width, 5 * 6);
 assert_eq!(size.height, 17);
 ```
@@ -114,10 +115,10 @@ pushed onto the log that [`ops_log`](recording.md#testingops_log) returns.
 
 | Trait | What the fake does |
 |---|---|
-| `Canvas` | Records every call as a [`DrawOp`](recording.md#testingdrawop). The panel is [`SCREEN_WIDTH`](#metrics) by [`SCREEN_HEIGHT`](#metrics). Text in font id `0`, a font the build omitted, is not recorded. An icon measures its requested size. |
+| `Surface` | Records every call as a [`DrawOp`](recording.md#testingdrawop). The panel is [`SCREEN_WIDTH`](#metrics) by [`SCREEN_HEIGHT`](#metrics). Text in font id `0`, a font the build omitted, is not recorded. An icon measures its requested size. |
 | `TextMetrics` | Fixed metrics per font role; see [`line_height`](#metrics) and [`text_width`](#metrics). |
 | `Chrome` | Answers every `ThemeMetric` with the [constants](#metrics), and records the header, hints, lists, dialogs and bars instead of painting them. A dialog's rows stack from a quarter of the way down, one list row each. Each `request_update` adds one to [`updates`](#counters). |
-| `Navigator` | Counts: `finish` adds to [`finishes`](#counters), and `present` adds to [`presents`](#counters) and hands the screen back, refused. The title is `"Test"`. |
+| `Navigator` | Counts: `dismiss` adds to [`dismissals`](#counters), and `present` adds to [`presents`](#counters) and hands the screen back, refused. The title is `"Test"`. |
 | `InputSource` | Reports only what a test injected with [`press`](driving.md#testingpress), [`hold`](driving.md#testinghold) and [`set_swipe`](driving.md#testingset_swipe). Nothing is consumed by reading: an edge reads the same all frame, until [the frame ends](driving.md#testingnext_frame). No touch panel, no taps and no gestures. |
 | `Clock` | Reads the time [`set_millis`](driving.md#testingset_millis) set; `0` until then. |
 
@@ -129,7 +130,7 @@ run on it. To drive a screen through the fake, call
 
 ## `testing::reset`
 
-Forgets every recorded draw, pending input, input flag and counter.
+Forgets every recorded draw, pending input, input flag and counter, every metric [`set_metric`] set, and a [`SelectionStyle`](crate::SelectionStyle) a test left in force mid-frame.
 
 ```text
 pub fn reset()
@@ -139,23 +140,24 @@ Call it at the start of each test, and again just before the frame a test is
 about to assert on, so the log holds that frame only. It ends the frame, as
 [`next_frame`](driving.md#testingnext_frame) does, and clears the log, a pending press,
 swipe or hold, both flags (`set_has_left_right_keys`,
-`set_swipe_moves_selection`) and the three counters. The clock
+`set_swipe_moves_selection`) and the four counters. The clock
 [`set_millis`](driving.md#testingset_millis) moved stays where it is.
 
 **See also:** [`testing::ops_log`](recording.md#testingops_log), [`testing::install`](#testinginstall)
 
 ## Counters
 
-What a screen asked of the fake's `Navigator` and `Chrome`, counted since the
+What a screen asked of the fake's `Navigator`, `Chrome` and `Surface`, counted since the
 last [`reset`](#testingreset). They count only while the fake is the navigator:
 `App::new` installs its own, so a screen inside an `App` is counted by
-[`updates`](#counters) and not by the other two.
+[`updates`](#counters) and [`refreshes`](#counters), not by the other two.
 
 | Counter | Abstract | Returns |
 |---|---|---|
-| `testing::finishes` | How many times a screen asked to be finished since the last `reset`. | `u32` |
+| `testing::dismissals` | How many times a screen asked to be finished since the last `reset`. | `u32` |
 | `testing::updates` | How many repaints were requested since the last `reset`. | `u32` |
 | `testing::presents` | How many screens were offered to the navigator since the last `reset`. | `u32` |
+| `testing::refreshes` | How many times what was drawn was handed to the panel mid-frame, as a `Popup` shown does, since the last `reset`. | `u32` |
 
 ## Metrics
 
@@ -206,3 +208,90 @@ let third_row_top = CONTENT_TOP + 2 * (LIST_ROW_HEIGHT + LIST_ROW_GAP);
 assert_eq!(third_row_top, 60 + 2 * 44);
 assert_eq!(testing::text_width("Wi-Fi", 0), testing::text_width("abcde", 0));
 ```
+
+## `testing::lower`
+
+The node `view` lowers to: what the runtime would measure, walk and paint.
+
+```text
+pub fn lower<M>(view: impl crate::View<M>) -> impl Node<M>
+```
+
+## `testing::Node`
+
+A node in the UI tree.
+
+```text
+pub trait Node<M>: ANode<M>
+```
+
+#### `testing::Node::measure`
+
+Compute and store the size this view wants within `available`.
+
+```text
+fn measure(&mut self, available: Size)
+```
+
+#### `testing::Node::size`
+
+The size recorded by the most recent `measure`.
+
+```text
+fn size(&self) -> Size
+```
+
+#### `testing::Node::render`
+
+Paint with the view's top-left corner at `origin`.
+
+```text
+fn render(&self, origin: Point)
+```
+
+#### `testing::Node::interactions`
+
+Declare any interactive regions, given this view sits at `origin`.
+
+```text
+fn interactions(&mut self, origin: Point, out: &mut Interactions<M>)
+```
+
+#### `testing::Node::stacking`
+
+How this view takes part in the layout of the stack it is in:
+[`Stacking::FIXED`](#testingstacking) unless it says otherwise.
+
+```text
+fn stacking(&self) -> Stacking
+```
+
+#### `testing::Node::bounds`
+
+This view's own bounds when placed at `origin`.
+
+```text
+fn bounds(&self, origin: Point) -> Rect where Self: Sized,
+```
+
+## `testing::Stacking`
+
+How a view takes part in the layout of the stack it is in: the two answers
+[`Node::stacking`](#testingnodestacking) gives.
+
+```text
+pub struct Stacking
+```
+
+| Field or constant | Abstract |
+|---|---|
+| `testing::Stacking::flexible` | Whether the view absorbs leftover space along the stacking axis. |
+| `testing::Stacking::counts_across` | Whether the view's measured size counts towards its parent's extent *across* the stacking axis. |
+| `testing::Stacking::FIXED` | Measured first, at the size it asks for, and counted across. |
+| `testing::Stacking::FLEXIBLE` | Given what the fixed views leave, and counted across. |
+
+One method for both answers, so a view is one entry in its type's table rather
+than two, and a modifier forwards both in one call. Only `Spacer` is not
+counted across: it records the full extent it was offered, so counting it
+would make a row as tall as the screen.
+

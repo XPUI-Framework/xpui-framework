@@ -9,7 +9,7 @@ use crate::geometry::Rect;
 
 /// One component's report: what it is, where, its label and its state.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Report {
+pub struct Described {
     /// `text`, `button`, `toggle`...
     pub kind: String,
     /// Where it drew.
@@ -20,28 +20,28 @@ pub struct Report {
     pub props: Vec<(String, String)>,
 }
 
-impl Report {
+impl Described {
     /// The value of `key`, if reported.
     pub fn prop(&self, key: &str) -> Option<&str> {
         self.props
             .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
     }
 }
 
 thread_local! {
-    static REPORTS: RefCell<Vec<Report>> = const { RefCell::new(Vec::new()) };
+    static REPORTS: RefCell<Vec<Described>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn record(kind: &str, rect: Rect, label: &str, props: &[(&str, &str)]) {
-    let report = Report {
+    let report = Described {
         kind: kind.to_string(),
         rect,
         label: label.to_string(),
         props: props
             .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect(),
     };
     REPORTS.with(|reports| reports.borrow_mut().push(report));
@@ -52,6 +52,6 @@ pub(super) fn clear() {
 }
 
 /// Every report made since the last [`reset`](super::reset), in render order.
-pub fn reports() -> Vec<Report> {
+pub fn descriptions() -> Vec<Described> {
     REPORTS.with(|reports| reports.borrow().clone())
 }

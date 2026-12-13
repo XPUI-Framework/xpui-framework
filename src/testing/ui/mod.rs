@@ -30,7 +30,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::app::App;
 use crate::geometry::Point;
-use crate::host::{Button, Host, SwipeDir};
+use crate::host::{Host, Key, SwipeDir};
 use crate::screen::Screen;
 use crate::testing::ops::DrawOp;
 use crate::testing::{Recorder, ops_log, reset};
@@ -47,9 +47,9 @@ pub trait Drive {
     /// on it again.
     fn begin(&self, millis: u32);
     /// Reports `button` as pressed this frame.
-    fn inject_press(&self, button: Button);
+    fn inject_press(&self, button: Key);
     /// Reports `button` as released this frame.
-    fn inject_release(&self, button: Button);
+    fn inject_release(&self, button: Key);
     /// Reports a completed tap at `point`.
     fn inject_tap(&self, point: Point);
     /// Reports a completed swipe.
@@ -60,6 +60,9 @@ pub trait Drive {
 /// host. Two at once would race on the backend's state, which is a confusing
 /// way to learn about a rule, so the type enforces it.
 static SERIAL: Mutex<()> = Mutex::new(());
+
+/// The most quiet frames one action runs after the frame it repainted.
+const SETTLE_FRAMES: usize = 8;
 
 /// A screen under test, with the app and host that drive it.
 pub struct Ui<H: Host + Drive + 'static> {
@@ -184,7 +187,7 @@ impl<H: Host + Drive + 'static> Ui<H> {
     }
 
     /// Presses and releases `button` in one frame.
-    pub fn press(&mut self, button: Button) -> &mut Self {
+    pub fn press(&mut self, button: Key) -> &mut Self {
         self.advance(|host| {
             host.inject_press(button);
             host.inject_release(button);
@@ -196,19 +199,39 @@ impl<H: Host + Drive + 'static> Ui<H> {
         self.advance(|host| host.inject_swipe(direction))
     }
 
-    /// One frame: deliver the input, let the screen react, repaint if asked.
+    /// One frame: deliver the input, let the screen react, repaint if asked;
+    /// then, as a host does after a frame that reached the panel, quiet
+    /// frames until one repaints nothing. A tap that selects its control
+    /// acts in the quiet frame after the paint that shows it.
     fn advance(&mut self, feed: impl FnOnce(&H)) -> &mut Self {
         self.millis += 16;
         self.host.begin(self.millis);
         feed(self.host);
+        self.repainted = self.frame_painted();
+        let mut painted = self.repainted;
+        // Bounded, so a screen that repaints on every frame fails its test
+        // rather than hanging it.
+        for _ in 0..SETTLE_FRAMES {
+            if !painted {
+                break;
+            }
+            self.host.begin(self.millis);
+            painted = self.frame_painted();
+            self.repainted |= painted;
+        }
+        self
+    }
 
+    /// One frame of whatever input the host holds: returns whether it
+    /// repainted, keeping what it drew.
+    fn frame_painted(&mut self) -> bool {
         reset();
         self.app.tick();
-        self.repainted = self.app.render_if_dirty();
-        if self.repainted {
+        let painted = self.app.render_if_dirty();
+        if painted {
             self.previous = core::mem::take(&mut self.frame);
             self.frame = ops_log();
         }
-        self
+        painted
     }
 }

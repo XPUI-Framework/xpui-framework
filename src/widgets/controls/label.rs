@@ -1,10 +1,10 @@
 //! An icon and a title, side by side or stacked.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
-use crate::geometry::{Point, Size};
-use crate::host::{Font, IconRef};
-use crate::view::View;
+use crate::host::{Font, IconRef, Renderer};
+use crate::layout::{Alignment, HStack, Lent, Modifiers, VStack};
+use crate::view::{AnyView, Either, View};
 use crate::widgets::{Icon, Image, Text};
 
 /// Which parts of a [`Label`] show, and how they sit.
@@ -23,48 +23,79 @@ pub enum LabelStyle {
 
 /// An icon and a title, as one view.
 ///
-/// The icon is asked for at the title's line height, so the two read as one
-/// line. An icon the host does not ship measures zero and the title stands
-/// alone. An app's own bitmap can stand in for the icon, at its own size,
-/// with [`image`](Label::image).
+/// [`with_icon`](Label::with_icon) takes the icon as any view, at its own
+/// size: an icon of the app's chrome, such as `xpui_chrome::icon::Book`, a
+/// square one line tall, an [`Image`] or a [`Text`]. An app links only the
+/// icons it names. [`new`](Label::new) asks the host for an icon by
+/// [`IconRef`] at the title's line height, and an icon the host does not
+/// ship measures zero and leaves the title alone; it reaches the host's
+/// `draw_icon`, which links every icon the host draws.
 ///
 /// ```rust
-/// # use xpui::{IconRef, Label, LabelStyle};
+/// # use xpui::{IconRef, Label, LabelStyle, Text};
 /// # xpui::testing::install();
 /// # let book = IconRef::new(11);
-/// Label::new(book, "Library");
+/// # let _: Label<()> =
+/// Label::with_icon("Library", Text::new("#"));
+/// # let _: Label<()> =
 /// Label::new(book, "Library").style(LabelStyle::Vertical);
 /// # static SHELF: [u8; 3 * 24] = [0xff; 3 * 24];
+/// # let _: Label<()> =
 /// Label::image(xpui::Image::new(&SHELF, 24, 24), "Shelf");
 /// ```
-pub struct Label {
-    icon: Glyph,
-    title: Text,
+pub struct Label<'a, M> {
+    /// The icon: any view, a host's [`Icon`] or the app's [`Image`]. Boxed,
+    /// so a program that never asks the host for one never links its icons.
+    icon: AnyView<'static, M>,
+    /// Whether the icon measures anything: an icon the host does not ship,
+    /// or a bitmap its bytes do not cover, takes no room and no gap. A view
+    /// is taken as it measures, so it keeps the gap.
+    shown: bool,
+    title: Text<'a>,
     style: LabelStyle,
-    measured: Size,
 }
 
-impl Label {
+impl<'a, M: 'static> Label<'a, M> {
     /// `icon` beside `title`.
-    pub fn new(icon: impl Into<IconRef>, title: impl Into<String>) -> Self {
+    pub fn new(icon: impl Into<IconRef>, title: impl Into<Cow<'a, str>>) -> Self {
+        let icon = IconRef {
+            size: Font::ui().line_height(),
+            ..icon.into()
+        };
         Label {
-            icon: Glyph::Host(Icon::new(icon).size(Font::ui().line_height())),
+            icon: Icon::new(icon).boxed(),
+            shown: Renderer::icon_size(icon) > 0,
             title: Text::new(title),
             style: LabelStyle::TitleAndIcon,
-            measured: Size::ZERO,
         }
     }
 
     /// `image` beside `title`: an app's own bitmap as the icon.
-    pub fn image(image: Image, title: impl Into<String>) -> Self {
+    pub fn image(image: Image, title: impl Into<Cow<'a, str>>) -> Self {
         Label {
-            icon: Glyph::Image(image),
+            shown: image.is_valid(),
+            icon: image.boxed(),
             title: Text::new(title),
             style: LabelStyle::TitleAndIcon,
-            measured: Size::ZERO,
         }
     }
 
+    /// `icon` beside `title`, any view: SwiftUI's `Label(title:icon:)`.
+    ///
+    /// The icon takes the size it measures, a gap of a third of a line from
+    /// the title, both centred on one line. An icon of the app's chrome is a
+    /// square one line tall: `Label::with_icon("Library", xpui_chrome::icon::Book)`.
+    pub fn with_icon(title: impl Into<Cow<'a, str>>, icon: impl View<M> + 'static) -> Self {
+        Label {
+            icon: icon.boxed(),
+            shown: true,
+            title: Text::new(title),
+            style: LabelStyle::TitleAndIcon,
+        }
+    }
+}
+
+impl<M> Label<'_, M> {
     /// Sets the title's font, for a container that styles its labels.
     pub(crate) fn title_font(mut self, font: Font) -> Self {
         self.title = self.title.font(font);
@@ -77,111 +108,52 @@ impl Label {
         self
     }
 
-    fn gap(&self) -> i32 {
-        Font::ui().line_height() / 3
-    }
-
-    /// The icon's and the title's places, or `None` for a part not shown.
-    fn places(&self, origin: Point) -> (Option<Point>, Option<Point>) {
-        let icon = self.icon.size();
-        let title = View::<()>::size(&self.title);
-        let size = self.measured;
-        let middle = |height: i32| (size.height - height) / 2;
-        let centre = |width: i32| (size.width - width) / 2;
-        match self.style {
-            LabelStyle::IconOnly => (Some(origin), None),
-            LabelStyle::TitleOnly => (None, Some(origin)),
-            LabelStyle::TitleAndIcon => (
-                Some(origin.offset(0, middle(icon.height))),
-                Some(origin.offset(
-                    icon.width + if icon.width > 0 { self.gap() } else { 0 },
-                    middle(title.height),
-                )),
+    /// The icon over the title, centred, or the title alone when there is
+    /// no icon to show: [`LabelStyle::Vertical`]'s body, borrowing the icon
+    /// and the title rather than taking them, for a bar that composes its
+    /// cells again on every pass.
+    pub(crate) fn stacked(&mut self) -> impl View<M> + '_
+    where
+        M: 'static,
+    {
+        let gap = Font::ui().line_height() / 3;
+        let title = Lent(&mut self.title);
+        match self.shown {
+            true => Either::First(
+                VStack::with_room(gap, 2)
+                    .push(Lent(&mut self.icon))
+                    .push(title)
+                    .align(Alignment::Center),
             ),
-            LabelStyle::Vertical => (
-                Some(origin.offset(centre(icon.width), 0)),
-                Some(origin.offset(
-                    centre(title.width),
-                    icon.height + if icon.height > 0 { self.gap() } else { 0 },
-                )),
-            ),
+            false => Either::Second(title),
         }
     }
 }
 
-impl<M> View<M> for Label {
-    fn measure(&mut self, available: Size) {
-        self.icon.measure(available);
-        let icon = self.icon.size();
-        let gap = if icon.width > 0 { self.gap() } else { 0 };
-        let beside = Size::new(
-            (available.width - icon.width - gap).max(0),
-            available.height,
-        );
-        let title_room = if self.style == LabelStyle::TitleAndIcon {
-            beside
-        } else {
-            available
-        };
-        View::<M>::measure(&mut self.title, title_room);
-        let title = View::<M>::size(&self.title);
-        self.measured = match self.style {
-            LabelStyle::IconOnly => icon,
-            LabelStyle::TitleOnly => title,
-            LabelStyle::TitleAndIcon => Size::new(
-                icon.width + gap + title.width,
-                icon.height.max(title.height),
-            ),
-            LabelStyle::Vertical => {
-                let gap = if icon.height > 0 { self.gap() } else { 0 };
-                Size::new(
-                    icon.width.max(title.width),
-                    icon.height + gap + title.height,
-                )
-            }
-        };
-    }
-
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn render(&self, origin: Point) {
-        let (icon, title) = self.places(origin);
-        if let Some(at) = icon {
-            self.icon.render(at);
-        }
-        if let Some(at) = title {
-            View::<M>::render(&self.title, at);
-        }
-    }
-}
-
-/// A label's icon: one the host ships, or the app's own bitmap.
-enum Glyph {
-    Host(Icon),
-    Image(Image),
-}
-
-impl Glyph {
-    fn measure(&mut self, available: Size) {
-        match self {
-            Glyph::Host(icon) => View::<()>::measure(icon, available),
-            Glyph::Image(image) => View::<()>::measure(image, available),
-        }
-    }
-
-    fn size(&self) -> Size {
-        match self {
-            Glyph::Host(icon) => View::<()>::size(icon),
-            Glyph::Image(image) => View::<()>::size(image),
-        }
-    }
-
-    fn render(&self, at: Point) {
-        match self {
-            Glyph::Host(icon) => View::<()>::render(icon, at),
-            Glyph::Image(image) => View::<()>::render(image, at),
+impl<M: 'static> View<M> for Label<'_, M> {
+    fn body(self) -> impl View<M> {
+        let gap = Font::ui().line_height() / 3;
+        let Label {
+            icon,
+            shown,
+            title,
+            style,
+        } = self;
+        match (style, shown) {
+            (LabelStyle::IconOnly, _) => Either::First(Either::First(icon)),
+            (LabelStyle::TitleOnly, _) | (_, false) => Either::First(Either::Second(title)),
+            (LabelStyle::TitleAndIcon, true) => Either::Second(Either::First(
+                HStack::with_room(gap, 2)
+                    .push(icon)
+                    .push(title.flexible())
+                    .align(Alignment::Center),
+            )),
+            (LabelStyle::Vertical, true) => Either::Second(Either::Second(
+                VStack::with_room(gap, 2)
+                    .push(icon)
+                    .push(title)
+                    .align(Alignment::Center),
+            )),
         }
     }
 }

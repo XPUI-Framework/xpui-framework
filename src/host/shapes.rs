@@ -1,13 +1,13 @@
 //! Shapes and inks, and how a canvas with only rectangles and lines draws them.
 //!
-//! The defaults on [`Canvas`] for filled and stroked shapes, thick lines and
+//! The defaults on [`Surface`] for filled and stroked shapes, thick lines and
 //! triangles live here. They decompose each shape into one-pixel rows of
-//! [`Canvas::fill_rect`] or [`Canvas::fill_rect_dither`], so a backend that
+//! [`Surface::fill_rect`] or [`Surface::fill_rect_dither`], so a backend that
 //! overrides nothing still draws every component. A backend with native
 //! primitives overrides the trait methods, and these never run.
 
 use crate::geometry::{Point, Rect};
-use crate::host::Canvas;
+use crate::host::Surface;
 
 /// What a shape is painted with.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -20,6 +20,13 @@ pub enum Ink {
     /// on most backends and lighter on some. Text drawn in it is drawn in
     /// ink.
     Grey,
+    /// The backend's light grey: a sparse dither, a quarter of the pixels in
+    /// ink on dessen and embedded-graphics, that black text stays legible
+    /// over at every size.
+    /// What a selection is highlighted with. A backend with no light grey
+    /// of its own draws its [`Grey`](Ink::Grey). Text drawn in it is drawn
+    /// in ink.
+    LightGrey,
 }
 
 /// The outline a filled or stroked region follows inside its rect.
@@ -99,38 +106,44 @@ fn isqrt(value: i32) -> i32 {
 }
 
 /// Paints `rect` in `ink` with the canvas's rectangle primitives.
-pub(crate) fn span<C: Canvas + ?Sized>(canvas: &C, rect: Rect, ink: Ink) {
+pub(crate) fn span<C: Surface + ?Sized>(canvas: &C, rect: Rect, ink: Ink) {
     if rect.width() <= 0 || rect.height() <= 0 {
         return;
     }
     match ink {
         Ink::Black => canvas.fill_rect(rect, true),
         Ink::White => canvas.fill_rect(rect, false),
-        Ink::Grey => canvas.fill_rect_dither(rect, true),
+        // No light grey on a canvas of rectangles: a backend that has one
+        // draws it in its own `fill_shape`.
+        Ink::Grey | Ink::LightGrey => canvas.fill_rect_dither(rect, true),
     }
 }
 
-/// The default [`Canvas::fill_shape`].
+/// The default [`Surface::fill_shape`].
 ///
 /// Rows inside the straight middle are merged into one rect, so a rounded
 /// button costs two rows per pixel of radius plus one fill.
-pub(crate) fn fill<C: Canvas + ?Sized>(canvas: &C, rect: Rect, shape: Shape, ink: Ink) {
+pub(crate) fn fill<C: Surface + ?Sized>(canvas: &C, rect: Rect, shape: Shape, ink: Ink) {
     let (area, radius) = shape.fit(rect);
-    let (x, y, w, h) = (area.x(), area.y(), area.width(), area.height());
-    if w <= 0 || h <= 0 {
+    let (x, y, width, height) = (area.x(), area.y(), area.width(), area.height());
+    if width <= 0 || height <= 0 {
         return;
     }
-    let band = radius.min(h / 2);
-    for row in (0..band).chain(h - band..h) {
-        let cut = inset(row, h, radius);
-        span(canvas, Rect::new(x + cut, y + row, w - 2 * cut, 1), ink);
+    let band = radius.min(height / 2);
+    for row in (0..band).chain(height - band..height) {
+        let cut = inset(row, height, radius);
+        span(canvas, Rect::new(x + cut, y + row, width - 2 * cut, 1), ink);
     }
-    span(canvas, Rect::new(x, y + band, w, h - 2 * band), ink);
+    span(
+        canvas,
+        Rect::new(x, y + band, width, height - 2 * band),
+        ink,
+    );
 }
 
-/// The default [`Canvas::stroke_shape`]: the shape, less the same shape
+/// The default [`Surface::stroke_shape`]: the shape, less the same shape
 /// inset by `width` on every side.
-pub(crate) fn stroke<C: Canvas + ?Sized>(
+pub(crate) fn stroke<C: Surface + ?Sized>(
     canvas: &C,
     rect: Rect,
     shape: Shape,
@@ -138,50 +151,81 @@ pub(crate) fn stroke<C: Canvas + ?Sized>(
     ink: Ink,
 ) {
     let (area, radius) = shape.fit(rect);
-    let (x, y, w, h) = (area.x(), area.y(), area.width(), area.height());
+    let (x, y, area_width, area_height) = (area.x(), area.y(), area.width(), area.height());
     let width = width.max(1);
-    if w <= 0 || h <= 0 {
+    if area_width <= 0 || area_height <= 0 {
         return;
     }
     // `width` against half of each side, not `2 * width`, which overflows.
-    if width >= w - w / 2 || width >= h - h / 2 {
-        return fill(canvas, rect, shape, ink);
+    if width >= area_width - area_width / 2 || width >= area_height - area_height / 2 {
+        // The canvas's own fill, which every canvas links already: inlining
+        // the raster fill here as well cost 0.6 KB.
+        return canvas.fill_shape(rect, shape, ink);
     }
-    let inner_h = h - 2 * width;
+    let inner_height = area_height - 2 * width;
     let inner_radius = (radius - width).max(0);
     let row_spans = |row: i32| {
-        let outer = inset(row, h, radius);
+        let outer = inset(row, area_height, radius);
         let inner_row = row - width;
-        if inner_row < 0 || inner_row >= inner_h {
-            span(canvas, Rect::new(x + outer, y + row, w - 2 * outer, 1), ink);
+        if inner_row < 0 || inner_row >= inner_height {
+            span(
+                canvas,
+                Rect::new(x + outer, y + row, area_width - 2 * outer, 1),
+                ink,
+            );
             return;
         }
-        let inner = width + inset(inner_row, inner_h, inner_radius);
+        let inner = width + inset(inner_row, inner_height, inner_radius);
         span(canvas, Rect::new(x + outer, y + row, inner - outer, 1), ink);
         span(
             canvas,
-            Rect::new(x + w - inner, y + row, inner - outer, 1),
+            Rect::new(x + area_width - inner, y + row, inner - outer, 1),
             ink,
         );
     };
     // Rows past both curves are two straight sides: one rect each, rather
     // than two spans a row.
     let edge = radius.max(width + inner_radius);
-    if 2 * edge >= h {
-        return (0..h).for_each(row_spans);
+    if radius == 0 {
+        // Square corners: each band, `width` rows across the whole width, is
+        // one rect, so a rectangle's outline is four fills.
+        span(canvas, Rect::new(x, y, area_width, width), ink);
+        span(
+            canvas,
+            Rect::new(x, y + area_height - width, area_width, width),
+            ink,
+        );
+    } else {
+        // A plain loop: a chained range costs more code than the test.
+        for row in 0..area_height {
+            if row < edge || row >= area_height - edge {
+                row_spans(row);
+            }
+        }
     }
-    (0..edge).chain(h - edge..h).for_each(row_spans);
-    span(canvas, Rect::new(x, y + edge, width, h - 2 * edge), ink);
+    if 2 * edge >= area_height {
+        return; // every row is curved
+    }
     span(
         canvas,
-        Rect::new(x + w - width, y + edge, width, h - 2 * edge),
+        Rect::new(x, y + edge, width, area_height - 2 * edge),
+        ink,
+    );
+    span(
+        canvas,
+        Rect::new(
+            x + area_width - width,
+            y + edge,
+            width,
+            area_height - 2 * edge,
+        ),
         ink,
     );
 }
 
-/// The default [`Canvas::draw_thick_line`]: `width` one-pixel lines side by
+/// The default [`Surface::draw_thick_line`]: `width` one-pixel lines side by
 /// side, offset across the line's major axis.
-pub(crate) fn thick_line<C: Canvas + ?Sized>(
+pub(crate) fn thick_line<C: Surface + ?Sized>(
     canvas: &C,
     from: Point,
     to: Point,
@@ -194,17 +238,17 @@ pub(crate) fn thick_line<C: Canvas + ?Sized>(
     for step in 0..width {
         let off = step - width / 2;
         let (dx, dy) = if steep { (off, 0) } else { (0, off) };
-        let (a, b) = (from.offset(dx, dy), to.offset(dx, dy));
+        let (start, end) = (from.offset(dx, dy), to.offset(dx, dy));
         match ink {
-            Ink::Black => canvas.draw_line(a, b),
-            _ => plot_line(canvas, a, b, ink),
+            Ink::Black => canvas.draw_line(start, end),
+            _ => plot_line(canvas, start, end, ink),
         }
     }
 }
 
 /// A one-pixel line in `ink`, a pixel at a time: the canvas's own line is
 /// ink only. Grey pixels take the dither at their place, as a fill would.
-fn plot_line<C: Canvas + ?Sized>(canvas: &C, from: Point, to: Point, ink: Ink) {
+fn plot_line<C: Surface + ?Sized>(canvas: &C, from: Point, to: Point, ink: Ink) {
     let (dx, dy) = ((to.x - from.x).abs(), -(to.y - from.y).abs());
     let (sx, sy) = ((to.x - from.x).signum(), (to.y - from.y).signum());
     let (mut at, mut error) = (from, dx + dy);
@@ -225,23 +269,32 @@ fn plot_line<C: Canvas + ?Sized>(canvas: &C, from: Point, to: Point, ink: Ink) {
     }
 }
 
-/// The default [`Canvas::fill_triangle`]: one span per row between the
+/// The default [`Surface::fill_triangle`]: one span per row between the
 /// edges that cross it.
-pub(crate) fn triangle<C: Canvas + ?Sized>(canvas: &C, a: Point, b: Point, c: Point, ink: Ink) {
-    let mut corners = [a, b, c];
-    corners.sort_unstable_by_key(|p| p.y);
+pub(crate) fn triangle<C: Surface + ?Sized>(
+    canvas: &C,
+    first: Point,
+    second: Point,
+    third: Point,
+    ink: Ink,
+) {
+    let mut corners = [first, second, third];
+    corners.sort_unstable_by_key(|corner| corner.y);
     let [top, mid, low] = corners;
-    // Where the edge from `p` to `q` crosses row `y`, as the leftmost and
+    // Where the edge from `corner` to `end` crosses row `y`, as the leftmost and
     // rightmost pixel: one pixel for a slanted edge, both ends for a flat one.
-    let cross = |p: Point, q: Point, y: i32| {
-        if q.y == p.y {
-            (p.x.min(q.x), p.x.max(q.x))
+    let cross = |corner: Point, end: Point, y: i32| {
+        if end.y == corner.y {
+            (corner.x.min(end.x), corner.x.max(end.x))
         } else {
-            let x = p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y);
+            let x = corner.x + (end.x - corner.x) * (y - corner.y) / (end.y - corner.y);
             (x, x)
         }
     };
-    for y in top.y..=low.y {
+    // Only the rows on the screen: a corner far off it would otherwise cost
+    // a span call for every row of the bounding box.
+    let height = canvas.screen_size().height;
+    for y in top.y.max(0)..=low.y.min(height - 1) {
         let long = cross(top, low, y);
         let short = if y < mid.y {
             cross(top, mid, y)

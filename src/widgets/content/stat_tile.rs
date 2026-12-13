@@ -1,12 +1,12 @@
 //! A statistic in a box: what it counts, then the figure, large.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
-use super::{box_padding, caption_font, draw_box};
-use crate::geometry::{Point, Rect, Size};
-use crate::host::text_layout::draw_truncated;
-use crate::host::{Font, Ink};
+use super::{box_padding, caption_font};
+use crate::host::Font;
+use crate::layout::{Alignment2D, Description, Modifiers, NATURAL, VStack, ViewThatFits};
 use crate::view::View;
+use crate::widgets::{RoundedRectangle, Text};
 
 /// A statistic in a box: a small caption saying what it counts, and the
 /// figure under it in the display font.
@@ -24,66 +24,52 @@ use crate::view::View;
 /// StatTile::new("Pages", "1,204");
 /// StatTile::new("Time read", "12 h 40 min");
 /// ```
-pub struct StatTile {
-    caption: String,
-    value: String,
-    measured: Size,
-    /// The font the figure fits in.
-    font: Font,
+pub struct StatTile<'a> {
+    caption: Cow<'a, str>,
+    value: Cow<'a, str>,
 }
 
-impl StatTile {
+impl<'a> StatTile<'a> {
     /// A tile reading `value`, captioned `caption`.
-    pub fn new(caption: impl Into<String>, value: impl Into<String>) -> Self {
+    pub fn new(caption: impl Into<Cow<'a, str>>, value: impl Into<Cow<'a, str>>) -> Self {
         StatTile {
             caption: caption.into(),
             value: value.into(),
-            measured: Size::ZERO,
-            font: Font::title().bold(),
         }
     }
 }
 
-impl<M> View<M> for StatTile {
-    fn measure(&mut self, available: Size) {
+impl<M: 'static> View<M> for StatTile<'_> {
+    fn body(self) -> impl View<M> {
         let pad = box_padding();
-        let inner = available.width - 2 * pad;
-        let large = Font::title().bold();
-        self.font = if large.text_width(&self.value) <= inner {
-            large
-        } else {
-            Font::ui().bold()
-        };
-        // As tall as the large figure either way, so a row of tiles lines up.
-        let height = 2 * pad + caption_font().line_height() + pad / 2 + large.line_height();
-        self.measured = Size::new(available.width.max(0), height);
-    }
-
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn render(&self, origin: Point) {
-        crate::describe!("group", Rect { origin, size: self.measured }, &self.caption,
-            "value" => &self.value);
-        draw_box(Rect {
-            origin,
-            size: self.measured,
-        });
-        let pad = box_padding();
-        let inner = self.measured.width - 2 * pad;
         let caption = caption_font();
-        draw_truncated(
-            origin.offset(pad, pad),
-            &self.caption,
-            caption,
-            inner,
-            Ink::Black,
-        );
+        let large = Font::title().bold();
+        // As tall as the large figure either way, so a row of tiles lines up.
+        let height = 2 * pad + caption.line_height() + pad / 2 + large.line_height();
+        let report = Description::new("group", &self.caption)
+            .state("value", &self.value)
+            .whole();
         // The figure sits on the large font's line, centred in it when smaller.
-        let line = Font::title().bold().line_height();
-        let top = pad + caption.line_height() + pad / 2 + (line - self.font.line_height()) / 2;
-        let at = Point::new(origin.x + pad, origin.y + top);
-        draw_truncated(at, &self.value, self.font, inner, Ink::Black);
+        let figure = ViewThatFits::new(
+            Text::new(self.value.clone()).font(large),
+            Text::new(self.value).font(Font::ui().bold()),
+        );
+        let lines = VStack::new(pad / 2)
+            .push(Modifiers::<M>::frame(
+                Text::new(self.caption).font(caption),
+                NATURAL.height(caption.line_height()),
+            ))
+            .push(Modifiers::<M>::frame(
+                figure,
+                NATURAL.height(large.line_height()),
+            ));
+        // The box decides the size: the width offered, the figure's height.
+        Modifiers::<M>::frame(
+            RoundedRectangle::new(pad / 2).stroke(1),
+            NATURAL.height(height),
+        )
+        .overlay(lines.padding(pad))
+        .align(Alignment2D::TOP_LEADING)
+        .describe(report)
     }
 }

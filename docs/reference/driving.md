@@ -32,7 +32,10 @@ page at work. Installing the fake host, and the numbers it answers with, is
 | [`testing::set_swipe`](#testingset_swipe) | Reports one swipe to the next frame the runtime reads input, so navigation can be tested without a finger. |
 | [`testing::set_millis`](#testingset_millis) | Moves the fake clock, so repeat timing is deterministic. |
 | [`testing::set_can_go_back`](#testingset_can_go_back) | Makes the fake navigator report a screen to go back to, or none, until the next `reset`. |
+| [`testing::set_metric`](#testingset_metric) | Makes the fake theme answer `value` for `metric` until the next `reset`. |
 | [`testing::set_has_left_right_keys`](#testingset_has_left_right_keys) | Says whether the device the fake stands for has a Left/Right pair, so a control that branches on it can be tested both ways. |
+| [`testing::set_has_keys`](#testingset_has_keys) | Says whether the device the fake stands for has keys at all, so a screen can be tested on a touch-only device. |
+| [`testing::set_has_touchscreen`](#testingset_has_touchscreen) | Says whether the device the fake stands for has a touchscreen, so a screen can be tested on a buttons-only device. |
 | [`testing::set_home_gesture`](#testingset_home_gesture) | Says whether the input reports a home gesture, frame after frame, until set back. |
 | [`testing::set_swipe_moves_selection`](#testingset_swipe_moves_selection) | Chooses which way a swipe moves focus, so both readings can be tested. |
 
@@ -75,7 +78,7 @@ backend in.
 ```rust
 use xpui::host::Host;
 use xpui::testing::{Drive, Ui};
-use xpui::{Button, NavigationScreen, Screen, Text, View, vstack};
+use xpui::{Key, NavigationScreen, Screen, Text, View, vstack};
 
 struct Menu;
 
@@ -93,7 +96,7 @@ fn opens_the_list_screen<H: Host + Drive + 'static>(backend: &'static H) {
     ui.tap_text("Lists");
     assert!(ui.visible_text().iter().any(|line| line == "Rows, subtitles, values"));
 
-    ui.press(Button::Back);
+    ui.press(Key::Back);
     assert_eq!(ui.depth(), 1);
 }
 ```
@@ -123,7 +126,7 @@ installs itself as the navigator.
 ### Acting
 
 Each of these is one frame, and returns the `Ui` so actions chain:
-`ui.tap_text("Wi-Fi").press(Button::Back)`.
+`ui.tap_text("Wi-Fi").press(Key::Back)`.
 
 #### `testing::Ui::tap_text`
 
@@ -165,7 +168,7 @@ For what has no text: a background, a scrim, a place outside a dialog.
 Presses and releases `button` in one frame.
 
 ```text
-pub fn press(&mut self, button: Button) -> &mut Self
+pub fn press(&mut self, button: Key) -> &mut Self
 ```
 
 #### `testing::Ui::swipe`
@@ -296,7 +299,7 @@ again. `Ui` calls it before each action's input, with a clock that moves on
 Reports `button` as pressed this frame.
 
 ```text
-fn inject_press(&self, button: Button)
+fn inject_press(&self, button: Key)
 ```
 
 #### `testing::Drive::inject_release`
@@ -304,7 +307,7 @@ fn inject_press(&self, button: Button)
 Reports `button` as released this frame.
 
 ```text
-fn inject_release(&self, button: Button)
+fn inject_release(&self, button: Key)
 ```
 
 #### `testing::Drive::inject_tap`
@@ -350,7 +353,7 @@ with no frame between them land in the same one.
 Reports one button press to the next frame the runtime reads input.
 
 ```text
-pub fn press(button: Button)
+pub fn press(button: Key)
 ```
 
 It reads the same for the whole frame, however often that frame asks, and is
@@ -360,7 +363,8 @@ replaces it.
 **Example — moving the focus down a list**
 
 ```rust
-use xpui::{App, Button, List, ListRow, NavigationScreen, Screen, View, testing};
+use xpui::{App, Key, List, ListRow, NavigationScreen, Screen, View, testing};
+use xpui::testing::Node;
 
 struct Networks;
 
@@ -380,7 +384,7 @@ testing::install();
 let mut app = App::new(Networks);
 app.render();
 
-testing::press(Button::Down);
+testing::press(Key::Down);
 app.tick();
 testing::reset();
 app.render_if_dirty();
@@ -394,7 +398,7 @@ assert_eq!(testing::drawn_lists(), [(2, 1)], "the focus is on Office");
 Reports the edge *and* leaves the button down, as a finger does.
 
 ```text
-pub fn hold(button: Button)
+pub fn hold(button: Key)
 ```
 
 [`press`](#testingpress) alone is a key tapped so briefly that no frame saw it
@@ -426,17 +430,17 @@ read already ends the frame.
 **Example — a quiet frame after a press**
 
 ```rust
-use xpui::{Button, Input, testing};
+use xpui::{Key, Input, testing};
 
 testing::install();
 testing::reset();
 
-testing::press(Button::Confirm);
-assert!(Input::was_pressed(Button::Confirm));
-assert!(Input::was_pressed(Button::Confirm), "reading consumes nothing");
+testing::press(Key::Confirm);
+assert!(Input::was_pressed(Key::Confirm));
+assert!(Input::was_pressed(Key::Confirm), "reading consumes nothing");
 
 testing::next_frame();
-assert!(!Input::was_pressed(Button::Confirm), "an edge lasts one frame");
+assert!(!Input::was_pressed(Key::Confirm), "an edge lasts one frame");
 ```
 
 ## `testing::set_swipe`
@@ -470,6 +474,26 @@ pub fn set_has_left_right_keys(present: bool)
 ```
 
 `false` until set, and reset to `false` by [`reset`](testing.md#testingreset).
+
+## `testing::set_has_keys`
+
+Says whether the device the fake stands for has keys at all, so a screen can be tested on a touch-only device.
+
+```text
+pub fn set_has_keys(present: bool)
+```
+
+`true` until set, and reset to `true` by [`reset`](testing.md#testingreset).
+
+## `testing::set_has_touchscreen`
+
+Says whether the device the fake stands for has a touchscreen, so a screen can be tested on a buttons-only device.
+
+```text
+pub fn set_has_touchscreen(present: bool)
+```
+
+`true` until set, and reset to `true` by [`reset`](testing.md#testingreset).
 
 ## `testing::set_home_gesture`
 
@@ -507,3 +531,14 @@ Makes the fake navigator report a screen to go back to, or none, until the next 
 ```text
 pub fn set_can_go_back(value: bool)
 ```
+
+## `testing::set_metric`
+
+Makes the fake theme answer `value` for `metric` until the next [`reset`](testing.md#testingreset).
+
+```text
+pub fn set_metric(metric: ThemeMetric, value: i32)
+```
+
+For a layout that must hold whatever the theme says. One metric at a
+time: a second call replaces the first.

@@ -1,9 +1,9 @@
 //! A boolean setting.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
-use crate::geometry::{Point, Size};
-use crate::view::{Interactions, View};
+use crate::layout::{Description, Modifiers};
+use crate::view::View;
 use crate::widgets::{List, ListRow};
 
 /// A boolean setting, drawn as a row whose value reads as one of two words.
@@ -20,19 +20,19 @@ use crate::widgets::{List, ListRow};
 /// Toggle::new("Hyphenation", on, "On", "Off")
 ///     .on_change(Msg::Hyphenation);
 /// ```
-pub struct Toggle<M> {
-    list: List<M>,
+pub struct Toggle<'a, M> {
+    list: List<'a, M>,
     on: bool,
-    row: Option<ListRow<M>>,
+    row: Option<ListRow<'a, M>>,
 }
 
-impl<M: Clone> Toggle<M> {
+impl<'a, M: Clone> Toggle<'a, M> {
     /// A row labelled `label`, reading `on_label` or `off_label` for `on`.
     pub fn new(
-        label: impl Into<String>,
+        label: impl Into<Cow<'a, str>>,
         on: bool,
-        on_label: impl Into<String>,
-        off_label: impl Into<String>,
+        on_label: impl Into<Cow<'a, str>>,
+        off_label: impl Into<Cow<'a, str>>,
     ) -> Self {
         Toggle {
             list: List::new(),
@@ -58,36 +58,24 @@ impl<M: Clone> Toggle<M> {
     /// The row carries no message, so give it one with
     /// [`ListRow::on_tap`]. `None` once [`on_change`](Toggle::on_change) has
     /// taken the row.
-    pub fn into_row(mut self) -> Option<ListRow<M>> {
+    pub fn into_row(mut self) -> Option<ListRow<'a, M>> {
         self.row.take()
-    }
-
-    /// Materialises the row when no `on_change` was given, so a display-only
-    /// toggle still draws.
-    fn realise(&mut self) {
-        if let Some(row) = self.row.take() {
-            self.list = List::new().push(row);
-        }
     }
 }
 
-impl<M: Clone> View<M> for Toggle<M> {
-    fn measure(&mut self, available: Size) {
-        self.realise();
-        self.list.measure(available);
-    }
-
-    fn size(&self) -> Size {
-        self.list.size()
-    }
-
-    fn render(&self, origin: Point) {
-        crate::describe!("toggle", crate::Rect { origin, size: self.list.size() }, self.list.row_title(0),
-            "state" => if self.on { "on" } else { "off" });
-        self.list.render(origin);
-    }
-
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        self.list.interactions(origin, out);
+impl<M: Clone + 'static> View<M> for Toggle<'_, M> {
+    fn body(self) -> impl View<M> {
+        let list = match self.row {
+            Some(row) => List::new().push(row),
+            None => self.list,
+        };
+        let state = if self.on { "on" } else { "off" };
+        // The row's title is kept only where a report reads it.
+        #[cfg(feature = "inspect")]
+        let title = list.row_title(0);
+        #[cfg(not(feature = "inspect"))]
+        let title = "";
+        let report = Description::new("toggle", title).state("state", state);
+        list.describe(report)
     }
 }

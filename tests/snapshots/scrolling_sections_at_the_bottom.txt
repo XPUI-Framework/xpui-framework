@@ -1,7 +1,7 @@
 clear
 rect        (0,57 480x1) filled
 text        (16,19) "All settings" font=1003 bold
-clip        (0,67 480x684)
+clip        (0,67 480x691)
 sub-header  (16,-1 448x17) "Display" right=-
 list        (16,20 448x172) rows=4 selected=-1
   row 0  title="Brightness" subtitle=- value="60%"

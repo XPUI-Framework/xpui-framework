@@ -8,7 +8,7 @@ text and nothing is estimated.
 ![A book row: a book icon in outline beside Middlemarch in bold over George Eliot in the small interface face, and a bookmark ribbon at the far edge](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/text_overview.png)
 
 [Images](images.md) is the other half of what puts something on the panel: a
-bitmap you ship and an icon the host draws. [Canvas and chrome](canvas-and-chrome.md)
+bitmap you ship and an icon the host draws. [Surface and chrome](canvas-and-chrome.md)
 is how a host measures and draws the text these name. This page is what each
 piece does.
 
@@ -30,7 +30,7 @@ piece does.
 Draws text: one line by default, cut with "…" to the width it is offered.
 
 ```text
-pub struct Text
+pub struct Text<'a>
 ```
 
 ![Four lines in the interface face: Regular, Bold, Italic drawn upright, and Bold italic drawn bold, because this host has no italic cut](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/text_styles.png)
@@ -68,9 +68,10 @@ nothing.
 string to the host, so no backend paints it in another face over space nothing
 reserved.
 
-**It holds the string it was built with.** Build the string in `update` and
-keep it. A `format!` inside `body` runs on every paint and every frame carrying
-input, and brings `core::fmt` with it.
+**It borrows the words it is given.** Build a string in `update`, keep it,
+and hand `body` a `&str` of it: nothing is copied. A `format!` inside `body`
+runs on every paint and every frame carrying input, and brings `core::fmt`
+with it; a `String` given to `Text::new` is kept as it is.
 
 > [!NOTE]
 > `bold` and `italic` each replace the style, so `.bold().italic()` is italic.
@@ -128,10 +129,10 @@ assert_eq!(screen.label, "72%");
 
 #### `Text::new`
 
-Text in the default interface font.
+Text in the default interface font: words the app keeps, borrowed for the frame, or words made for it, such as a `join!`.
 
 ```text
-pub fn new(content: impl Into<String>) -> Self
+pub fn new(content: impl Into<Cow<'a, str>>) -> Self
 ```
 
 It asks the installed host for the interface font, so a host must be installed
@@ -221,6 +222,15 @@ Draws italic.
 
 ```text
 pub fn italic(self) -> Self
+```
+
+#### `Text::visible`
+
+Shows the text only while `condition` holds, as
+[`Modifiers::visible`](crate::Modifiers::visible) does for any view.
+
+```text
+pub fn visible(self, condition: bool) -> Option<Self>
 ```
 
 **See also:** [`Font`](#font), [`FontRole`](#fontrole-1), [`ListRow`](lists.md#listrow)
@@ -314,33 +324,14 @@ on a character boundary.
 
 #### `host::text_layout::draw_truncated`
 
-Draws `text` on one line within `width`, cutting whole characters and
-ending with an ellipsis when it does not fit.
+Draws `text` on `canvas`, on one line within `width`, cutting whole characters
+and ending with an ellipsis when it does not fit.
 
 ```text
-pub fn draw_truncated(origin: Point, text: &str, font: Font, width: i32, ink: Ink)
+pub fn draw_truncated<C: Surface + ?Sized>(canvas: &C, origin: Point, text: &str, font: Font, width: i32, ink: Ink)
 ```
 
 When not even the ellipsis fits, it draws nothing.
-
-#### `host::text_layout::next_line`
-
-Where the first line of a word-wrapped `text` ends: the byte length of
-the line, and the offset the next line starts at.
-
-```text
-pub fn next_line(text: &str, font: Font, width: i32) -> (usize, usize)
-```
-
-```rust
-use xpui::Font;
-use xpui::host::text_layout::next_line;
-# xpui::testing::install();
-let text = "the quick brown fox";
-let (end, next) = next_line(text, Font::ui(), 60);
-assert_eq!(&text[..end], "the quick");
-assert_eq!(&text[next..], "brown fox");
-```
 
 ## `Font`
 
@@ -460,6 +451,7 @@ check with [`is_available`](#fontis_available).
 
 ```rust
 use xpui::{Font, Point, Text, View, testing};
+use xpui::testing::Node;
 
 testing::install();
 testing::reset();
@@ -470,8 +462,8 @@ assert_eq!(missing.text_width("Battery"), 0);
 assert_eq!(missing.line_height(), 0);
 
 let mut label = Text::new("Battery").font(missing);
-View::<()>::measure(&mut label, testing::screen());
-View::<()>::render(&label, Point::ORIGIN);
+Node::<()>::measure(&mut label, testing::screen());
+Node::<()>::render(&label, Point::ORIGIN);
 assert!(testing::drawn_text().is_empty());
 ```
 

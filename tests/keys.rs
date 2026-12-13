@@ -10,8 +10,9 @@ use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard};
 
 use xpui::screen::Screen;
+use xpui::testing::{Interactions, Node};
 use xpui::{
-    App, Button, InputMask, Interactions, List, ListRow, Modal, Modifiers, NavigationScreen, Point,
+    App, InputMask, Key, List, ListRow, Modal, Modifiers, NavigationScreen, Point, Reading,
     Stepper, Text, View, testing, vstack,
 };
 
@@ -27,7 +28,7 @@ fn serial() -> MutexGuard<'static, ()> {
 }
 
 /// One frame with `button` pressed in it.
-fn press(app: &mut App, button: Button) {
+fn press(app: &mut App, button: Key) {
     testing::press(button);
     app.tick();
     app.render_if_dirty();
@@ -38,41 +39,41 @@ type Log<M> = Rc<RefCell<Vec<M>>>;
 
 // -- every button reaches the screen ------------------------------------------
 
-const ALL: [Button; 15] = [
-    Button::Back,
-    Button::Confirm,
-    Button::Left,
-    Button::Right,
-    Button::Up,
-    Button::Down,
-    Button::Power,
-    Button::PageBack,
-    Button::PageForward,
-    Button::NavNext,
-    Button::NavPrevious,
-    Button::ScreenLeft,
-    Button::ScreenRight,
-    Button::ScreenUp,
-    Button::ScreenDown,
+const ALL: [Key; 15] = [
+    Key::Back,
+    Key::Confirm,
+    Key::Left,
+    Key::Right,
+    Key::Up,
+    Key::Down,
+    Key::Power,
+    Key::PageBack,
+    Key::PageForward,
+    Key::NavNext,
+    Key::NavPrevious,
+    Key::ScreenLeft,
+    Key::ScreenRight,
+    Key::ScreenUp,
+    Key::ScreenDown,
 ];
 
 /// Claims every key it is offered.
 struct Claims {
-    log: Log<Button>,
+    log: Log<Key>,
 }
 
 impl Screen for Claims {
-    type Message = Button;
+    type Message = Key;
 
-    fn body(&self) -> impl View<Button> {
+    fn body(&self) -> impl View<Key> {
         NavigationScreen::new(vstack![0; Text::new("keys")])
     }
 
-    fn update(&mut self, message: Button) {
+    fn update(&mut self, message: Key) {
         self.log.borrow_mut().push(message);
     }
 
-    fn on_key(&self, key: Button) -> Option<Button> {
+    fn on_key(&self, key: Key) -> Option<Key> {
         Some(key)
     }
 }
@@ -130,8 +131,8 @@ impl Screen for Picking {
         self.log.borrow_mut().push(message);
     }
 
-    fn on_key(&self, key: Button) -> Option<Pick> {
-        (self.claims_back && key == Button::Back).then_some(Pick::Claimed)
+    fn on_key(&self, key: Key) -> Option<Pick> {
+        (self.claims_back && key == Key::Back).then_some(Pick::Claimed)
     }
 }
 
@@ -167,7 +168,7 @@ fn back_under_a_dialog_sends_its_dismiss_message() {
     let _guard = serial();
     let (mut app, log) = picking(true, false);
 
-    press(&mut app, Button::Back);
+    press(&mut app, Key::Back);
 
     assert_eq!(*log.borrow(), [Pick::Dismiss]);
     assert_eq!(app.depth(), 2, "the screen under the dialog is still there");
@@ -180,8 +181,8 @@ fn back_under_a_dialog_without_on_dismiss_does_nothing() {
     let _guard = serial();
     let (mut app, log) = picking(false, false);
 
-    press(&mut app, Button::Back);
-    press(&mut app, Button::Back);
+    press(&mut app, Key::Back);
+    press(&mut app, Key::Back);
 
     assert!(log.borrow().is_empty(), "nothing was dispatched");
     assert_eq!(app.depth(), 2, "and the screen did not finish");
@@ -193,7 +194,7 @@ fn a_screen_claiming_back_keeps_priority_over_its_dialog() {
     let _guard = serial();
     let (mut app, log) = picking(true, true);
 
-    press(&mut app, Button::Back);
+    press(&mut app, Key::Back);
 
     assert_eq!(*log.borrow(), [Pick::Claimed]);
     assert_eq!(app.depth(), 2);
@@ -245,7 +246,11 @@ impl Screen for Levels {
     type Message = Level;
 
     fn body(&self) -> impl View<Level> {
-        let stepper = Stepper::ranged(self.value, 10).on_change(Level::Set);
+        let stepper = Stepper::ranged(Reading {
+            value: self.value,
+            max: 10,
+        })
+        .on_change(Level::Set);
         let stepper = if self.stepped {
             stepper.on_step(Level::Step)
         } else {
@@ -283,9 +288,9 @@ fn left_and_right_drive_a_stepper_with_only_on_change() {
     testing::set_has_left_right_keys(true);
     let (mut app, log) = levels(9, false);
 
-    press(&mut app, Button::Right);
-    press(&mut app, Button::Right);
-    press(&mut app, Button::Left);
+    press(&mut app, Key::Right);
+    press(&mut app, Key::Right);
+    press(&mut app, Key::Left);
 
     assert_eq!(
         *log.borrow(),
@@ -302,9 +307,9 @@ fn a_stepper_with_only_on_change_is_a_focus_stop() {
     testing::set_has_left_right_keys(true);
     let (mut app, log) = levels(0, false);
 
-    press(&mut app, Button::Left);
-    press(&mut app, Button::Down);
-    press(&mut app, Button::Confirm);
+    press(&mut app, Key::Left);
+    press(&mut app, Key::Down);
+    press(&mut app, Key::Confirm);
 
     assert_eq!(
         *log.borrow(),
@@ -319,7 +324,7 @@ fn a_stepper_with_only_on_change_opens_and_commits() {
     let _guard = serial();
     let (mut app, log) = levels(4, false);
 
-    for key in [Button::Confirm, Button::Up, Button::Up, Button::Confirm] {
+    for key in [Key::Confirm, Key::Up, Key::Up, Key::Confirm] {
         press(&mut app, key);
     }
 
@@ -333,7 +338,7 @@ fn a_stepper_with_both_messages_still_steps() {
     testing::set_has_left_right_keys(true);
     let (mut app, log) = levels(4, true);
 
-    press(&mut app, Button::Right);
+    press(&mut app, Key::Right);
 
     assert_eq!(*log.borrow(), [Level::Step(1)]);
 }
@@ -343,7 +348,9 @@ fn a_stepper_with_both_messages_still_steps() {
 #[test]
 fn a_stepper_with_only_on_change_has_glyphs() {
     let _guard = serial();
-    let mut stepper: Stepper<Level> = Stepper::ranged(0, 10).on_change(Level::Set);
+    let mut stepper = testing::lower::<Level>(
+        Stepper::ranged(Reading { value: 0, max: 10 }).on_change(Level::Set),
+    );
     stepper.measure(testing::screen());
     stepper.render(Point::ORIGIN);
 
@@ -367,4 +374,128 @@ fn a_stepper_with_only_on_change_has_glyphs() {
         [Level::Set(0), Level::Set(1)],
         "minus is held at the bottom of the range, plus is one up"
     );
+}
+
+// -- a tab bar ------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shelf {
+    Book(usize),
+    Tab(usize),
+}
+
+/// Three books over a footer of three tabs, the middle one showing.
+struct Tabbed {
+    log: Log<Shelf>,
+}
+
+impl Screen for Tabbed {
+    type Message = Shelf;
+
+    fn body(&self) -> impl View<Shelf> {
+        let books = (0..3).fold(List::new(), |list, index| {
+            list.push(ListRow::new("Book").on_tap(Shelf::Book(index)))
+        });
+        let tabs = ["Home", "Files", "Settings"]
+            .map(|title| xpui::Label::new(xpui::IconRef::new(1), title));
+        let bar = xpui::TabBar::new(tabs, Some(1)).on_select(Shelf::Tab);
+        NavigationScreen::new(books).title("Shelf").footer(bar)
+    }
+
+    fn update(&mut self, message: Shelf) {
+        self.log.borrow_mut().push(message);
+    }
+}
+
+fn tabbed() -> (App, Log<Shelf>) {
+    let log = Log::default();
+    let mut app = App::new(Tabbed { log: log.clone() });
+    app.render();
+    (app, log)
+}
+
+/// Down walks off the last book into the tabs, Right and Left walk the tabs,
+/// and Confirm opens the one focused.
+#[test]
+fn the_keys_walk_into_a_tab_bar_and_open_a_tab() {
+    let _guard = serial();
+    walk_into_the_tabs(tabbed());
+}
+
+/// On a board with keys and no touchscreen, an X3, the tab bar is walked
+/// the same: the keys reach every control shown.
+#[test]
+fn the_keys_walk_into_a_tab_bar_on_a_keys_only_board() {
+    let _guard = serial();
+    testing::set_has_keys(true);
+    testing::set_has_touchscreen(false);
+    walk_into_the_tabs(tabbed());
+}
+
+/// Down off the last book, Right and Left along the tabs, Up back.
+fn walk_into_the_tabs((mut app, log): (App, Log<Shelf>)) {
+    for _ in 0..3 {
+        press(&mut app, Key::Down);
+    }
+    press(&mut app, Key::Confirm);
+    assert_eq!(*log.borrow(), [Shelf::Tab(0)], "Down from the last book");
+
+    press(&mut app, Key::Right);
+    press(&mut app, Key::Right);
+    press(&mut app, Key::Confirm);
+    assert_eq!(log.borrow()[1], Shelf::Tab(2), "Right along the tabs");
+
+    press(&mut app, Key::Left);
+    press(&mut app, Key::Confirm);
+    assert_eq!(log.borrow()[2], Shelf::Tab(1), "Left back");
+
+    press(&mut app, Key::Up);
+    press(&mut app, Key::Up);
+    press(&mut app, Key::Confirm);
+    assert_eq!(log.borrow()[3], Shelf::Book(2), "Up from the first tab");
+}
+
+/// Thirty books, more than the screen shows, scrolling over the same tabs.
+struct LongShelf {
+    log: Log<Shelf>,
+}
+
+impl Screen for LongShelf {
+    type Message = Shelf;
+
+    fn body(&self) -> impl View<Shelf> {
+        let books = (0..30).fold(List::new(), |list, index| {
+            list.push(ListRow::new("Book").on_tap(Shelf::Book(index)))
+        });
+        let tabs = ["Home", "Files", "Settings"]
+            .map(|title| xpui::Label::new(xpui::IconRef::new(1), title));
+        NavigationScreen::new(xpui::ScrollView::new(books))
+            .title("Shelf")
+            .footer(xpui::TabBar::new(tabs, Some(1)).on_select(Shelf::Tab))
+    }
+
+    fn update(&mut self, message: Shelf) {
+        self.log.borrow_mut().push(message);
+    }
+}
+
+/// Down goes through every book, scrolling, before it reaches the tabs.
+#[test]
+fn the_keys_reach_the_tabs_after_the_last_book_of_a_long_list() {
+    let _guard = serial();
+    let log = Log::default();
+    let mut app = App::new(LongShelf { log: log.clone() });
+    app.render();
+
+    let mut seen = Vec::new();
+    for _ in 0..31 {
+        press(&mut app, Key::Confirm);
+        seen.push(log.borrow_mut().pop().unwrap());
+        press(&mut app, Key::Down);
+    }
+    press(&mut app, Key::Confirm);
+    seen.push(log.borrow_mut().pop().unwrap());
+    let books: Vec<Shelf> = (0..30).map(Shelf::Book).collect();
+    assert_eq!(&seen[..30], &books[..], "every book, in order");
+    assert_eq!(seen[30], Shelf::Tab(0), "then the first tab");
 }

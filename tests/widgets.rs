@@ -6,10 +6,11 @@
 
 use xpui::host::IconRef;
 use xpui::testing::{
-    self, MIN_TOUCH_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH, SLIDER_KNOB_WIDTH, SLIDER_SIDE_INSET,
+    self, Interactions, MIN_TOUCH_SIZE, Node, SCREEN_HEIGHT, SCREEN_WIDTH, SLIDER_KNOB_WIDTH,
+    SLIDER_SIDE_INSET, Trigger, value_at,
 };
-use xpui::view::{InputMask, Interactions, Trigger};
-use xpui::{IconToggle, Image, List, ListRow, Modal, Point, Rect, Size, Slider, View, value_at};
+use xpui::view::InputMask;
+use xpui::{IconToggle, Image, List, ListRow, Modal, Point, Reading, Rect, Size, Slider};
 
 fn available() -> Size {
     testing::install();
@@ -22,7 +23,10 @@ fn available() -> Size {
 #[test]
 fn a_slider_is_drawn_by_the_host() {
     testing::install();
-    let mut slider = Slider::<()>::new(50, 100);
+    let mut slider = testing::lower(Slider::<()>::new(Reading {
+        value: 50,
+        max: 100,
+    }));
     slider.measure(Size::new(200, 60));
     testing::reset();
     slider.render(Point::ORIGIN);
@@ -101,19 +105,19 @@ fn toggle_row_shows_the_state_as_its_value() {
 }
 
 /// One interaction per option, disjoint, or a tap would choose the wrong row.
-/// The rects come from the C++ popup's own layout, so this also pins that the
-/// Rust side is reading that geometry correctly.
+/// The rects come from the C++ option popup's own layout, so this also pins
+/// that the Rust side is reading that geometry correctly.
 #[test]
 fn modal_declares_one_interaction_per_option() {
     let mut modal = Modal::new("Orientation", ["Portrait", "Landscape CW", "Inverted"])
         .selected(1)
         .on_select(|index| index);
-    View::<usize>::measure(&mut modal, available());
+    Node::<usize>::measure(&mut modal, available());
 
     let mut out = Interactions::new(0);
     modal.interactions(Point::ORIGIN, &mut out);
 
-    let rects: Vec<_> = out.items().iter().map(|i| i.rect).collect();
+    let rects: Vec<_> = out.items().iter().map(|item| item.rect).collect();
     assert_eq!(rects.len(), 3, "one per option");
     for pair in rects.windows(2) {
         assert!(
@@ -130,7 +134,7 @@ fn modal_declares_one_interaction_per_option() {
 fn modal_maps_a_tap_to_its_option() {
     let mut modal = Modal::new("Orientation", ["Portrait", "Landscape CW", "Inverted"])
         .on_select(|index| index);
-    View::<usize>::measure(&mut modal, available());
+    Node::<usize>::measure(&mut modal, available());
 
     let mut out = Interactions::new(0);
     modal.interactions(Point::ORIGIN, &mut out);
@@ -155,7 +159,7 @@ fn modal_captures_input() {
     let mut modal = Modal::new("Orientation", ["Portrait", "Landscape CW"])
         .selected(1)
         .on_select(|index| index);
-    View::<usize>::measure(&mut modal, available());
+    Node::<usize>::measure(&mut modal, available());
 
     let mut out = Interactions::new(0);
     out.declare(
@@ -178,11 +182,11 @@ fn modal_captures_input() {
 }
 
 /// An empty dialog draws nothing and captures nothing, rather than asking the
-/// theme for a zero-row popup or trapping input in something invisible.
+/// theme for a zero-row option popup or trapping input in something invisible.
 #[test]
 fn empty_modal_is_inert() {
     let mut modal = Modal::new("Nothing", Vec::<String>::new()).on_select(|index: usize| index);
-    View::<usize>::measure(&mut modal, available());
+    Node::<usize>::measure(&mut modal, available());
 
     let mut out = Interactions::new(0);
     modal.interactions(Point::ORIGIN, &mut out);
@@ -204,19 +208,19 @@ fn image_measures_to_its_own_size_and_rejects_a_short_buffer() {
     static SHORT: [u8; 2] = [0; 2];
 
     let mut ok = Image::new(&GOOD, 8, 16);
-    View::<()>::measure(&mut ok, available());
-    assert_eq!(View::<()>::size(&ok), Size::new(8, 16));
+    Node::<()>::measure(&mut ok, available());
+    assert_eq!(Node::<()>::size(&ok), Size::new(8, 16));
 
     let mut bad = Image::new(&SHORT, 64, 64);
-    View::<()>::measure(&mut bad, available());
+    Node::<()>::measure(&mut bad, available());
     assert_eq!(
-        View::<()>::size(&bad),
+        Node::<()>::size(&bad),
         Size::ZERO,
         "short buffer must not be drawn"
     );
 
     testing::reset();
-    View::<()>::render(&bad, Point::ORIGIN);
+    Node::<()>::render(&bad, Point::ORIGIN);
     assert!(testing::drawn_text().is_empty());
 }
 
@@ -226,10 +230,10 @@ fn image_measures_to_its_own_size_and_rejects_a_short_buffer() {
 /// two in a row cannot leave them competing for the same tap.
 #[test]
 fn icon_toggle_reserves_a_full_touch_target() {
-    let mut toggle: IconToggle<()> = IconToggle::new(IconRef::new(0), true);
+    let mut toggle = xpui::testing::lower::<()>(IconToggle::new(IconRef::new(0), true));
     toggle.measure(available());
 
-    let size = View::<()>::size(&toggle);
+    let size = Node::<()>::size(&toggle);
     assert!(
         size.width >= MIN_TOUCH_SIZE && size.height >= MIN_TOUCH_SIZE,
         "control is {size:?}, under the {MIN_TOUCH_SIZE}px minimum touch target"
@@ -242,7 +246,8 @@ fn icon_toggle_reserves_a_full_touch_target() {
 #[test]
 fn icon_toggle_reports_the_state_it_moves_to() {
     for was_on in [false, true] {
-        let mut toggle = IconToggle::new(IconRef::new(0), was_on).on_change(|next| next);
+        let toggle = IconToggle::new(IconRef::new(0), was_on).on_change(|next| next);
+        let mut toggle = xpui::testing::lower::<bool>(toggle);
         toggle.measure(available());
 
         let mut out = Interactions::new(0);
@@ -262,8 +267,35 @@ fn icon_toggle_reports_the_state_it_moves_to() {
         }
         assert_eq!(
             declared.rect.size,
-            View::<bool>::size(&toggle),
+            Node::<bool>::size(&toggle),
             "the hit rect must cover the whole control"
         );
+    }
+}
+
+/// Drawn for a finger, an icon toggle is a focus stop on every board,
+/// highlighted while it holds the focus: a tap selects it, then flips it, and where the
+/// board has keys Confirm flips it.
+#[test]
+fn icon_toggle_is_a_highlighted_focus_stop_on_every_board() {
+    for keys in [false, true] {
+        testing::install();
+        testing::reset();
+        testing::set_has_keys(keys);
+        let toggle = IconToggle::new(IconRef::new(0), false).on_change(|next| next);
+        let mut toggle = testing::lower::<bool>(toggle);
+        toggle.measure(available());
+
+        let mut out = Interactions::new(0);
+        toggle.interactions(Point::ORIGIN, &mut out);
+        assert_eq!(out.focusable_count(), 1, "keys: {keys}");
+        assert!(out.items()[0].mask.contains(InputMask::TAP), "keys: {keys}");
+
+        testing::reset();
+        toggle.render(Point::ORIGIN);
+        let marked = testing::ops_log()
+            .iter()
+            .any(|op| op.to_line().contains("fill light-grey"));
+        assert!(marked, "highlighted while it holds the focus, keys: {keys}");
     }
 }

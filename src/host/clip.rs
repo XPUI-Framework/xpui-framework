@@ -3,45 +3,64 @@
 use super::Renderer;
 // A linked host is a struct, not `dyn Host`, so its methods need the trait.
 #[cfg(xpui_static_host)]
-use super::Canvas;
+use super::Surface;
 use crate::geometry::Rect;
 
 impl Renderer {
-    /// Confines drawing to `rect`, inside whatever clip is already set.
-    ///
-    /// Pair every call with [`Renderer::clear_clip`]. Clips nest: the host is
-    /// given `rect` intersected with the clip in force, so a clipping view
-    /// inside a scroll view cannot draw past either. A rect that misses the
-    /// outer clip entirely confines drawing to nothing.
-    ///
-    /// Eight deep are remembered, on a fixed stack with no allocation. A clip
-    /// past the eighth still applies, intersected with the eighth, and clearing
-    /// it restores the eighth.
-    pub fn clip(rect: Rect) {
-        let depth = clips::depth();
-        let effective = match depth.min(CLIP_DEPTH) {
-            0 => rect,
-            remembered => intersection(rect, clips::get(remembered - 1)),
-        };
-        if depth < CLIP_DEPTH {
-            clips::put(depth, effective);
+    drawing! {
+        /// Confines drawing to `rect`, inside whatever clip is already set.
+        ///
+        /// Pair every call with [`Renderer::clear_clip`]. Clips nest: the host is
+        /// given `rect` intersected with the clip in force, so a clipping view
+        /// inside a scroll view cannot draw past either. A rect that misses the
+        /// outer clip entirely confines drawing to nothing.
+        ///
+        /// Eight deep are remembered, on a fixed stack with no allocation. A clip
+        /// past the eighth still applies, intersected with the eighth, and clearing
+        /// it restores the eighth.
+        fn clip(rect: Rect) {
+            let depth = clips::depth();
+            let effective = match depth.min(CLIP_DEPTH) {
+                0 => rect,
+                remembered => intersection(rect, clips::get(remembered - 1)),
+            };
+            if depth < CLIP_DEPTH {
+                clips::put(depth, effective);
+            }
+            clips::set_depth(depth.saturating_add(1));
+            super::current().set_clip(Some(effective))
         }
-        clips::set_depth(depth.saturating_add(1));
-        super::current().set_clip(Some(effective))
     }
 
-    /// Lifts the innermost clip, restoring the one it was set inside.
-    ///
-    /// With no clip outside it, the host's clip is lifted entirely. A call with
-    /// no clip set lifts the host's clip and is otherwise ignored.
-    pub fn clear_clip() {
-        let depth = clips::depth().saturating_sub(1);
-        clips::set_depth(depth);
-        let outer = match depth.min(CLIP_DEPTH) {
-            0 => None,
-            remembered => Some(clips::get(remembered - 1)),
-        };
-        super::current().set_clip(outer)
+    drawing! {
+        /// Lifts the innermost clip, restoring the one it was set inside.
+        ///
+        /// With no clip outside it, the host's clip is lifted entirely. A call with
+        /// no clip set lifts the host's clip and is otherwise ignored.
+        fn clear_clip() {
+            let depth = clips::depth().saturating_sub(1);
+            clips::set_depth(depth);
+            let outer = match depth.min(CLIP_DEPTH) {
+                0 => None,
+                remembered => Some(clips::get(remembered - 1)),
+            };
+            super::current().set_clip(outer)
+        }
+    }
+}
+
+/// What of `rect` the clip in force shows, or `None` when it hides all of
+/// it: what scrolled out of sight is not there to read, so it is not
+/// reported, and a rect the clip cuts is reported as far as it shows, so a
+/// test never finds or taps the part off screen.
+#[cfg(feature = "inspect")]
+pub(super) fn shown(rect: Rect) -> Option<Rect> {
+    match clips::depth().min(CLIP_DEPTH) {
+        0 => Some(rect),
+        remembered => {
+            let shown = intersection(rect, clips::get(remembered - 1));
+            (!shown.size.is_empty()).then_some(shown)
+        }
     }
 }
 
@@ -49,11 +68,11 @@ impl Renderer {
 const CLIP_DEPTH: usize = 8;
 
 /// What two rects share; zero-sized where they do not meet.
-fn intersection(a: Rect, b: Rect) -> Rect {
-    let left = a.x().max(b.x());
-    let top = a.y().max(b.y());
-    let right = a.right().min(b.right());
-    let bottom = a.bottom().min(b.bottom());
+fn intersection(first: Rect, second: Rect) -> Rect {
+    let left = first.x().max(second.x());
+    let top = first.y().max(second.y());
+    let right = first.right().min(second.right());
+    let bottom = first.bottom().min(second.bottom());
     Rect::new(left, top, (right - left).max(0), (bottom - top).max(0))
 }
 
@@ -137,6 +156,37 @@ mod tests {
     use crate::host::Renderer;
     use crate::testing;
 
+    /// What the clip hides entirely is not reported: a row scrolled out of a
+    /// scroll view is not there to read, and dessen would report it at 0,0
+    /// with no size. A row the clip only cuts is reported as far as the clip
+    /// shows it, so a test taps its middle on screen; anything once the clip
+    /// is lifted is reported whole.
+    #[cfg(feature = "inspect")]
+    #[test]
+    fn what_the_clip_hides_is_not_reported() {
+        testing::install();
+        testing::reset();
+        Renderer::clip(Rect::new(0, 100, 200, 100));
+        for (label, top) in [("above", 20), ("cut", 80), ("inside", 120), ("below", 200)] {
+            Renderer::describe("row", Rect::new(0, top, 200, 40), label, &[]);
+        }
+        Renderer::clear_clip();
+        Renderer::describe("row", Rect::new(0, 20, 200, 40), "unclipped", &[]);
+
+        let reports: alloc::vec::Vec<_> = testing::descriptions()
+            .into_iter()
+            .map(|report| (report.label, report.rect))
+            .collect();
+        assert_eq!(
+            reports,
+            [
+                ("cut".into(), Rect::new(0, 100, 200, 20)),
+                ("inside".into(), Rect::new(0, 120, 200, 40)),
+                ("unclipped".into(), Rect::new(0, 20, 200, 40)),
+            ]
+        );
+    }
+
     #[test]
     fn an_inner_clip_stays_inside_the_outer_and_gives_it_back() {
         testing::install();
@@ -188,7 +238,7 @@ mod tests {
         let clips = testing::clips();
         assert_eq!(
             &clips[..10],
-            (0..10).map(|l| Some(nested(l))).collect::<Vec<_>>()
+            (0..10).map(|level| Some(nested(level))).collect::<Vec<_>>()
         );
         assert_eq!(
             clips[10],

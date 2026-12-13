@@ -1,96 +1,201 @@
-//! The `View` trait every UI element implements.
+//! The `View` trait: what stands in a tree, and how it lowers to a node.
 
-mod interaction;
-mod trigger;
+mod either;
+pub(crate) mod engine;
+pub(crate) mod interaction;
+pub(crate) mod mapped;
+pub(crate) mod trigger;
 
-pub use interaction::{InputMask, Interaction, Interactions};
-pub use trigger::{Trigger, value_at};
+pub use either::{Chosen, Either};
+
+pub use interaction::InputMask;
+pub(crate) use interaction::NO_FOCUS;
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use interaction::Regions;
+pub(crate) use interaction::appear;
+pub(crate) use interaction::resume::Resume;
+#[cfg(feature = "engine")]
+pub use interaction::{Interaction, Interactions};
+#[cfg(not(feature = "engine"))]
+pub(crate) use interaction::{Interaction, Interactions};
+pub use trigger::Reading;
+#[cfg(not(feature = "engine"))]
+pub(crate) use trigger::{Adjust, Trigger};
+#[cfg(feature = "engine")]
+pub use trigger::{Adjust, Trigger, value_at};
 
 use alloc::boxed::Box;
 
-use crate::geometry::{Point, Rect, Size};
+pub(crate) use engine::Children;
+pub(crate) use engine::primitive;
+#[cfg(feature = "engine")]
+pub use engine::{Node, Seal, Stacking};
+#[cfg(not(feature = "engine"))]
+pub(crate) use engine::{Node, Stacking};
 
-/// A node in the UI tree.
+use crate::geometry::{Point, Size};
+
+/// A description of part of a screen: a built-in primitive, or a component
+/// written as the composition of other views.
 ///
-/// Generic over the screen's message type: a widget carries values of `M` and
-/// hands them back when touched, so a screen matches on its own enum instead of
-/// translating opaque ids. Layout runs in three passes:
+/// `impl View<M>` is SwiftUI's `some View`, generic over the message its
+/// controls send. A component implements [`body`](View::body) alone, and
+/// holds what it shows, never what it last measured:
 ///
-/// 1. [`measure`](View::measure) — records the size this view wants.
-/// 2. [`interactions`](View::interactions) — declares interactive regions at
-///    their final positions, and learns which one has focus.
-/// 3. [`render`](View::render) — paints.
+/// ```
+/// use xpui::{Text, View};
 ///
-/// Passes 2 and 3 walk the same geometry. A container must place children
-/// identically in both, or a touch lands on the control next door.
-pub trait View<M> {
-    /// Compute and store the size this view wants within `available`.
-    fn measure(&mut self, available: Size);
+/// struct Battery {
+///     percent: u8,
+/// }
+///
+/// impl View<()> for Battery {
+///     fn body(self) -> impl View<()> {
+///         Text::new(if self.percent < 20 { "Low" } else { "Charged" })
+///     }
+/// }
+/// ```
+///
+/// A view lowers to the [`Node`] the runtime paints: a primitive is its own,
+/// a component its body's. Outside XPUI neither can be named, and a type of
+/// an application's cannot be a view without a body:
+///
+#[cfg_attr(not(feature = "engine"), doc = "```compile_fail,E0277")]
+#[cfg_attr(feature = "engine", doc = "```text")]
+/// struct Gauge;
+/// fn shown(_: impl xpui::View<()>) {}
+/// shown(Gauge);
+/// ```
+///
+/// nor reach the node its body lowers to, to measure it by hand:
+///
+#[cfg_attr(not(feature = "engine"), doc = "```compile_fail,E0599")]
+#[cfg_attr(feature = "engine", doc = "```text")]
+/// # xpui::testing::install();
+/// let mut node = xpui::View::<()>::body(xpui::Text::new("Battery"));
+/// node.measure(xpui::Size::new(480, 800));
+/// ```
+///
+/// nor be a node besides a view, to be placed by hand:
+///
+#[cfg_attr(not(feature = "engine"), doc = "```compile_fail,E0433")]
+#[cfg_attr(feature = "engine", doc = "```text")]
+/// struct Gauge;
+/// impl xpui::View<()> for Gauge {
+///     fn body(self) -> impl xpui::View<()> { xpui::Text::new("Battery") }
+/// }
+/// impl xpui::view::engine::Node<()> for Gauge {
+///     fn measure(&mut self, _: xpui::Size) {}
+///     fn size(&self) -> xpui::Size { xpui::Size::ZERO }
+///     fn render(&self, _: xpui::Point) {}
+/// }
+/// ```
+///
+/// A component's body is made of other views, never of the component itself.
+/// A body that returns `self` describes nothing: the impl compiles, but a
+/// program that lowers it does not, with an overflow (E0275) that names no
+/// line of yours.
+///
+#[cfg_attr(not(feature = "engine"), doc = "```compile_fail,E0275")]
+#[cfg_attr(feature = "engine", doc = "```text")]
+/// # xpui::testing::install();
+/// struct Gauge;
+/// impl xpui::View<()> for Gauge {
+///     fn body(self) -> impl xpui::View<()> { self }
+/// }
+/// let _ = xpui::testing::lower(Gauge);
+/// ```
+#[diagnostic::on_unimplemented(message = "`{Self}` is not a view for messages of type `{M}`")]
+#[diagnostic::on_unimplemented(note = "a type of yours stands in a tree as `impl View`")]
+#[diagnostic::on_unimplemented(note = "an empty `body` returns `()`: return a view")]
+pub trait View<M>: Sized {
+    /// What this view is made of. Required: no default.
+    fn body(self) -> impl View<M>;
 
-    /// The size recorded by the most recent [`measure`](View::measure).
-    fn size(&self) -> Size;
+    /// The node this view is drawn as: a component's is its body's.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn lower(self, _: engine::Seal) -> impl Node<M> {
+        self.body().lower(engine::Seal)
+    }
+}
 
-    /// Paint with the view's top-left corner at `origin`.
-    fn render(&self, origin: Point);
+/// A view whose type is erased: views of different shapes in one sequence,
+/// or a branch that returns one of two.
+///
+/// ```rust
+/// # use xpui::testing::Node;
+/// # use xpui::{AnyView, Divider, Modifiers, Size, Text, VStack};
+/// # xpui::testing::install();
+/// let rows: Vec<AnyView<()>> = vec![Text::new("Wi-Fi").boxed(), Divider::new().boxed()];
+/// let mut list: VStack<()> = VStack::new(8).extend(rows);
+/// list.measure(Size::new(480, 800));
+/// assert!(list.size().height > 8, "both rows and the gap between them");
+/// ```
+pub struct AnyView<'a, M>(Box<dyn Node<M> + 'a>);
 
-    /// Declare any interactive regions, given this view sits at `origin`.
-    ///
-    /// Non-interactive leaves keep the default and declare nothing.
+/// A boxed node is a view, so a tree built before lowering existed still
+/// composes.
+impl<'a, M> View<M> for Box<dyn Node<M> + 'a> {
+    engine::primitive!(M);
+}
+
+impl<'a, M> From<Box<dyn Node<M> + 'a>> for AnyView<'a, M> {
+    fn from(node: Box<dyn Node<M> + 'a>) -> Self {
+        AnyView(node)
+    }
+}
+
+impl<'a, M: 'a> View<M> for AnyView<'a, M> {
+    engine::primitive!(M);
+}
+
+#[cfg(not(feature = "engine"))]
+impl<'a, M: 'a> crate::view::engine::ANode<M> for AnyView<'a, M> {}
+impl<'a, M: 'a> Node<M> for AnyView<'a, M> {
+    fn measure(&mut self, available: Size) {
+        self.0.measure(available)
+    }
+
+    fn size(&self) -> Size {
+        self.0.size()
+    }
+
+    fn render(&self, origin: Point) {
+        self.0.render(origin)
+    }
+
     fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        let _ = (origin, out);
+        self.0.interactions(origin, out)
     }
 
-    /// Whether this view absorbs leftover space along its parent's stacking
-    /// axis.
-    ///
-    /// Flexible views are measured in a second pass, against only what the
-    /// fixed-size siblings left behind.
-    fn is_flexible(&self) -> bool {
-        false
+    fn stacking(&self) -> Stacking {
+        self.0.stacking()
     }
 
-    /// Whether this view's measured size counts towards its parent's extent
-    /// *across* the stacking axis.
-    ///
-    /// Only [`Spacer`](crate::Spacer) says no. A spacer is offered the full
-    /// cross extent and records it, so counting it would make an `HStack` as
-    /// tall as the space it was offered rather than as tall as its content.
-    fn contributes_cross_size(&self) -> bool {
-        true
+    fn into_box<'b>(self) -> Box<dyn Node<M> + 'b>
+    where
+        Self: 'b,
+    {
+        self.0
     }
 
-    /// This view's own bounds when placed at `origin`.
-    fn bounds(&self, origin: Point) -> Rect {
-        Rect {
-            origin,
-            size: self.size(),
+    fn into_children<'b>(mut self) -> Children<'b, Self, M>
+    where
+        Self: 'b,
+    {
+        match self.0.take_many() {
+            Some(nodes) => Children::Many(nodes),
+            None => Children::One(self),
         }
     }
-
-    /// The children this view stands for when pushed into a stack: itself,
-    /// unless it is a [`ForEach`](crate::ForEach).
-    #[doc(hidden)]
-    fn into_children(self) -> Children<Self, M>
-    where
-        Self: Sized,
-    {
-        Children::One(self)
-    }
 }
 
-/// What a view pushed into a stack becomes: itself, or the many views a
-/// [`ForEach`](crate::ForEach) built.
-#[doc(hidden)]
-pub enum Children<V, M> {
-    /// The view itself.
-    One(V),
-    /// Views to push one after another in its place.
-    Many(alloc::vec::Vec<Box<dyn View<M>>>),
-}
-
+#[cfg(not(feature = "engine"))]
+impl<M, V: Node<M> + ?Sized> crate::view::engine::ANode<M> for Box<V> {}
 /// A boxed view is itself a view — including `Box<dyn View<M>>`, so views of
 /// different shapes can be collected into one sequence.
-impl<M, V: View<M> + ?Sized> View<M> for Box<V> {
+impl<M, V: Node<M> + ?Sized> Node<M> for Box<V> {
     fn measure(&mut self, available: Size) {
         (**self).measure(available)
     }
@@ -107,98 +212,17 @@ impl<M, V: View<M> + ?Sized> View<M> for Box<V> {
         (**self).interactions(origin, out)
     }
 
-    fn is_flexible(&self) -> bool {
-        (**self).is_flexible()
+    fn stacking(&self) -> Stacking {
+        (**self).stacking()
     }
 
-    fn contributes_cross_size(&self) -> bool {
-        (**self).contributes_cross_size()
-    }
-}
-
-/// A component's view, with its messages translated into its parent's.
-///
-/// Built by [`ViewExt::map`].
-pub struct Mapped<V, N, M> {
-    inner: V,
-    convert: fn(N) -> M,
-}
-
-impl<V, N, M> View<M> for Mapped<V, N, M>
-where
-    V: View<N>,
-    N: 'static,
-    M: 'static,
-{
-    fn measure(&mut self, available: Size) {
-        self.inner.measure(available)
-    }
-
-    fn size(&self) -> Size {
-        self.inner.size()
-    }
-
-    fn render(&self, origin: Point) {
-        self.inner.render(origin)
-    }
-
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        let mut inner = out.child();
-        self.inner.interactions(origin, &mut inner);
-        out.absorb(inner, self.convert);
-    }
-
-    fn is_flexible(&self) -> bool {
-        self.inner.is_flexible()
-    }
-
-    fn contributes_cross_size(&self) -> bool {
-        self.inner.contributes_cross_size()
-    }
-}
-
-/// Chainable helpers available on every view.
-pub trait ViewExt<M>: View<M> + Sized {
-    /// Erase this view's type, for collecting views of different shapes.
-    fn boxed(self) -> Box<dyn View<M>>
+    fn take_many<'a>(&mut self) -> Option<alloc::vec::Vec<Box<dyn Node<M> + 'a>>>
     where
-        Self: 'static,
+        Self: 'a,
     {
-        Box::new(self)
-    }
-
-    /// Translate this view's messages into another type.
-    ///
-    /// This is what lets a component own its state and its own message enum
-    /// while still composing into a screen:
-    ///
-    /// ```rust
-    /// # use xpui::{Modifiers, Text, VStack, View, ViewExt, vstack};
-    /// # #[derive(Clone, Copy)]
-    /// # enum UnitMsg { Cycle }
-    /// # #[derive(Clone, Copy)]
-    /// # enum Msg { Units(UnitMsg) }
-    /// # struct Units;
-    /// # impl Units {
-    /// #     fn view(&self, _bytes: i32) -> impl View<UnitMsg> + use<> {
-    /// #         Text::new("1 KiB").on_tap(UnitMsg::Cycle)
-    /// #     }
-    /// # }
-    /// # xpui::testing::install();
-    /// # let (units, free) = (Units, 1024);
-    /// # let _: VStack<Msg> =
-    /// vstack![8; units.view(free).map(Msg::Units)]
-    /// # ;
-    /// ```
-    fn map<P>(self, convert: fn(M) -> P) -> Mapped<Self, M, P> {
-        Mapped {
-            inner: self,
-            convert,
-        }
+        (**self).take_many()
     }
 }
-
-impl<M, V: View<M> + Sized> ViewExt<M> for V {}
 
 /// How a view treats whatever is already on the panel behind it.
 ///

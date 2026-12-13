@@ -106,7 +106,7 @@ impl<H: Host + Drive + 'static> Ui<H> {
                     }
                 }
                 DrawOp::OptionPopup { title, options, .. } => {
-                    // The theme owns a popup's geometry, so it is asked rather
+                    // The theme owns an option popup's geometry, so it is asked rather
                     // than guessed. Without this an option is visible and
                     // untappable: a test could open a picker and never choose
                     // anything from it.
@@ -129,7 +129,7 @@ impl<H: Host + Drive + 'static> Ui<H> {
 
     /// Every place `label` is painted, as something tappable.
     ///
-    /// A glyph run is the truth: `Canvas::draw_text` takes a top-left origin,
+    /// A glyph run is the truth: `Surface::draw_text` takes a top-left origin,
     /// so the run's box starts there and is as tall as the font that drew it.
     /// A list's rows are used only when no run matched — a theme that paints
     /// rows through the framework's renderer re-enters this recorder and its
@@ -138,17 +138,17 @@ impl<H: Host + Drive + 'static> Ui<H> {
     ///
     /// Anything clipped away is left out, and a partly visible row reports only
     /// the part you can see: a person cannot tap what scrolled out of sight.
-    /// When a popup is up it takes the whole search — it captures input, so a
-    /// row behind it would tap the scrim and dismiss the dialog.
+    /// When an option popup is up it takes the whole search — it captures
+    /// input, so a row behind it would tap the scrim and dismiss the dialog.
     pub fn rects_of_text(&self, label: &str) -> Vec<Rect> {
         // Too thin to hit: a sliver left by clipping is not something a person
         // can tap, and its centre is as likely to land in the row next door.
         let floor = Theme::metric(ThemeMetric::MinTouchSize) / 2;
 
-        // A popup captures input, so once one is up nothing behind it can be
-        // reached. Seeing and tapping part company here and only here: the
-        // content behind a dialog is dimmed rather than hidden, so a person can
-        // still read it — they just cannot touch it.
+        // An option popup captures input, so once one is up nothing behind it
+        // can be reached. Seeing and tapping part company here and only here:
+        // the content behind a dialog is dimmed rather than hidden, so a person
+        // can still read it — they just cannot touch it.
         let topmost = self
             .frame
             .iter()

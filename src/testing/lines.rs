@@ -32,6 +32,7 @@ fn ink_label(ink: Ink) -> &'static str {
         Ink::Black => "",
         Ink::White => " white",
         Ink::Grey => " grey",
+        Ink::LightGrey => " light-grey",
     }
 }
 
@@ -141,15 +142,15 @@ impl DrawOp {
                 ink_label(*ink)
             ),
             DrawOp::Triangle { corners, ink } => {
-                let [a, b, c] = corners;
+                let [first, second, third] = corners;
                 alloc::format!(
                     "triangle    ({},{}) ({},{}) ({},{}){}",
-                    a.x,
-                    a.y,
-                    b.x,
-                    b.y,
-                    c.x,
-                    c.y,
+                    first.x,
+                    first.y,
+                    second.x,
+                    second.y,
+                    third.x,
+                    third.y,
                     ink_label(*ink)
                 )
             }
@@ -263,7 +264,7 @@ impl DrawOp {
                 options,
             } => {
                 let mut line = alloc::format!(
-                    "popup       {} options={} selected={}",
+                    "option_popup {} options={} selected={}",
                     quoted(title),
                     options.len(),
                     selected

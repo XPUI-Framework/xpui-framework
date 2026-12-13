@@ -4,7 +4,7 @@ description = "A declarative UI framework for e-ink firmware"
 readme = "README.md"
 keywords = ["ui", "embedded", "no-std", "eink", "gui"]
 categories = ["embedded", "gui", "no-std"]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 authors = ["Thiago Holanda <unnamedd@gmail.com>"]
@@ -21,12 +21,21 @@ crate-type = ["rlib"]
 
 [features]
 # Exposes the deterministic test doubles in `testing` to downstream crates, so
-# a backend or an application can unit-test layouts without a renderer.
+# a backend or an application can unit-test layouts without a renderer. On the
+# host only: under `[dev-dependencies]`, and a device build that has it stops.
 testing = []
 # Every visible component reports its kind, bounds, label and state as it
-# renders (`describe!`, `Canvas::describe`), for tests that read a screen by
+# renders (`describe!`, `Surface::describe`), for tests that read a screen by
 # name. Off in shipped builds, where it costs nothing.
 inspect = []
+# Opens the engine: names `Node` and lets a type outside XPUI implement it.
+# Only for applications not yet written as compositions; removed when the
+# last one is.
+engine = []
+# Taps, presses held, swipes and the back gesture. Without it the runtime
+# reads none of them and the code that answers them is left out: an
+# application for a board with keys only.
+touch = []
 
 [dependencies]
 
@@ -62,3 +71,74 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# The integration tests drive the fakes in `testing`, and `views` reads what
+# components report, so `--all-targets` without those features skips them
+# instead of failing to build them.
+[[test]]
+name = "app"
+required-features = ["testing"]
+
+[[test]]
+name = "cover"
+required-features = ["testing"]
+
+[[test]]
+name = "popup"
+required-features = ["testing"]
+
+[[test]]
+name = "focus_after_pop"
+required-features = ["testing"]
+
+[[test]]
+name = "focus_follows"
+required-features = ["testing"]
+
+[[test]]
+name = "hints"
+required-features = ["testing"]
+
+[[test]]
+name = "interactions"
+required-features = ["testing"]
+
+[[test]]
+name = "lazy_list"
+required-features = ["testing"]
+
+[[test]]
+name = "keys"
+required-features = ["testing"]
+
+[[test]]
+name = "layout"
+required-features = ["testing"]
+
+[[test]]
+name = "paging"
+required-features = ["testing"]
+
+[[test]]
+name = "scrolling"
+required-features = ["testing"]
+
+[[test]]
+name = "snapshots"
+required-features = ["testing"]
+
+[[test]]
+name = "touch_and_gestures"
+required-features = ["testing"]
+
+[[test]]
+name = "views"
+required-features = ["testing", "inspect"]
+
+[[test]]
+name = "widgets"
+required-features = ["testing"]
+
+[[test]]
+name = "table"
+required-features = ["testing"]

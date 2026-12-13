@@ -92,12 +92,24 @@ pub struct Font {
 }
 
 impl Font {
+    /// The font made of `id` in `style`: for a holder that keeps the two
+    /// apart, so the style packs beside its other small fields.
+    #[inline(always)]
+    pub(crate) const fn from_parts(id: FontId, style: FontStyle) -> Font {
+        Font { id, style }
+    }
+
+    /// The font's id and style, for [`from_parts`](Font::from_parts).
+    #[inline(always)]
+    pub(crate) const fn parts(self) -> (FontId, FontStyle) {
+        (self.id, self.style)
+    }
+
     /// A font this build does not ship, which measures zero.
     ///
     /// A missing face therefore takes no room in a layout, and a
-    /// [`Text`](crate::Text) in it draws nothing. A widget calling
-    /// [`Renderer::draw_text`](crate::host::Renderer::draw_text) itself checks
-    /// [`is_available`](Font::is_available) first.
+    /// [`Text`](crate::Text) in it draws nothing. A primitive drawing text
+    /// itself checks [`is_available`](Font::is_available) first.
     pub const UNAVAILABLE: Font = Font {
         id: FontId::UNAVAILABLE,
         style: FontStyle::Regular,

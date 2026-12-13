@@ -23,7 +23,7 @@ behind it.
 A centred dialog offering a list of options, drawn by the host's theme so it matches the host's own dialogs.
 
 ```text
-pub struct Modal<M>
+pub struct Modal<'a, M>
 ```
 
 ![A settings row reading Typeface, Sans, dimmed, under a dialog titled Typeface offering Serif, Sans and Mono, with Sans highlighted](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/dialogs_picker.png)
@@ -78,7 +78,8 @@ A settings row opens it. Focus opens on the face already chosen, a choice or a
 tap outside closes it, and Back closes it rather than leaving the screen.
 
 ```rust
-use xpui::{App, Button, List, ListRow, Modal, NavigationScreen, Screen, Scrim, View, testing};
+use xpui::{App, Key, List, ListRow, Modal, NavigationScreen, Screen, Scrim, View, testing};
+use xpui::testing::Node;
 
 const FONTS: [&str; 3] = ["Serif", "Sans", "Mono"];
 
@@ -141,12 +142,12 @@ testing::install();
 testing::reset();
 let mut app = App::new(Typeface { chosen: 0, picking: true });
 app.render();
-testing::press(Button::Back);
+testing::press(Key::Back);
 app.tick();
 testing::reset();
 app.render();
 assert!(app.is_running());
-assert!(testing::drawn_popups().is_empty(), "the dialog is gone");
+assert!(testing::drawn_option_popups().is_empty(), "the dialog is gone");
 ```
 
 **Example — what capturing does**
@@ -155,7 +156,9 @@ The runtime collects every region a frame declares. A dialog clears what came
 before it and asks for focus on its selected option.
 
 ```rust
-use xpui::{InputMask, Interactions, Modal, Point, Rect, Renderer, Trigger, View};
+use xpui::{InputMask, Modal, Point, Rect, Renderer, View};
+use xpui::testing::{Interactions, Trigger};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -188,7 +191,7 @@ dialog is for.
 A dialog titled `title` offering `options`, the first selected.
 
 ```text
-pub fn new<S: Into<String>>(title: impl Into<String>, options: impl IntoIterator<Item = S>) -> Self
+pub fn new<S: Into<Cow<'a, str>>>(title: impl Into<Cow<'a, str>>, options: impl IntoIterator<Item = S>) -> Self
 ```
 
 ![A library of three books, dimmed, under a dialog titled Middlemarch offering Open, Mark as finished and Remove from shelf](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/dialogs_new.png)
@@ -234,7 +237,7 @@ assert_eq!(dialog.len(), 2);
 A dialog for choosing one value from several, the same dialog as `new` under a name that reads better at a settings row.
 
 ```text
-pub fn picker<S: Into<String>>(title: impl Into<String>, options: impl IntoIterator<Item = S>) -> Self
+pub fn picker<S: Into<Cow<'a, str>>>(title: impl Into<Cow<'a, str>>, options: impl IntoIterator<Item = S>) -> Self
 ```
 
 Give it the value the row shows as [`selected`](#modalselected), so focus opens
@@ -245,7 +248,7 @@ on it. See the [typeface picker](#modal) above.
 A yes/no question, opening with focus on the first of `choices`, so the confirming one goes first.
 
 ```text
-pub fn confirm<S: Into<String>>(title: impl Into<String>, choices: impl IntoIterator<Item = S>) -> Self
+pub fn confirm<S: Into<Cow<'a, str>>>(title: impl Into<Cow<'a, str>>, choices: impl IntoIterator<Item = S>) -> Self
 ```
 
 The dialog does not know which choice confirms: it reports an index, and the
@@ -375,7 +378,8 @@ screen as usual.
 **Example — Back closes the question, then the screen**
 
 ```rust
-use xpui::{App, Button, Modal, NavigationScreen, Screen, Text, View, testing, vstack};
+use xpui::{App, Key, Modal, NavigationScreen, Screen, Text, View, testing, vstack};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -415,11 +419,11 @@ testing::reset();
 let mut app = App::new(Book { asking: true });
 app.render();
 
-testing::press(Button::Back); // the dialog is open: Back dismisses it
+testing::press(Key::Back); // the dialog is open: Back dismisses it
 app.tick();
 assert!(app.is_running(), "the screen is still here");
 
-testing::press(Button::Back); // nothing is open now, so Back leaves
+testing::press(Key::Back); // nothing is open now, so Back leaves
 app.tick();
 assert!(!app.is_running());
 ```

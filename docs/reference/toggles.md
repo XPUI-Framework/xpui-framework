@@ -25,7 +25,7 @@ page is what each toggle does.
 A boolean setting, drawn as a row whose value reads as one of two words.
 
 ```text
-pub struct Toggle<M>
+pub struct Toggle<'a, M>
 ```
 
 ![A Frontlight toggle reading On, idle](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/controls_toggle.png)
@@ -93,7 +93,8 @@ the screen now holds.
 
 ```rust
 use xpui::screen::{Driver, Runtime};
-use xpui::{Button, NavigationScreen, Screen, Toggle, View, testing, vstack};
+use xpui::{Key, NavigationScreen, Screen, Toggle, View, testing, vstack};
+use xpui::testing::Node;
 
 #[derive(Clone, Copy)]
 enum Msg {
@@ -133,12 +134,12 @@ testing::reset();
 let mut runtime = Runtime::new(Typesetting { hyphenation: false, justify: true });
 runtime.render();
 
-testing::press(Button::Confirm); // focus starts on Hyphenation
-runtime.loop_();
+testing::press(Key::Confirm); // focus starts on Hyphenation
+runtime.run_loop();
 assert!(runtime.screen().hyphenation);
 
-testing::press(Button::Confirm);
-runtime.loop_();
+testing::press(Key::Confirm);
+runtime.run_loop();
 assert!(!runtime.screen().hyphenation);
 assert!(runtime.screen().justify, "the other toggle was never touched");
 ```
@@ -214,7 +215,7 @@ differs:
 A row labelled `label`, reading `on_label` or `off_label` for `on`.
 
 ```text
-pub fn new(label: impl Into<String>, on: bool, on_label: impl Into<String>, off_label: impl Into<String>) -> Self
+pub fn new(label: impl Into<Cow<'a, str>>, on: bool, on_label: impl Into<Cow<'a, str>>, off_label: impl Into<Cow<'a, str>>) -> Self
 ```
 
 | Parameter | Meaning |
@@ -247,7 +248,7 @@ The message is `make(!on)`, built here, once.
 Consumes the builder into the row, for putting several in one [`List`](lists.md#list).
 
 ```text
-pub fn into_row(self) -> Option<ListRow<M>>
+pub fn into_row(self) -> Option<ListRow<'a, M>>
 ```
 
 The row carries no message, so give it one with
@@ -291,15 +292,14 @@ target wide, so two side by side each own a finger's worth of space.
 Which icon a number means is the host's to say; see
 [images](images.md).
 
-**Touch only.** An icon toggle is never a focus stop, so a panel meant for a
-finger grows no stops that Up and Down must walk past. When the same action
-should be reachable by key, map a key to it in `Screen::on_key`. Without
-[`on_change`](#icontoggleon_change) it only draws.
+**Drawn for a finger**, and a focus stop as every control is, ringed while it
+holds the focus: a tap selects it, then flips it, on every board, and where
+the board has keys they reach it and Confirm flips it. Without [`on_change`](#icontoggleon_change) it only draws.
 
-**Example — a frontlight button, also reachable by key**
+**Example — a frontlight button, reached by a finger and by the keys**
 
 ```rust
-use xpui::{Button, IconRef, IconToggle, NavigationScreen, Screen, View};
+use xpui::{IconRef, IconToggle, NavigationScreen, Screen, View};
 
 /// What a backend publishes. The framework only ever sees the number.
 #[derive(Copy, Clone)]
@@ -332,11 +332,6 @@ impl Screen for Frontlight {
     fn update(&mut self, message: Msg) {
         let Msg::Light(on) = message;
         self.light = on;
-    }
-
-    /// Nothing on this screen is a focus stop, so Confirm is free to take.
-    fn on_key(&self, key: Button) -> Option<Msg> {
-        (key == Button::Confirm).then_some(Msg::Light(!self.light))
     }
 
     fn title(&self) -> Option<&'static str> {

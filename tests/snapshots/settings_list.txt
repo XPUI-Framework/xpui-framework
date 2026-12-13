@@ -5,7 +5,7 @@ list        (16,67 448x176) rows=3 selected=0
   row 0  title="Wi-Fi" subtitle=- value="Off"
   row 1  title="Storage" subtitle="3.1 GB free" value=-
   row 2  title="About" subtitle=- value=-
-line        (16,255) -> (463,255)
+shape       (16,255 448x1) rect fill
 list        (16,268 448x40) rows=1 selected=-1
   row 0  title="Hyphenation" subtitle=- value="Off"
 hints       back=- confirm=- previous=- next=-

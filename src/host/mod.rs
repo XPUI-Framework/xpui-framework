@@ -22,6 +22,20 @@
 //! firmware with one backend may link it instead (`--cfg xpui_static_host`,
 //! see `linked.rs`), so only the host methods it calls are kept.
 
+/// A drawing method of the `Renderer` façade: public with the engine open, for
+/// primitives written outside XPUI; the framework's own otherwise, so an
+/// application draws only through a `Canvas`'s pen.
+macro_rules! drawing {
+    ($(#[$attribute:meta])* fn $($method:tt)*) => {
+        $(#[$attribute])*
+        #[cfg(feature = "engine")]
+        pub fn $($method)*
+        $(#[$attribute])*
+        #[cfg(not(feature = "engine"))]
+        pub(crate) fn $($method)*
+    };
+}
+
 mod canvas;
 pub(crate) mod chrome;
 mod clip;
@@ -32,30 +46,32 @@ pub(crate) mod inspect;
 mod linked;
 mod metrics;
 mod navigator;
+pub(crate) mod network;
 pub mod raster;
 mod shapes;
+pub(crate) mod stray;
 pub mod text_layout;
+mod theme;
 mod value_mode;
 
-pub use canvas::{Canvas, IconRef, Renderer};
-pub use chrome::{
-    Chrome, ControlState, Hint, HintWord, RowField, ScreenChrome, Theme, ThemeMetric,
-    request_update,
-};
+pub use canvas::{IconRef, Renderer, Surface};
+pub use chrome::{Chrome, ControlState, Hint, HintWord, RowField, ThemeMetric, request_update};
 pub use clock::{Clock, millis};
-pub use input::{Button, Input, InputSource, KeyRow, RowKey, SwipeDir};
+pub use input::{Input, InputSource, Key, KeyRow, RowKey, SwipeDir};
 pub use metrics::{Font, FontId, FontRole, FontStyle, TextMetrics};
-pub use navigator::{Navigator, finish_screen, present};
+pub use navigator::{Navigator, dismiss, present};
+pub use network::set_network_activity;
 pub use shapes::{Ink, Shape};
-pub(crate) use value_mode::{ValueMode, set_value_mode, value_mode};
+pub use theme::{ScreenChrome, Theme};
+pub(crate) use value_mode::{ValueMode, Walk, set_value_mode, value_mode, walk};
 
 /// Everything a backend must provide, as one object implementing all five traits.
 ///
 /// A host installs a single value and the framework keeps one pointer. Nothing
 /// implements it by hand: any `Sync` type that implements the five is a `Host`.
-pub trait Host: Canvas + TextMetrics + Chrome + InputSource + Clock + Sync {}
+pub trait Host: Surface + TextMetrics + Chrome + InputSource + Clock + Sync {}
 
-impl<T> Host for T where T: Canvas + TextMetrics + Chrome + InputSource + Clock + Sync {}
+impl<T> Host for T where T: Surface + TextMetrics + Chrome + InputSource + Clock + Sync {}
 
 /// The installed host.
 ///
@@ -164,6 +180,8 @@ pub unsafe fn install_navigator(navigator: &'static dyn Navigator) {
 /// Falls back to a no-op rather than panicking: a single-screen host has
 /// nowhere to go back to and should not have to say so. The no-op trips a
 /// `debug_assert` if a screen ever actually asks it to navigate.
+// Out of line: read at many places, each a call rather than the check.
+#[inline(never)]
 pub(crate) fn navigator() -> &'static dyn Navigator {
     static NONE: navigator::NoNavigator = navigator::NoNavigator;
     // Safety: written once by `install_navigator` before any reader exists.

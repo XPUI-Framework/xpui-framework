@@ -1,12 +1,12 @@
 //! What a screen shows when it has nothing to show yet, or nothing at all.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
+use alloc::boxed::Box;
 
-use crate::geometry::{Point, Size};
 use crate::host::{Font, IconRef};
-use crate::layout::UNBOUNDED;
-use crate::view::{Interactions, View};
-use crate::widgets::{Icon, PushButton, Text, TextAlignment};
+use crate::layout::{Alignment, Description, Fill, INFINITY, Modifiers, NATURAL, VStack};
+use crate::view::{AnyView, Node, View};
+use crate::widgets::{Button, Icon, Text, TextAlignment};
 
 /// Between the parts of a placeholder.
 const GAP: i32 = 12;
@@ -19,27 +19,27 @@ const GAP: i32 = 12;
 /// wraps, centred.
 ///
 /// ```rust
-/// # use xpui::{ContentUnavailable, PushButton};
+/// # use xpui::{ContentUnavailable, Button};
 /// # xpui::testing::install();
 /// # #[derive(Clone)] enum Msg { Files }
 /// # let _: ContentUnavailable<Msg> =
 /// ContentUnavailable::new("No Books", "Copy books to the card to read them here.")
-///     .action(PushButton::new("Open Files", Msg::Files))
+///     .action(Button::new("Open Files", Msg::Files))
 /// # ;
 /// ```
-pub struct ContentUnavailable<M> {
-    icon: Option<Icon>,
-    title: Text,
-    description: Option<Text>,
-    action: Option<PushButton<M>>,
-    measured: Size,
+pub struct ContentUnavailable<'a, M> {
+    /// Boxed, so a placeholder without an icon never links the host's icons.
+    icon: Option<Box<dyn Node<M> + 'a>>,
+    title: Text<'a>,
+    description: Option<Text<'a>>,
+    action: Option<AnyView<'a, M>>,
 }
 
-impl<M: Clone> ContentUnavailable<M> {
+impl<'a, M: Clone> ContentUnavailable<'a, M> {
     /// An empty state titled `title`, saying `message` under it: wrapped,
     /// centred, and left out when empty.
-    pub fn new(title: impl Into<String>, message: impl Into<String>) -> Self {
-        let message: String = message.into();
+    pub fn new(title: impl Into<Cow<'a, str>>, message: impl Into<Cow<'a, str>>) -> Self {
+        let message = message.into();
         let description = (!message.is_empty()).then(|| {
             Text::new(message)
                 .wrap()
@@ -50,112 +50,39 @@ impl<M: Clone> ContentUnavailable<M> {
             title: Text::new(title).font(Font::ui().bold()),
             description,
             action: None,
-            measured: Size::ZERO,
         }
     }
 
     /// `icon` above the title.
     pub fn icon(mut self, icon: impl Into<IconRef>) -> Self {
-        self.icon = Some(Icon::new(icon));
+        self.icon = Some(Box::new(Icon::new(icon)));
         self
     }
 
     /// The one thing to do about it, under the rest.
-    pub fn action(mut self, button: PushButton<M>) -> Self {
-        self.action = Some(button);
+    pub fn action(mut self, button: Button<'a, M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        self.action = Some(button.boxed());
         self
     }
 }
 
-impl<M: Clone + 'static> ContentUnavailable<M> {
-    fn parts(&self) -> [Option<&dyn View<M>>; 4] {
-        [
-            self.icon.as_ref().map(|v| v as &dyn View<M>),
-            Some(&self.title as &dyn View<M>),
-            self.description.as_ref().map(|v| v as &dyn View<M>),
-            self.action.as_ref().map(|v| v as &dyn View<M>),
-        ]
-    }
-
-    /// Each part's top-left corner, centred in a placeholder at `origin`.
-    fn places(&self, origin: Point) -> [Point; 4] {
-        let parts = self.parts();
-        let total: i32 = parts
-            .iter()
-            .flatten()
-            .map(|p| p.size().height + GAP)
-            .sum::<i32>()
-            - GAP;
-        let mut y = origin.y + (self.measured.height - total.max(0)) / 2;
-        let mut places = [origin; 4];
-        for (place, part) in places.iter_mut().zip(parts) {
-            if let Some(part) = part {
-                let size = part.size();
-                *place = Point::new(origin.x + (self.measured.width - size.width) / 2, y);
-                y += size.height + GAP;
-            }
-        }
-        places
-    }
-}
-
-impl<M: Clone + 'static> View<M> for ContentUnavailable<M> {
-    fn measure(&mut self, available: Size) {
-        let room = Size::new(available.width.max(0), UNBOUNDED);
-        if let Some(icon) = self.icon.as_mut() {
-            View::<M>::measure(icon, room);
-        }
-        View::<M>::measure(&mut self.title, room);
-        if let Some(text) = self.description.as_mut() {
-            View::<M>::measure(text, room);
-        }
-        if let Some(button) = self.action.as_mut() {
-            button.measure(room);
-        }
-        let total: i32 = self
-            .parts()
-            .iter()
-            .flatten()
-            .map(|p| p.size().height + GAP)
-            .sum::<i32>()
-            - GAP;
-        let height = if available.height >= UNBOUNDED {
-            total
-        } else {
-            available.height.max(total)
-        };
-        self.measured = Size::new(available.width.max(0), height.max(0));
-    }
-
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn is_flexible(&self) -> bool {
-        true
-    }
-
-    fn render(&self, origin: Point) {
-        crate::describe!(
-            "empty",
-            crate::Rect {
-                origin,
-                size: self.measured
-            },
-            self.title.as_str()
-        );
-        for (part, place) in self.parts().into_iter().zip(self.places(origin)) {
-            if let Some(part) = part {
-                part.render(place);
-            }
-        }
-    }
-
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        let place = self.places(origin)[3];
-        if let Some(button) = self.action.as_mut() {
-            button.interactions(place, out);
-        }
+impl<'a, M: Clone + 'static> View<M> for ContentUnavailable<'a, M> {
+    /// The parts stacked `GAP` apart and centred across the stack, the stack
+    /// centred in all the room.
+    fn body(self) -> impl View<M> {
+        let report = Description::new("empty", self.title.as_str());
+        let parts = VStack::new(GAP)
+            .align(Alignment::Center)
+            .push(self.icon)
+            .push(self.title)
+            .push(self.description)
+            .push(self.action);
+        parts
+            .frame(NATURAL.max_width(INFINITY).max_height(INFINITY))
+            .describe(report)
     }
 }
 
@@ -168,51 +95,28 @@ impl<M: Clone + 'static> View<M> for ContentUnavailable<M> {
 /// # xpui::testing::install();
 /// LoadingView::new("Making a puzzle…");
 /// ```
-pub struct LoadingView {
-    text: Text,
-    measured: Size,
+pub struct LoadingView<'a> {
+    text: Text<'a>,
 }
 
-impl LoadingView {
+impl<'a> LoadingView<'a> {
     /// A loading view saying `message`.
-    pub fn new(message: impl Into<String>) -> Self {
+    pub fn new(message: impl Into<Cow<'a, str>>) -> Self {
         let text = Text::new(message)
             .wrap()
             .multiline_alignment(TextAlignment::Center);
-        LoadingView {
-            text,
-            measured: Size::ZERO,
-        }
+        LoadingView { text }
     }
 }
 
-impl<M> View<M> for LoadingView {
-    fn measure(&mut self, available: Size) {
-        View::<M>::measure(&mut self.text, Size::new(available.width, UNBOUNDED));
-        let text = View::<M>::size(&self.text);
-        let height = if available.height >= UNBOUNDED {
-            text.height
-        } else {
-            available.height.max(text.height)
-        };
-        self.measured = Size::new(available.width.max(0), height);
-    }
-
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn is_flexible(&self) -> bool {
-        true
-    }
-
-    fn render(&self, origin: Point) {
-        crate::describe!("empty", crate::Rect { origin, size: self.measured }, self.text.as_str(), "loading" => "yes");
-        let text = View::<M>::size(&self.text);
-        let at = origin.offset(
-            (self.measured.width - text.width) / 2,
-            (self.measured.height - text.height) / 2,
-        );
-        View::<M>::render(&self.text, at);
+impl<M> View<M> for LoadingView<'_> {
+    /// The message centred in all the room it is given.
+    fn body(self) -> impl View<M> {
+        let report = Description::new("empty", self.text.as_str()).state("loading", "yes");
+        // The splash's fill: the frame's layout without its whole rule, so
+        // an app showing only a splash and fixed frames links none of it.
+        Fill::new(View::lower(self.text, crate::view::engine::Seal))
+            .flexible()
+            .describe(report)
     }
 }

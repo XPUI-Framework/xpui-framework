@@ -94,7 +94,7 @@ pub fn drawn_list_rows() -> Vec<Vec<RowCells>> {
 ///
 /// The highlight is what the arrows move, so
 /// this is how a test proves they are alive.
-pub fn drawn_popups() -> Vec<(String, usize, i32)> {
+pub fn drawn_option_popups() -> Vec<(String, usize, i32)> {
     ops_log()
         .into_iter()
         .filter_map(|op| match op {

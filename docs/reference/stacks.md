@@ -22,6 +22,9 @@ piece does.
 | [`vstack!`](#vstack-1) | A vertical stack. |
 | [`hstack!`](#hstack-1) | A horizontal stack, written the same way as `vstack!`. |
 | [`Alignment`](#alignment) | Where children sit across the stacking axis. |
+| [`modified::KeepRoom`](#modifiedkeeproom) | A stack that keeps room for its flexible children. |
+| [`ForEach`](#foreach) | A view for each item: the items and the closure that makes one, kept until something builds them. |
+| [`LazyVStack`](#lazyvstack) | Rows top to bottom, of which only those in sight are built. |
 | [`CONTROL_SPACING`](#control_spacing) | The space between controls side by side, so a focus ring stays clear. |
 
 ## How a stack measures
@@ -45,18 +48,20 @@ records the whole cross extent it was offered, and counting it would make an
 | When | What happens |
 |---|---|
 | The fixed children are longer than the space | The stack is longer than it was offered, and nothing clips it. Flexible children get nothing. Wrap the content in a [`ScrollView`](layout.md#scrollview). |
+| A flexible child needs some room | [`keep_room`](#vstackkeep_room) measures the fixed children again against as much less as is missing: a square board gives way to the keys under it. |
 | A stack holds a spacer | The stack is exactly as long as it was offered. |
 | A child measures zero | It still has a gap on each side. [`push_if`](#vstackpush_if) leaves out the child and its gap. |
 | Children are aligned | Across the stack's own extent, which is its widest child, not the panel. See [`Alignment`](#alignment). |
 
 ```rust
 use xpui::{Size, Spacer, Text, VStack, View, vstack};
+use xpui::testing::Node;
 
 # xpui::testing::install();
 let offered = Size::new(480, 800);
 let mut line = Text::new("A longer line");
-View::<()>::measure(&mut line, offered);
-let line = View::<()>::size(&line);
+Node::<()>::measure(&mut line, offered);
+let line = Node::<()>::size(&line);
 
 let mut column: VStack<()> = vstack![10; Text::new("Title"), Text::new("A longer line")];
 column.measure(offered);
@@ -75,7 +80,7 @@ assert_eq!(pushed.size().height, 800, "a spacer makes the stack as tall as its o
 Lays children out top to bottom.
 
 ```text
-pub struct VStack<M>(Stack<M>)
+pub struct VStack<'a, M>(Stack<'a, M>)
 ```
 
 ![A column of three lines eight pixels apart: Wi-Fi in bold, Connected to Home, and Signal strong](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/layout_vstack.png)
@@ -88,7 +93,7 @@ spacer in it does, is [how a stack measures](#how-a-stack-measures).
 | Builder | Sets | When not called |
 |---|---|---|
 | [`VStack::new`](#vstacknew) | the gap between children, in pixels | — |
-| [`push`](#vstackpush) · [`push_if`](#vstackpush_if) · [`push_some`](#vstackpush_some) · [`extend`](#vstackextend) | the children, in order | no children: the stack measures zero |
+| [`push`](#vstackpush) · [`push_if`](#vstackpush_if) · [`extend`](#vstackextend) | the children, in order | no children: the stack measures zero |
 | [`align`](#vstackalign) | where children sit across the column | `Alignment::Start`, the left edge |
 
 The spacing is the framework's to lay out, not the theme's: pass a value from
@@ -120,7 +125,7 @@ let warning: Option<&str> = None;
 let column: VStack<()> = VStack::new(8)
     .push(Text::new("Library").bold())
     .push_if(syncing, Text::new("Syncing…"))
-    .push_some(warning.map(Text::new))
+    .push(warning.map(Text::new))
     .push(Text::new("128 books"));
 ```
 
@@ -145,10 +150,10 @@ let column: VStack<()> = VStack::new(8)
 **Example — children of different types from data**
 
 ```rust
-use xpui::{Divider, Text, VStack, View, ViewExt};
+use xpui::{Divider, Modifiers, Text, VStack, View};
 
 # xpui::testing::install();
-let rows: Vec<Box<dyn View<()>>> = vec![
+let rows: Vec<xpui::AnyView<()>> = vec![
     Text::new("Wi-Fi").boxed(),
     Divider::new().boxed(),
     Text::new("Bluetooth").boxed(),
@@ -186,43 +191,36 @@ pub fn controls() -> Self
 Appends a child.
 
 ```text
-pub fn push(self, child: impl View<M> + 'static) -> Self
+pub fn push(self, child: impl View<M> + 'a) -> Self
 ```
 
 Takes any view by value and boxes it, so a tree is built without `Box::new`.
-The child must be a view for this stack's message type.
+The child must be a view for this stack's message type. An `Option` is a
+view: `None` adds nothing, not even a gap, and `Some` adds its view as
+pushing it bare would, for the same code.
 
 #### `VStack::push_if`
 
 Appends a child only when `condition` holds, so callers can build conditional trees without wrapping the whole chain in an `if`.
 
 ```text
-pub fn push_if(self, condition: bool, child: impl View<M> + 'static) -> Self
+pub fn push_if(self, condition: bool, child: impl View<M> + 'a) -> Self
 ```
 
 The child is built either way, and dropped when `condition` is `false`. A child
 left out takes no gap.
-
-#### `VStack::push_some`
-
-Appends a child when there is one.
-
-```text
-pub fn push_some(self, child: Option<impl View<M> + 'static>) -> Self
-```
-
-`None` adds nothing, not even a gap.
 
 #### `VStack::extend`
 
 Appends every view an iterator yields, for lists built at run time.
 
 ```text
-pub fn extend<V: View<M> + 'static>(self, children: impl IntoIterator<Item = V>) -> Self
+pub fn extend<E: View<M> + 'a>(self, children: impl IntoIterator<Item = E>) -> Self
 ```
 
-Every item is one type. To mix types, box each to `Box<dyn View<M>>` first,
-which is itself a view; [`ViewExt::boxed`](views.md) is the short way.
+Every item is one type. To mix types, erase each with
+[`Modifiers::boxed`](modifiers.md#modifiersboxed) first: the `AnyView` it makes is
+itself a view.
 
 ### Arranging children
 
@@ -237,6 +235,20 @@ pub fn align(self, alignment: Alignment) -> Self
 In a column, `Start` is the left edge, `Center` the middle and `End` the right
 edge, all of the column's own width.
 
+#### `VStack::keep_room`
+
+Keeps at least `least` pixels along the stack for each flexible child.
+
+```text
+pub fn keep_room(self, least: i32) -> KeepRoom<'a, M>
+```
+
+When the fixed children leave less, they are measured again, in order, each
+against as much less as is missing, so a square board gives way to the keys
+under it rather than squeezing them. A line of text cannot give way and keeps
+its height. Push every child first: the result is a [`modified::KeepRoom`](#modifiedkeeproom),
+not a stack.
+
 **See also:** [`HStack`](#hstack), [`vstack!`](#vstack-1), [`Spacer`](layout.md#spacer), [`Alignment`](#alignment)
 
 ## `HStack`
@@ -244,7 +256,7 @@ edge, all of the column's own width.
 Lays children out left to right.
 
 ```text
-pub struct HStack<M>(Stack<M>)
+pub struct HStack<'a, M>(Stack<'a, M>)
 ```
 
 ![A row of three words twenty-four pixels apart: Books, Fonts and Notes](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/layout_hstack.png)
@@ -295,7 +307,7 @@ pub fn controls() -> Self
 Appends a child.
 
 ```text
-pub fn push(self, child: impl View<M> + 'static) -> Self
+pub fn push(self, child: impl View<M> + 'a) -> Self
 ```
 
 #### `HStack::push_if`
@@ -303,15 +315,7 @@ pub fn push(self, child: impl View<M> + 'static) -> Self
 Appends a child only when `condition` holds, so callers can build conditional trees without wrapping the whole chain in an `if`.
 
 ```text
-pub fn push_if(self, condition: bool, child: impl View<M> + 'static) -> Self
-```
-
-#### `HStack::push_some`
-
-Appends a child when there is one.
-
-```text
-pub fn push_some(self, child: Option<impl View<M> + 'static>) -> Self
+pub fn push_if(self, condition: bool, child: impl View<M> + 'a) -> Self
 ```
 
 #### `HStack::extend`
@@ -319,7 +323,7 @@ pub fn push_some(self, child: Option<impl View<M> + 'static>) -> Self
 Appends every view an iterator yields, for lists built at run time.
 
 ```text
-pub fn extend<V: View<M> + 'static>(self, children: impl IntoIterator<Item = V>) -> Self
+pub fn extend<E: View<M> + 'a>(self, children: impl IntoIterator<Item = E>) -> Self
 ```
 
 Each behaves as its [`VStack`](#adding-children) counterpart does.
@@ -336,6 +340,43 @@ pub fn align(self, alignment: Alignment) -> Self
 
 In a row, `Start` is the top edge, `Center` the middle and `End` the bottom, all
 of the row's own height: the tallest child's.
+
+#### `HStack::keep_room`
+
+Keeps at least `least` pixels along the stack for each flexible child.
+
+```text
+pub fn keep_room(self, least: i32) -> KeepRoom<'a, M>
+```
+
+As [`VStack::keep_room`](#vstackkeep_room) does, across.
+
+## `modified::KeepRoom`
+
+A stack that keeps room for its flexible children: built by [`VStack::keep_room`] or [`HStack::keep_room`].
+
+```text
+pub struct KeepRoom<'a, M>
+```
+
+It measures as the stack it was built from, then, when the fixed children
+leave a flexible one less than its room, measures them again against as much
+less, and the flexible ones share what that frees. A stack that keeps no room
+links none of this. Sudoku keeps two rows of keys at the bar's height under its
+board on every panel:
+
+```rust
+use xpui::modified::KeepRoom;
+use xpui::{Grid, Modifiers, Rectangle, Text, Theme, ThemeMetric, vstack};
+
+# xpui::testing::install();
+let board = Grid::new(9, 81, |_| Rectangle::new().stroke(1)).square();
+let keys = Grid::new(5, 10, |_| Rectangle::new().stroke(2)).square();
+let keys = Modifiers::<()>::flexible(keys);
+// Two rows of keys as tall as the bar, 8 px apart.
+let bar = Theme::metric(ThemeMetric::HeaderHeight);
+let _: KeepRoom<()> = vstack![12; board, keys, Text::new("51 cells left.")].keep_room(2 * bar + 8);
+```
 
 **See also:** [`VStack`](#vstack), [`hstack!`](#hstack-1), [`Alignment`](#alignment)
 
@@ -356,8 +397,7 @@ Shorthand for a column whose children are fixed: it expands to
 `VStack::new(spacing)` followed by one `.push(child)` per child, and hides
 nothing. A trailing comma is allowed. The second form is an empty stack. Use the
 builder when a child depends on a condition or comes from data:
-[`push_if`](#vstackpush_if), [`push_some`](#vstackpush_some),
-[`extend`](#vstackextend).
+[`push_if`](#vstackpush_if), [`extend`](#vstackextend).
 
 **Example — a titled column with a footer**
 
@@ -382,7 +422,7 @@ value to the right edge.
 
 > [!WARNING]
 > Not inside a [`ScrollView`](layout.md#scrollview). Its content is offered
-> [`UNBOUNDED`](layout.md#unbounded) height, the spacer takes nearly all of it, and the
+> [`INFINITY`](modifiers.md#infinity) height, the spacer takes nearly all of it, and the
 > footer lands sixteen million pixels down.
 
 **Example — a macro stack in a screen**
@@ -443,7 +483,8 @@ let row: HStack<()> = hstack![8; Text::new("Battery"), Text::new("72%").bold()];
 ![A sun icon centred in a 44-pixel square, with Frontlight beside it, centred on the same line](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/layout_hstack_icon.png)
 
 ```rust
-use xpui::{Alignment, HStack, Icon, IconRef, Modifiers, Text, hstack};
+use xpui::prelude::*;
+use xpui::{Alignment, Icon, IconRef};
 # #[derive(Copy, Clone)]
 # enum Glyph { Sun }
 # impl From<Glyph> for IconRef {
@@ -452,7 +493,7 @@ use xpui::{Alignment, HStack, Icon, IconRef, Modifiers, Text, hstack};
 
 # xpui::testing::install();
 let row: HStack<()> = hstack![12;
-    Modifiers::<()>::frame(Icon::new(Glyph::Sun), 44, 44),
+    Modifiers::<()>::frame(Icon::new(Glyph::Sun), NATURAL.width(44).height(44)),
     Text::new("Frontlight"),
 ]
 .align(Alignment::Center);
@@ -505,7 +546,8 @@ almost never wants: the text hangs off the top. It is `Copy`, `Default`,
 **Example — the three alignments side by side**
 
 ```rust
-use xpui::{Alignment, Divider, HStack, Icon, IconRef, Modifiers, Text, VStack, hstack, vstack};
+use xpui::prelude::*;
+use xpui::{Alignment, Divider, Icon, IconRef};
 # #[derive(Copy, Clone)]
 # enum Glyph { Sun }
 # impl From<Glyph> for IconRef {
@@ -513,7 +555,7 @@ use xpui::{Alignment, Divider, HStack, Icon, IconRef, Modifiers, Text, VStack, h
 # }
 
 fn aligned(alignment: Alignment, label: &'static str) -> HStack<()> {
-    hstack![12; Modifiers::<()>::frame(Icon::new(Glyph::Sun), 56, 56), Text::new(label)]
+    hstack![12; Modifiers::<()>::frame(Icon::new(Glyph::Sun), NATURAL.width(56).height(56)), Text::new(label)]
         .align(alignment)
 }
 
@@ -535,7 +577,7 @@ assert_eq!(Alignment::default(), Alignment::Start);
 Lays children over one another, the first at the back.
 
 ```text
-pub struct ZStack<M>
+pub struct ZStack<'a, M>
 ```
 
 Its size is its largest child's; each child is placed in that box by the
@@ -544,10 +586,11 @@ the front child's region is the later one and wins a tap, the order a dialog
 over a list already relies on.
 
 ```rust
-use xpui::{Capsule, Ink, Modifiers, Text, ZStack, zstack};
+use xpui::prelude::*;
+use xpui::Capsule;
 # xpui::testing::install();
 let play: ZStack<()> = zstack![
-    Modifiers::<()>::frame(Capsule::new(), 120, 40),
+    Modifiers::<()>::frame(Capsule::new(), NATURAL.width(120).height(40)),
     Text::new("Play").bold().foreground(Ink::White),
 ];
 ```
@@ -575,7 +618,7 @@ pub fn align(mut self, alignment: Alignment2D) -> Self
 Lays `child` over those pushed before it.
 
 ```text
-pub fn push(mut self, child: impl View<M> + 'static) -> Self
+pub fn push(self, child: impl View<M> + 'a) -> Self
 ```
 
 ## `zstack!`
@@ -627,17 +670,54 @@ pub fn offset(self, outer: Size, inner: Size) -> Point
 | `Alignment2D::BOTTOM` | Centred along the bottom edge. |
 | `Alignment2D::BOTTOM_TRAILING` | The bottom-right corner. |
 
-## `ForEach`
+## `ViewThatFits`
 
-A view for each item, pushed into a stack as that many children.
+Shows `first` when its natural width fits the width offered, and `second` otherwise: a figure in a large font, or in a smaller one when the large one would be cut.
 
 ```text
-pub struct ForEach<M>
+pub struct ViewThatFits<A, B>
 ```
 
-`ForEach` builds its views once, when the tree is built. Pushed into a
-`VStack`, `HStack` or `ZStack` it is not one child but as many as it built,
-each spaced and aligned as the stack's own.
+`first` is measured once with the width unbounded, to learn its natural width,
+and again with what is offered; it is shown when that natural width is no wider
+than the offer, exactly fitting included. Otherwise `second` is measured, shown
+and asked for taps instead, cut or not. Only the view shown renders and
+interacts. Nest another `ViewThatFits` as `second` for a third choice. A
+`StatTile`'s figure is one: the display font when it fits, the bold interface
+font when not.
+
+```rust
+use xpui::{Font, Text, ViewThatFits};
+# xpui::testing::install();
+let figure = ViewThatFits::new(
+    Text::new("1,204").font(Font::title().bold()),
+    Text::new("1,204").font(Font::ui().bold()),
+);
+```
+
+### Members
+
+#### `ViewThatFits::new`
+
+`first` when it fits, else `second`.
+
+```text
+pub fn new(first: A, second: B) -> Self
+```
+
+## `ForEach`
+
+A view for each item: the items and the closure that makes one, kept until something builds them.
+
+```text
+pub struct ForEach<I, F>
+```
+
+`ForEach` builds nothing itself. Pushed into a `VStack`, `HStack` or `ZStack`
+it is not one child but as many as it has items, each built as the tree is and
+spaced and aligned as the stack's own. Standing alone it lays them out top to
+bottom. Over a range of indices, handed to a [`LazyVStack`](#lazyvstack), its
+closure builds a row only while the row is in sight.
 
 ### Members
 
@@ -646,7 +726,61 @@ each spaced and aligned as the stack's own.
 The view `make` builds for each of `items`.
 
 ```text
-pub fn new<T, V: View<M> + 'static>(items: impl IntoIterator<Item = T>, make: impl Fn(T) -> V) -> Self
+pub fn new<E>(items: I, make: F) -> Self
+where
+    F: Fn(I::Item) -> E,
+```
+
+## `LazyVStack`
+
+Rows top to bottom, of which only those in sight are built: a list as long as its data, in the memory of one row.
+
+```text
+pub struct LazyVStack<F>
+```
+
+Its rows are a `ForEach` over a range of indices, and the closure is a row's
+body. Inside a `ScrollView` a frame builds each row in sight, one at a time,
+measures it, walks it, draws it and drops it before the next: a thousand rows
+hold the heap one row does, and the rows out of sight are neither built nor
+declared nor drawn. Anywhere else every row is built, still one at a time.
+
+```rust
+# use xpui::{ForEach, LazyVStack, Modifiers, ScrollView, Text, CONTROL_SPACING};
+# #[derive(Clone)]
+# enum Msg { Open(usize) }
+# xpui::testing::install();
+let titles = ["Dune", "Hyperion", "Neuromancer"];
+let books = LazyVStack::new(
+    CONTROL_SPACING,
+    ForEach::new(0..titles.len(), |index| {
+        Text::new(titles[index]).on_tap(Msg::Open(index)).focus_ring()
+    }),
+);
+let _: ScrollView<Msg> = ScrollView::new(books);
+```
+
+**A row is its index.** Focus, a tap, and the focus kept across a change of
+state all name the row's index wherever the list is scrolled, so every row
+has as many focus stops as the first; a test build stops at one that has
+another. Rows are never flexible, and line up at the leading edge.
+
+**Rows are measured once a state.** After any change of state, an `update` or
+a screen pushed or popped, the next frame measures every row again, one at a
+time, for the list's height; the frames after it build only the rows they
+show and the rows they scroll past. Up to four lists on a screen are kept so;
+a fifth measures its rows on every frame.
+
+### Members
+
+#### `LazyVStack::new`
+
+`rows`, `spacing` pixels apart, each built only while it is in sight.
+
+```text
+pub fn new<V>(spacing: i32, rows: ForEach<Range<usize>, F>) -> Self
+where
+    F: Fn(usize) -> V,
 ```
 
 ## `CONTROL_SPACING`

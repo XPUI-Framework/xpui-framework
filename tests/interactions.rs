@@ -7,10 +7,11 @@
 
 use xpui::screen::{Driver, Runtime};
 use xpui::testing::{self, MIN_TOUCH_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH};
+use xpui::testing::{Interactions, Node, Trigger, value_at};
 use xpui::{
-    Alignment, Button, CellGrid, HStack, Hint, Input, InputMask, Interactions, List, ListRow,
-    Modal, Modifiers, NavigationScreen, Point, Rect, ScrollView, Section, Size, Slider, Spacer,
-    Stepper, SwipeDir, Text, Toggle, Trigger, VStack, View, ViewExt, hstack, value_at, vstack,
+    Alignment, CellGrid, HStack, Hint, Input, InputMask, Key, List, ListRow, Modal, Modifiers,
+    NavigationScreen, Point, Reading, Rect, ScrollView, Section, Size, Slider, Spacer, Stepper,
+    SwipeDir, Text, Toggle, VStack, View, hstack, vstack,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +30,7 @@ fn screen() -> Size {
 }
 
 /// Lays a tree out and collects its interactions, as the runtime does.
-fn collect(view: &mut dyn View<Msg>, focus: usize) -> Interactions<Msg> {
+fn collect(view: &mut dyn Node<Msg>, focus: usize) -> Interactions<Msg> {
     xpui::testing::install();
     view.measure(screen());
     let mut out = Interactions::new(focus);
@@ -64,8 +65,8 @@ fn a_nested_tree_resolves_to_the_control_under_the_touch() {
 
     let heading_height = {
         let mut heading = Text::new("Heading");
-        View::<Msg>::measure(&mut heading, screen());
-        View::<Msg>::size(&heading).height
+        Node::<Msg>::measure(&mut heading, screen());
+        Node::<Msg>::size(&heading).height
     };
     let row_y = heading_height + 10;
 
@@ -76,8 +77,8 @@ fn a_nested_tree_resolves_to_the_control_under_the_touch() {
         ("right", Msg::Third),
     ] {
         let mut probe = Text::new(label);
-        View::<Msg>::measure(&mut probe, screen());
-        let width = View::<Msg>::size(&probe).width;
+        Node::<Msg>::measure(&mut probe, screen());
+        let width = Node::<Msg>::size(&probe).width;
         let point = Point::new(cursor + width / 2, row_y + 2);
 
         assert_eq!(
@@ -121,7 +122,7 @@ fn an_untagged_view_is_not_interactive() {
 fn only_a_drag_control_accepts_held_frames() {
     let mut row: HStack<Msg> = hstack![8;
         Text::new("x").on_tap(Msg::First),
-        Slider::new(50, 100).on_change(Msg::Value).flexible(),
+        Slider::new(Reading { value: 50, max: 100 }).on_change(Msg::Value).flexible(),
     ];
     let interactions = collect(&mut row, 0);
 
@@ -147,7 +148,8 @@ fn only_a_drag_control_accepts_held_frames() {
 /// or a drag maps to the wrong percentage.
 #[test]
 fn a_slider_touch_converts_to_the_expected_value() {
-    let mut slider = Slider::new(0, 100).on_change(Msg::Value);
+    let mut slider =
+        testing::lower(Slider::new(Reading { value: 0, max: 100 }).on_change(Msg::Value));
     let interactions = collect(&mut slider, 0);
 
     let item = &interactions.items()[0];
@@ -178,7 +180,7 @@ fn a_list_row_produces_its_own_message() {
 
     assert_eq!(interactions.focusable_count(), 3);
 
-    let height = View::<Msg>::size(&list).height / 3;
+    let height = Node::<Msg>::size(&list).height / 3;
     for (index, expected) in [Msg::First, Msg::Second, Msg::Third]
         .into_iter()
         .enumerate()
@@ -206,14 +208,14 @@ fn a_small_control_still_gets_a_full_size_touch_target() {
     let mut glyph = Text::new("-").on_tap(Msg::First);
     let interactions = collect(&mut glyph, 0);
 
-    let declared = interactions.items()[0].rect;
+    let declared = interactions.items()[0].reach();
     assert!(
         declared.width() >= MIN_TOUCH_SIZE,
         "a tiny control should be widened to {MIN_TOUCH_SIZE}, got {}",
         declared.width()
     );
     assert!(
-        View::<Msg>::size(&glyph).width < MIN_TOUCH_SIZE,
+        Node::<Msg>::size(&glyph).width < MIN_TOUCH_SIZE,
         "and the drawn size must stay small"
     );
 }
@@ -264,7 +266,8 @@ fn a_tap_and_confirm_agree() {
 #[test]
 fn a_toggle_reports_the_next_state() {
     for current in [false, true] {
-        let mut toggle = Toggle::new("Hyphenation", current, "On", "Off").on_change(Msg::Toggled);
+        let toggle = Toggle::new("Hyphenation", current, "On", "Off").on_change(Msg::Toggled);
+        let mut toggle = testing::lower(toggle);
         let interactions = collect(&mut toggle, 0);
 
         let item = &interactions.items()[0];
@@ -278,7 +281,7 @@ fn a_toggle_reports_the_next_state() {
 /// A stepper's end glyphs carry the sign, and its track carries the value.
 #[test]
 fn a_stepper_declares_steps_and_a_track() {
-    let mut stepper = Stepper::new(50).on_change(Msg::Value).on_step(Msg::Step);
+    let mut stepper = testing::lower(Stepper::new(50).on_change(Msg::Value).on_step(Msg::Step));
     let interactions = collect(&mut stepper, 0);
 
     let messages: Vec<Msg> = interactions
@@ -290,8 +293,28 @@ fn a_stepper_declares_steps_and_a_track() {
     assert!(messages.contains(&Msg::Step(-1)), "expected a minus step");
     assert!(messages.contains(&Msg::Step(1)), "expected a plus step");
     assert!(
-        messages.iter().any(|m| matches!(m, Msg::Value(_))),
+        messages
+            .iter()
+            .any(|message| matches!(message, Msg::Value(_))),
         "expected a draggable track"
+    );
+}
+
+/// A touch on a relative control sends a step of nothing, wherever it lands:
+/// a nudge has no position to resolve. An absolute one sends the value there.
+#[test]
+fn a_touch_on_a_relative_control_is_a_step_of_nothing() {
+    xpui::testing::install();
+    let track = Rect::new(0, 0, 200, 40);
+    let reading = Reading { value: 3, max: 10 };
+    let relative = Trigger::step(Msg::Step, Some(Msg::Value), reading);
+    for x in [0, 150, 199] {
+        assert_eq!(relative.resolve(track, x), Some(Msg::Step(0)), "at {x}");
+    }
+    let absolute = Trigger::value(Msg::Value, reading);
+    assert_eq!(
+        absolute.resolve(track, 199),
+        Some(Msg::Value(value_at(track, 199, 10)))
     );
 }
 
@@ -300,14 +323,14 @@ fn a_stepper_declares_steps_and_a_track() {
 #[test]
 fn centre_alignment_moves_the_touch_area_with_the_drawing() {
     let mut row: HStack<Msg> = hstack![8;
-        Slider::new(50, 100),
+        Slider::new(Reading { value: 50, max: 100 }),
         Text::new("x").on_tap(Msg::First),
     ]
     .align(Alignment::Center);
     let interactions = collect(&mut row, 0);
 
     let declared = interactions.items()[0].rect;
-    let row_height = View::<Msg>::size(&row).height;
+    let row_height = Node::<Msg>::size(&row).height;
 
     // Assert on the centre, not the edges: the glyph is shorter than the
     // minimum touch target, so its declared area is grown around it and may
@@ -336,7 +359,7 @@ fn a_spacer_is_never_interactive() {
 /// settings — which made button navigation useless on the frontlight panel.
 #[test]
 fn a_stepper_is_a_single_focus_stop() {
-    let mut stepper = Stepper::new(50).on_change(Msg::Value).on_step(Msg::Step);
+    let mut stepper = testing::lower(Stepper::new(50).on_change(Msg::Value).on_step(Msg::Step));
     let interactions = collect(&mut stepper, 0);
 
     assert_eq!(
@@ -365,7 +388,7 @@ fn stacked_steppers_are_one_stop_each() {
 /// adjustable control.
 #[test]
 fn the_focused_stepper_takes_the_nudge() {
-    let mut stepper = Stepper::new(50).on_change(Msg::Value).on_step(Msg::Step);
+    let mut stepper = testing::lower(Stepper::new(50).on_change(Msg::Value).on_step(Msg::Step));
     let interactions = collect(&mut stepper, 0);
 
     let adjustable = interactions
@@ -378,18 +401,24 @@ fn the_focused_stepper_takes_the_nudge() {
     assert_eq!(adjustable.trigger.resolve_step(1), Some(Msg::Step(1)));
 }
 
-/// A touch-only control stays out of the focus order, so buttons never stop on
-/// something they cannot activate.
+/// A control that names its input as a tap alone stays out of the focus
+/// order on every board, beside one that takes a tap and the focus: a tap
+/// target only where the keys reach the same thing another way.
 #[test]
-fn a_touch_only_control_is_not_focusable() {
-    let mut row: HStack<Msg> = hstack![8;
-        Text::new("icon").on_touch(Msg::First),
-        Text::new("row").on_tap(Msg::Second),
-    ];
-    let interactions = collect(&mut row, 0);
+fn a_tap_only_control_is_not_focusable_on_any_board() {
+    for keys in [false, true] {
+        xpui::testing::install();
+        xpui::testing::reset();
+        xpui::testing::set_has_keys(keys);
+        let mut row: HStack<Msg> = hstack![8;
+            Text::new("icon").on_tap(Msg::First).accepting(InputMask::TAP),
+            Text::new("row").on_tap(Msg::Second),
+        ];
+        let interactions = collect(&mut row, 0);
 
-    assert_eq!(interactions.focusable_count(), 1, "only the tappable row");
-    assert_eq!(interactions.items().len(), 2, "but both still take a touch");
+        assert_eq!(interactions.focusable_count(), 1, "keys: {keys}");
+        assert_eq!(interactions.items().len(), 2, "both take a touch");
+    }
 }
 
 // -- swipe navigation ---------------------------------------------------------
@@ -554,10 +583,12 @@ fn a_mapped_control_can_still_be_nudged_and_committed() {
         Inner(DialMsg),
     }
 
-    let mut view = Stepper::new(40)
-        .on_change(DialMsg::Set)
-        .on_step(DialMsg::Step)
-        .map(Outer::Inner);
+    let mut view = testing::lower(
+        Stepper::new(40)
+            .on_change(DialMsg::Set)
+            .on_step(DialMsg::Step)
+            .map(Outer::Inner),
+    );
 
     let mut out = Interactions::new(0);
     view.measure(screen());
@@ -570,7 +601,7 @@ fn a_mapped_control_can_still_be_nudged_and_committed() {
         .expect("a mapped stepper is still adjustable");
 
     assert_eq!(
-        item.trigger.reading(),
+        item.trigger.current_value(),
         Some(40),
         "the reading has to cross, or an edit opens on nothing"
     );
@@ -609,7 +640,8 @@ fn nudging_a_slider_stops_at_its_ends() {
     testing::reset();
 
     let at = |value: i32, delta: i32| {
-        let mut slider = Slider::new(value, 100).on_change(DialMsg::Set);
+        let mut slider =
+            testing::lower(Slider::new(Reading { value, max: 100 }).on_change(DialMsg::Set));
         let mut out = Interactions::new(0);
         slider.measure(screen());
         slider.interactions(Point::ORIGIN, &mut out);
@@ -697,8 +729,8 @@ fn the_three_states_of_a_value_row_look_different() {
     runtime.render();
     let focused = testing::ops_log();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     testing::reset();
     runtime.render();
     let editing = testing::ops_log();
@@ -724,8 +756,8 @@ fn the_three_states_of_a_value_row_look_different() {
     // all, so the *only* thing that can differ is what the mode itself paints.
     // If this frame matched the one before it, the refresh that closed the mode
     // bought nothing either.
-    testing::press(Button::Back);
-    runtime.loop_();
+    testing::press(Key::Back);
+    runtime.run_loop();
     testing::reset();
     runtime.render();
     let closed = testing::ops_log();
@@ -776,7 +808,7 @@ fn a_readout_shows_the_value_the_keys_are_moving() {
         type Message = DialMsg;
         fn body(&self) -> impl View<DialMsg> {
             vstack![10;
-                Slider::new(self.value, 100)
+                Slider::new(Reading { value: self.value, max: 100 })
                     .on_change(DialMsg::Set)
                     .title("Warmth")
                     .readout("%"),
@@ -800,11 +832,11 @@ fn a_readout_shows_the_value_the_keys_are_moving() {
         "the control draws its own number before anything is opened"
     );
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     for _ in 0..3 {
-        testing::press(Button::Up);
-        runtime.loop_();
+        testing::press(Key::Up);
+        runtime.run_loop();
     }
     testing::reset();
     runtime.render();
@@ -822,8 +854,8 @@ fn a_readout_shows_the_value_the_keys_are_moving() {
     assert_eq!(runtime.screen().dispatches, 0);
 
     // Cancel: the panel goes back to the screen's value, in one step.
-    testing::press(Button::Back);
-    runtime.loop_();
+    testing::press(Key::Back);
+    runtime.run_loop();
     testing::reset();
     runtime.render();
     assert!(
@@ -847,7 +879,11 @@ fn an_empty_range_keeps_its_name_and_its_number() {
         testing::install();
         testing::reset();
 
-        let mut view: Slider<DialMsg> = Slider::new(0, max).title("Volume").readout("%");
+        let mut view = testing::lower::<DialMsg>(
+            Slider::new(Reading { value: 0, max })
+                .title("Volume")
+                .readout("%"),
+        );
         view.measure(screen());
         view.render(Point::ORIGIN);
 
@@ -883,10 +919,10 @@ fn an_empty_range_keeps_its_name_and_its_number() {
 fn a_header_draws_only_what_it_was_given() {
     use xpui::testing::DrawOp;
 
-    fn painted(build: impl FnOnce() -> Slider<DialMsg>) -> (Vec<String>, i32) {
+    fn painted(build: impl FnOnce() -> Slider<'static, DialMsg>) -> (Vec<String>, i32) {
         testing::install();
         testing::reset();
-        let mut view = build();
+        let mut view = testing::lower::<DialMsg>(build());
         view.measure(screen());
         view.render(Point::ORIGIN);
         let texts = testing::ops_log()
@@ -896,20 +932,39 @@ fn a_header_draws_only_what_it_was_given() {
                 _ => None,
             })
             .collect();
-        (texts, View::<DialMsg>::size(&view).height)
+        (texts, Node::<DialMsg>::size(&view).height)
     }
 
-    let (bare, bare_height) = painted(|| Slider::new(30, 100).on_change(DialMsg::Set));
+    let (bare, bare_height) = painted(|| {
+        Slider::new(Reading {
+            value: 30,
+            max: 100,
+        })
+        .on_change(DialMsg::Set)
+    });
     assert!(
         bare.is_empty(),
         "no name and no number means no line: {bare:?}"
     );
 
-    let (named, named_height) =
-        painted(|| Slider::new(30, 100).on_change(DialMsg::Set).title("Volume"));
+    let (named, named_height) = painted(|| {
+        Slider::new(Reading {
+            value: 30,
+            max: 100,
+        })
+        .on_change(DialMsg::Set)
+        .title("Volume")
+    });
     assert_eq!(named, vec!["Volume".to_string()], "a name and no number");
 
-    let (numbered, _) = painted(|| Slider::new(30, 100).on_change(DialMsg::Set).readout("%"));
+    let (numbered, _) = painted(|| {
+        Slider::new(Reading {
+            value: 30,
+            max: 100,
+        })
+        .on_change(DialMsg::Set)
+        .readout("%")
+    });
     assert_eq!(numbered, vec!["30%".to_string()], "a number and no name");
 
     assert!(
@@ -935,11 +990,13 @@ fn a_steppers_glyphs_are_touchable_where_they_are_drawn() {
     testing::install();
     testing::reset();
 
-    let mut view: Stepper<DialMsg> = Stepper::new(50)
-        .on_change(DialMsg::Set)
-        .on_step(DialMsg::Step)
-        .title("Brightness")
-        .readout("%");
+    let mut view = testing::lower::<DialMsg>(
+        Stepper::new(50)
+            .on_change(DialMsg::Set)
+            .on_step(DialMsg::Step)
+            .title("Brightness")
+            .readout("%"),
+    );
     view.measure(screen());
 
     let mut out = Interactions::new(0);
@@ -1025,11 +1082,11 @@ fn a_steppers_number_agrees_with_its_track() {
     let mut runtime = Runtime::new(Stepped { value: 60 });
     runtime.render();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     for _ in 0..4 {
-        testing::press(Button::Up);
-        runtime.loop_();
+        testing::press(Key::Up);
+        runtime.run_loop();
     }
     testing::reset();
     runtime.render();
@@ -1085,7 +1142,7 @@ fn the_hint_bar_offers_edit_then_done_and_cancel() {
                 Stepper::new(self.value).on_change(DialMsg::Set).on_step(DialMsg::Step),
             ])
             .title("Light")
-            .hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
+            .button_hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
         }
         fn update(&mut self, message: DialMsg) {
             if let DialMsg::Set(value) = message {
@@ -1107,8 +1164,8 @@ fn the_hint_bar_offers_edit_then_done_and_cancel() {
          screen's own \"Save\", which it does not get to keep"
     );
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
     assert_eq!(
         slots(&testing::ops_log()),
@@ -1116,8 +1173,8 @@ fn the_hint_bar_offers_edit_then_done_and_cancel() {
         "and with it open, both keys say what they now do"
     );
 
-    testing::press(Button::Back);
-    runtime.loop_();
+    testing::press(Key::Back);
+    runtime.run_loop();
     runtime.render();
     assert_eq!(
         slots(&testing::ops_log()),
@@ -1143,7 +1200,7 @@ fn a_board_with_the_pair_is_never_offered_the_mode() {
             NavigationScreen::new(vstack![10;
                 Stepper::new(self.value).on_change(DialMsg::Set).on_step(DialMsg::Step),
             ])
-            .hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
+            .button_hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
         }
         fn update(&mut self, _message: DialMsg) {}
     }
@@ -1189,10 +1246,15 @@ fn a_mapped_child_inherits_the_focus_of_the_control_wrapping_it() {
     testing::install();
     testing::reset();
 
-    let mut view = Slider::new(20, 100)
+    let mut view = testing::lower(
+        Slider::new(Reading {
+            value: 20,
+            max: 100,
+        })
         .on_change(DialMsg::Set)
         .without_focus()
-        .map(Outer::Inner);
+        .map(Outer::Inner),
+    );
     view.measure(screen());
 
     let mut out: Interactions<Outer> = Interactions::new(0);
@@ -1267,13 +1329,13 @@ fn a_mapped_value_control_shows_the_open_edit() {
     });
     runtime.render();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
 
     for _ in 0..4 {
-        testing::press(Button::Up);
-        runtime.loop_();
+        testing::press(Key::Up);
+        runtime.run_loop();
         runtime.render();
     }
 
@@ -1290,8 +1352,8 @@ fn a_mapped_value_control_shows_the_open_edit() {
     );
     assert_eq!(runtime.screen().value, 50, "with the screen still untold");
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     assert_eq!(
         runtime.screen().value,
         54,
@@ -1345,8 +1407,8 @@ fn a_mapped_control_is_not_focused_when_the_focus_is_above_it() {
 
     // And it does light up when the focus reaches it, so the fix is not simply
     // "a mapped control is never focused".
-    testing::press(Button::Down);
-    runtime.loop_();
+    testing::press(Key::Down);
+    runtime.run_loop();
     testing::reset();
     runtime.render();
     assert_eq!(
@@ -1377,7 +1439,7 @@ fn an_empty_control_can_be_opened_without_panicking() {
         impl xpui::Screen for Empty {
             type Message = DialMsg;
             fn body(&self) -> impl View<DialMsg> {
-                vstack![10; Slider::new(0, self.max).on_change(DialMsg::Set)]
+                vstack![10; Slider::new(Reading { value: 0, max: self.max }).on_change(DialMsg::Set)]
             }
             fn update(&mut self, _message: DialMsg) {}
         }
@@ -1385,14 +1447,14 @@ fn an_empty_control_can_be_opened_without_panicking() {
         let mut runtime = Runtime::new(Empty { max });
         runtime.render();
 
-        testing::press(Button::Confirm);
-        runtime.loop_();
+        testing::press(Key::Confirm);
+        runtime.run_loop();
         runtime.render();
-        testing::press(Button::Up);
-        runtime.loop_();
+        testing::press(Key::Up);
+        runtime.run_loop();
         runtime.render();
-        testing::press(Button::Confirm);
-        runtime.loop_();
+        testing::press(Key::Confirm);
+        runtime.run_loop();
         runtime.render();
     }
 }
@@ -1420,7 +1482,7 @@ fn a_composite_does_not_leave_its_focus_flag_set_behind_it() {
             vstack![10;
                 Stepper::new(self.value).on_change(DialMsg::Set).on_step(DialMsg::Step),
                 // A bare track with no stop of its own, outside the stepper.
-                Slider::new(self.trailing, 100).on_change(DialMsg::Set).without_focus(),
+                Slider::new(Reading { value: self.trailing, max: 100 }).on_change(DialMsg::Set).without_focus(),
             ]
         }
         fn update(&mut self, _message: DialMsg) {}
@@ -1471,8 +1533,8 @@ fn an_open_edit_leaves_the_other_controls_alone() {
         type Message = DialMsg;
         fn body(&self) -> impl View<DialMsg> {
             vstack![10;
-                Slider::new(self.first, 100).on_change(DialMsg::Set),
-                Slider::new(self.second, 100).on_change(DialMsg::Set),
+                Slider::new(Reading { value: self.first, max: 100 }).on_change(DialMsg::Set),
+                Slider::new(Reading { value: self.second, max: 100 }).on_change(DialMsg::Set),
             ]
         }
         fn update(&mut self, _message: DialMsg) {}
@@ -1485,13 +1547,13 @@ fn an_open_edit_leaves_the_other_controls_alone() {
     runtime.render();
 
     // Down to the second slider, open it, and move it well away from the first.
-    testing::press(Button::Down);
-    runtime.loop_();
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Down);
+    runtime.run_loop();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     for _ in 0..4 {
-        testing::press(Button::Up);
-        runtime.loop_();
+        testing::press(Key::Up);
+        runtime.run_loop();
     }
     testing::reset();
     runtime.render();
@@ -1521,17 +1583,17 @@ fn an_open_edit_leaves_the_other_controls_alone() {
 #[test]
 fn arrow_keys_move_an_open_edit_when_a_host_sends_them() {
     let mut runtime = dial();
-    tap(&mut runtime, Button::Confirm, 10);
+    tap(&mut runtime, Key::Confirm, 10);
 
-    tap(&mut runtime, Button::Right, 20);
-    tap(&mut runtime, Button::Right, 30);
+    tap(&mut runtime, Key::Right, 20);
+    tap(&mut runtime, Key::Right, 30);
     assert_eq!(
         painted_value(&testing::ops_log()),
         52,
         "Right raises inside an open edit"
     );
 
-    tap(&mut runtime, Button::Left, 40);
+    tap(&mut runtime, Key::Left, 40);
     assert_eq!(painted_value(&testing::ops_log()), 51, "and Left lowers it");
     assert_eq!(
         runtime.screen().dispatches,
@@ -1557,13 +1619,13 @@ fn a_key_against_the_end_of_the_track_asks_for_no_repaint() {
     });
     runtime.render();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
 
     let before = testing::updates();
-    testing::press(Button::Up);
-    runtime.loop_();
+    testing::press(Key::Up);
+    runtime.run_loop();
     assert_eq!(
         testing::updates(),
         before,
@@ -1572,8 +1634,8 @@ fn a_key_against_the_end_of_the_track_asks_for_no_repaint() {
 
     // And a key that *can* move it still asks, so this is not simply "Up never
     // repaints".
-    testing::press(Button::Down);
-    runtime.loop_();
+    testing::press(Key::Down);
+    runtime.run_loop();
     assert!(
         testing::updates() > before,
         "a key that moves the value still asks for its frame"
@@ -1604,7 +1666,7 @@ fn the_bar_offers_no_edit_on_a_control_that_cannot_be_opened() {
             NavigationScreen::new(vstack![10;
                 Stepper::new(self.value).on_step(DialMsg::Step),
             ])
-            .hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
+            .button_hints(Hint::Standard, Hint::text("Save"), Hint::None, Hint::None)
         }
         fn update(&mut self, _message: DialMsg) {}
     }
@@ -1646,13 +1708,13 @@ fn a_swipe_is_declined_while_a_value_is_open() {
     });
     runtime.render();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
     let focus = runtime.focused_index();
 
     testing::set_swipe(SwipeDir::Up);
-    runtime.loop_();
+    runtime.run_loop();
     runtime.render();
 
     assert_eq!(
@@ -1662,8 +1724,8 @@ fn a_swipe_is_declined_while_a_value_is_open() {
     );
 
     // And the keys still reach the value they opened on.
-    testing::press(Button::Up);
-    runtime.loop_();
+    testing::press(Key::Up);
+    runtime.run_loop();
     assert_eq!(
         shown(&mut runtime),
         51,
@@ -1717,13 +1779,13 @@ fn cancelling_an_edit_is_free_when_a_step_is_scaled() {
     });
     runtime.render();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
 
     for _ in 0..4 {
-        testing::press(Button::Up);
-        runtime.loop_();
+        testing::press(Key::Up);
+        runtime.run_loop();
         runtime.render();
     }
     assert_eq!(
@@ -1739,8 +1801,8 @@ fn cancelling_an_edit_is_free_when_a_step_is_scaled() {
         "and the screen has not been told a thing"
     );
 
-    testing::press(Button::Back);
-    runtime.loop_();
+    testing::press(Key::Back);
+    runtime.run_loop();
     runtime.render();
 
     assert_eq!(
@@ -1785,13 +1847,13 @@ fn a_control_that_cannot_be_committed_is_not_editable() {
     let mut runtime = Runtime::new(NudgeOnly { value: 10 });
     runtime.render();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
 
     // No edit opened, so Up still walks the list rather than moving the value.
-    testing::press(Button::Up);
-    runtime.loop_();
+    testing::press(Key::Up);
+    runtime.run_loop();
     runtime.render();
 
     assert_eq!(
@@ -1821,13 +1883,13 @@ fn cancelling_an_edit_costs_nothing_when_the_value_clamps() {
     });
     runtime.render();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
 
     for _ in 0..4 {
-        testing::press(Button::Up);
-        runtime.loop_();
+        testing::press(Key::Up);
+        runtime.run_loop();
         runtime.render();
     }
     assert_eq!(
@@ -1841,8 +1903,8 @@ fn cancelling_an_edit_costs_nothing_when_the_value_clamps() {
         "and none of them reached the screen"
     );
 
-    testing::press(Button::Back);
-    runtime.loop_();
+    testing::press(Key::Back);
+    runtime.run_loop();
     runtime.render();
 
     assert_eq!(
@@ -1856,7 +1918,7 @@ fn cancelling_an_edit_costs_nothing_when_the_value_clamps() {
         "having dispatched nothing at any point"
     );
     assert_eq!(
-        testing::finishes(),
+        testing::dismissals(),
         0,
         "and it costs the edit, not the screen"
     );
@@ -1864,10 +1926,10 @@ fn cancelling_an_edit_costs_nothing_when_the_value_clamps() {
 
 /// Presses one key and lets the frame settle, with the clock moving as a real
 /// loop's would.
-fn tap(runtime: &mut Runtime<Dial>, key: Button, now: u32) {
+fn tap(runtime: &mut Runtime<Dial>, key: Key, now: u32) {
     testing::set_millis(now);
     testing::press(key);
-    runtime.loop_();
+    runtime.run_loop();
     runtime.render();
 }
 
@@ -1877,7 +1939,7 @@ fn confirm_opens_an_adjustable_control_rather_than_firing_it() {
     let mut runtime = dial();
     assert_eq!(runtime.focused_index(), 0, "the stepper holds focus");
 
-    tap(&mut runtime, Button::Confirm, 10);
+    tap(&mut runtime, Key::Confirm, 10);
     assert_eq!(
         runtime.screen().dispatches,
         0,
@@ -1885,7 +1947,7 @@ fn confirm_opens_an_adjustable_control_rather_than_firing_it() {
     );
 
     // The proof it opened: Up now moves the value, not the focus.
-    tap(&mut runtime, Button::Up, 20);
+    tap(&mut runtime, Key::Up, 20);
     assert_eq!(painted_value(&testing::ops_log()), 51, "the panel moved");
     assert_eq!(
         runtime.screen().value,
@@ -1899,17 +1961,17 @@ fn confirm_opens_an_adjustable_control_rather_than_firing_it() {
 #[test]
 fn while_editing_up_raises_and_down_lowers() {
     let mut runtime = dial();
-    tap(&mut runtime, Button::Confirm, 10);
+    tap(&mut runtime, Key::Confirm, 10);
 
-    tap(&mut runtime, Button::Up, 20);
-    tap(&mut runtime, Button::Up, 30);
+    tap(&mut runtime, Key::Up, 20);
+    tap(&mut runtime, Key::Up, 30);
     assert_eq!(
         painted_value(&testing::ops_log()),
         52,
         "Up walks the number upwards"
     );
 
-    tap(&mut runtime, Button::Down, 40);
+    tap(&mut runtime, Key::Down, 40);
     assert_eq!(
         painted_value(&testing::ops_log()),
         51,
@@ -1922,6 +1984,104 @@ fn while_editing_up_raises_and_down_lowers() {
     );
 }
 
+/// PageBack raises and PageForward lowers, as Up and Down do; a key an edit
+/// takes no notice of leaves it open and the screen untold.
+#[test]
+fn while_editing_the_page_keys_move_the_value_and_others_do_nothing() {
+    let mut runtime = dial();
+    tap(&mut runtime, Key::Confirm, 10);
+
+    tap(&mut runtime, Key::PageBack, 20);
+    tap(&mut runtime, Key::PageBack, 30);
+    assert_eq!(painted_value(&testing::ops_log()), 52, "PageBack raises");
+    tap(&mut runtime, Key::PageForward, 40);
+    assert_eq!(painted_value(&testing::ops_log()), 51, "PageForward lowers");
+
+    let updates = testing::updates();
+    tap(&mut runtime, Key::Power, 50);
+    tap(&mut runtime, Key::NavNext, 60);
+    tap(&mut runtime, Key::ScreenDown, 70);
+    assert_eq!(testing::updates(), updates, "the others repaint nothing");
+    tap(&mut runtime, Key::Up, 80);
+    assert_eq!(
+        painted_value(&testing::ops_log()),
+        52,
+        "and the edit is still open"
+    );
+    assert_eq!(
+        runtime.screen().dispatches,
+        0,
+        "and the screen heard nothing"
+    );
+}
+
+/// Confirm closes an edit whose control went from under it, sending nothing.
+///
+/// The control goes the only way a tree may change: a message, here one
+/// `tick` hands over, the frame the key arrives.
+#[test]
+fn confirm_closes_an_edit_whose_control_is_gone() {
+    #[derive(Clone, Copy)]
+    enum Vanish {
+        Dial(DialMsg),
+        Gone(bool),
+    }
+    struct Vanishing {
+        gone: bool,
+        pending: core::cell::Cell<Option<bool>>,
+        sent: Vec<DialMsg>,
+    }
+    impl xpui::Screen for Vanishing {
+        type Message = Vanish;
+        fn body(&self) -> impl View<Vanish> {
+            let control: Box<dyn Node<Vanish>> = match self.gone {
+                true => Box::new(Text::new("gone")),
+                false => Box::new(testing::lower(
+                    Stepper::new(50).on_change(|value| Vanish::Dial(DialMsg::Set(value))),
+                )),
+            };
+            vstack![10; control, Text::new("a plain row").on_tap(Vanish::Dial(DialMsg::Tapped))]
+        }
+        fn update(&mut self, message: Vanish) {
+            match message {
+                Vanish::Gone(gone) => self.gone = gone,
+                Vanish::Dial(message) => self.sent.push(message),
+            }
+        }
+        fn tick(&self) -> Option<Vanish> {
+            self.pending.take().map(Vanish::Gone)
+        }
+    }
+
+    testing::install();
+    testing::reset();
+    let mut runtime = Runtime::new(Vanishing {
+        gone: false,
+        pending: core::cell::Cell::new(None),
+        sent: Vec::new(),
+    });
+    runtime.render();
+    fn press(runtime: &mut Runtime<Vanishing>, key: Key) {
+        testing::press(key);
+        runtime.run_loop();
+        runtime.render();
+    }
+    press(&mut runtime, Key::Confirm);
+    press(&mut runtime, Key::Up);
+    assert_eq!(painted_value(&testing::ops_log()), 51, "open");
+
+    runtime.screen().pending.set(Some(true));
+    press(&mut runtime, Key::Confirm);
+    runtime.screen().pending.set(Some(false));
+    press(&mut runtime, Key::Up);
+    assert_eq!(
+        painted_value(&testing::ops_log()),
+        50,
+        "closed: Up no longer moves a value"
+    );
+    assert_eq!(runtime.screen().sent, [], "and nothing was sent");
+}
+
 /// Confirm commits the working value, in **one** message.
 ///
 /// The reason the value is held at all: a screen that persists on every change
@@ -1930,13 +2090,13 @@ fn while_editing_up_raises_and_down_lowers() {
 #[test]
 fn confirm_commits_the_value_in_one_message() {
     let mut runtime = dial();
-    tap(&mut runtime, Button::Confirm, 10);
-    tap(&mut runtime, Button::Up, 20);
-    tap(&mut runtime, Button::Up, 30);
+    tap(&mut runtime, Key::Confirm, 10);
+    tap(&mut runtime, Key::Up, 20);
+    tap(&mut runtime, Key::Up, 30);
     assert_eq!(painted_value(&testing::ops_log()), 52);
     assert_eq!(runtime.screen().value, 50, "still untold");
 
-    tap(&mut runtime, Button::Confirm, 40);
+    tap(&mut runtime, Key::Confirm, 40);
     assert_eq!(
         runtime.screen().value,
         52,
@@ -1949,7 +2109,7 @@ fn confirm_commits_the_value_in_one_message() {
     );
 
     // The proof it closed: Down walks the list again instead of the value.
-    tap(&mut runtime, Button::Down, 50);
+    tap(&mut runtime, Key::Down, 50);
     assert_eq!(runtime.focused_index(), 1, "focus moves once more");
     assert_eq!(runtime.screen().value, 52, "and the value is left alone");
     assert_eq!(runtime.screen().dispatches, 1, "and nothing else was sent");
@@ -1962,17 +2122,17 @@ fn confirm_commits_the_value_in_one_message() {
 #[test]
 fn back_drops_the_edit_and_stays_on_the_screen() {
     let mut runtime = dial();
-    tap(&mut runtime, Button::Confirm, 10);
-    tap(&mut runtime, Button::Up, 20);
-    tap(&mut runtime, Button::Up, 30);
-    tap(&mut runtime, Button::Up, 40);
+    tap(&mut runtime, Key::Confirm, 10);
+    tap(&mut runtime, Key::Up, 20);
+    tap(&mut runtime, Key::Up, 30);
+    tap(&mut runtime, Key::Up, 40);
     assert_eq!(
         painted_value(&testing::ops_log()),
         53,
         "moved by more than one step"
     );
 
-    tap(&mut runtime, Button::Back, 50);
+    tap(&mut runtime, Key::Back, 50);
     assert_eq!(
         painted_value(&testing::ops_log()),
         50,
@@ -1984,14 +2144,14 @@ fn back_drops_the_edit_and_stays_on_the_screen() {
         "cancel dispatches nothing at all"
     );
     assert_eq!(
-        testing::finishes(),
+        testing::dismissals(),
         0,
         "and the screen is still here — Back closed the edit, nothing more"
     );
 
     // A second Back, with no edit open, is an ordinary Back again.
-    tap(&mut runtime, Button::Back, 60);
-    assert_eq!(testing::finishes(), 1, "now it leaves");
+    tap(&mut runtime, Key::Back, 60);
+    assert_eq!(testing::dismissals(), 1, "now it leaves");
 }
 
 /// A value being edited on a slow panel moves by one press, not by several.
@@ -2003,11 +2163,11 @@ fn back_drops_the_edit_and_stays_on_the_screen() {
 #[test]
 fn editing_across_a_panel_refresh_moves_by_one_step() {
     let mut runtime = dial();
-    tap(&mut runtime, Button::Confirm, 10);
+    tap(&mut runtime, Key::Confirm, 10);
 
     testing::set_millis(20);
-    testing::hold(Button::Up);
-    runtime.loop_();
+    testing::hold(Key::Up);
+    runtime.run_loop();
     runtime.render();
     assert_eq!(
         painted_value(&testing::ops_log()),
@@ -2017,7 +2177,7 @@ fn editing_across_a_panel_refresh_moves_by_one_step() {
 
     // The refresh, and the first frame the loop gets to look again.
     testing::set_millis(850);
-    runtime.loop_();
+    runtime.run_loop();
     runtime.render();
     assert_eq!(
         painted_value(&testing::ops_log()),
@@ -2046,13 +2206,13 @@ fn a_slow_panel_does_not_turn_one_press_into_many() {
     assert_eq!(runtime.focused_index(), 0);
 
     testing::set_millis(0);
-    testing::hold(Button::Down);
-    runtime.loop_();
+    testing::hold(Key::Down);
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 1, "the press itself moves one row");
 
     // The refresh, and the first frame the loop gets to look again.
     testing::set_millis(830);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(
         runtime.focused_index(),
         1,
@@ -2070,8 +2230,8 @@ fn a_button_held_across_frames_the_loop_can_see_still_repeats() {
     let mut runtime = runtime(false);
 
     testing::set_millis(0);
-    testing::hold(Button::Down);
-    runtime.loop_();
+    testing::hold(Key::Down);
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 1);
 
     // Ten-millisecond frames, which is what both boards' loops wait.
@@ -2079,7 +2239,7 @@ fn a_button_held_across_frames_the_loop_can_see_still_repeats() {
     while now < 490 {
         now += 10;
         testing::set_millis(now);
-        runtime.loop_();
+        runtime.run_loop();
     }
     assert_eq!(
         runtime.focused_index(),
@@ -2088,13 +2248,13 @@ fn a_button_held_across_frames_the_loop_can_see_still_repeats() {
     );
 
     testing::set_millis(500);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 2, "past the delay it repeats");
 
     // And it stops when the finger does.
     testing::release();
     testing::set_millis(1_000);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(
         runtime.focused_index(),
         2,
@@ -2103,33 +2263,35 @@ fn a_button_held_across_frames_the_loop_can_see_still_repeats() {
 }
 
 /// Swiping up walks *down* the list — the direction the content moves under the
-/// finger, and the inverse of what `Button::Up` does. `HomeActivity` maps swipe
+/// finger, and the inverse of what `Key::Up` does. `HomeActivity` maps swipe
 /// Up to `nextIndex`; a Rust screen must feel identical.
+#[cfg(feature = "touch")]
 #[test]
 fn a_swipe_moves_focus_the_way_the_firmware_does() {
     let mut runtime = runtime(false);
     assert_eq!(runtime.focused_index(), 0);
 
     testing::set_swipe(SwipeDir::Up);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 1, "swipe up should advance");
 
     testing::set_swipe(SwipeDir::Down);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 0, "swipe down should go back");
 }
 
 /// Focus wraps at both ends, so a swipe never dead-ends.
+#[cfg(feature = "touch")]
 #[test]
 fn swipe_focus_wraps_at_both_ends() {
     let mut runtime = runtime(false);
 
     testing::set_swipe(SwipeDir::Down);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 2, "back from the first row wraps");
 
     testing::set_swipe(SwipeDir::Up);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 0, "forward from the last wraps");
 }
 
@@ -2140,7 +2302,7 @@ fn a_screen_can_claim_the_swipe_instead() {
     let mut runtime = runtime(true);
 
     testing::set_swipe(SwipeDir::Up);
-    runtime.loop_();
+    runtime.run_loop();
 
     assert_eq!(
         runtime.focused_index(),
@@ -2157,7 +2319,7 @@ fn horizontal_swipes_do_not_move_focus() {
 
     for direction in [SwipeDir::Left, SwipeDir::Right] {
         testing::set_swipe(direction);
-        runtime.loop_();
+        runtime.run_loop();
         assert_eq!(
             runtime.focused_index(),
             0,
@@ -2226,17 +2388,18 @@ fn dialog_runtime() -> Runtime<WithDialog> {
 
 /// The whole round trip: walk to a row, open its dialog, walk inside the
 /// dialog, choose — and land back on the row you came from.
+#[cfg(feature = "touch")]
 #[test]
 fn a_dialog_captures_focus_and_gives_it_back() {
     let mut runtime = dialog_runtime();
 
     // Move to the second row and open its dialog.
     testing::set_swipe(SwipeDir::Up);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 1);
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     // update() asked for a repaint; that is where focus settles into the dialog.
     runtime.render();
     assert_eq!(
@@ -2247,13 +2410,108 @@ fn a_dialog_captures_focus_and_gives_it_back() {
 
     // Up/Down now walk the dialog's two options, never the three rows behind.
     testing::set_swipe(SwipeDir::Up);
-    runtime.loop_();
+    runtime.run_loop();
     assert_eq!(runtime.focused_index(), 0, "wraps within the dialog");
 
     // Choosing closes it and returns focus to the row that opened it.
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
+    assert_eq!(
+        runtime.focused_index(),
+        1,
+        "focus returns to the opening row"
+    );
+}
+
+/// A shelf picker whose "Remove" opens a confirmation in its place, as the
+/// OPDS browser's does: one dialog replaces another with no frame between.
+#[cfg(feature = "touch")]
+struct PickThenConfirm {
+    picking: bool,
+    confirming: bool,
+    removed: Option<bool>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg(feature = "touch")]
+enum ShelfMsg {
+    Open,
+    Picked(usize),
+    Confirmed(usize),
+}
+
+#[cfg(feature = "touch")]
+impl xpui::Screen for PickThenConfirm {
+    type Message = ShelfMsg;
+
+    fn body(&self) -> impl View<ShelfMsg> {
+        vstack![4;
+            List::new()
+                .push(ListRow::new("one").on_tap(ShelfMsg::Open))
+                .push(ListRow::new("two").on_tap(ShelfMsg::Open)),
+        ]
+        .push_if(
+            self.picking,
+            Modal::picker("Shelf", ["Remove", "Move", "Rename"]).on_select(ShelfMsg::Picked),
+        )
+        .push_if(
+            self.confirming,
+            Modal::picker("Remove this book?", ["Remove", "Keep"])
+                .selected(1)
+                .on_select(ShelfMsg::Confirmed),
+        )
+    }
+
+    fn update(&mut self, message: ShelfMsg) {
+        match message {
+            ShelfMsg::Open => self.picking = true,
+            ShelfMsg::Picked(index) => {
+                self.picking = false;
+                self.confirming = index == 0;
+            }
+            ShelfMsg::Confirmed(index) => {
+                self.confirming = false;
+                self.removed = Some(index == 0);
+            }
+        }
+    }
+}
+
+/// A dialog that replaces another opens on its own selected option, not on
+/// the row the first one left focus on: a confirmation whose default is Keep
+/// must not open on Remove. Closing it still returns to the opening row.
+#[cfg(feature = "touch")]
+#[test]
+fn a_dialog_replacing_a_dialog_opens_on_its_own_selection() {
+    testing::install();
+    testing::reset();
+    let mut runtime = Runtime::new(PickThenConfirm {
+        picking: false,
+        confirming: false,
+        removed: None,
+    });
+    runtime.render();
+    testing::set_swipe(SwipeDir::Up);
+    runtime.run_loop();
+    assert_eq!(runtime.focused_index(), 1);
+
+    // Open the picker on row two; it opens on its first option, Remove.
+    testing::press(Key::Confirm);
+    runtime.run_loop();
+    runtime.render();
+    assert_eq!(runtime.focused_index(), 0);
+
+    // Choose Remove: the confirmation takes the picker's place.
+    testing::press(Key::Confirm);
+    runtime.run_loop();
+    runtime.render();
+    assert_eq!(runtime.focused_index(), 1, "the confirmation opens on Keep");
+
+    testing::press(Key::Confirm);
+    runtime.run_loop();
+    runtime.render();
+    assert_eq!(runtime.screen().removed, Some(false), "Keep was chosen");
     assert_eq!(
         runtime.focused_index(),
         1,
@@ -2266,14 +2524,14 @@ fn a_dialog_captures_focus_and_gives_it_back() {
 fn rows_behind_a_dialog_are_unreachable() {
     let mut runtime = dialog_runtime();
 
-    testing::press(Button::Confirm);
-    runtime.loop_(); // opens row 0's dialog
+    testing::press(Key::Confirm);
+    runtime.run_loop(); // opens row 0's dialog
 
     // Two options in the dialog, three rows behind. Walking six times must
     // never land outside the dialog's range.
     for _ in 0..6 {
         testing::set_swipe(SwipeDir::Up);
-        runtime.loop_();
+        runtime.run_loop();
         assert!(
             runtime.focused_index() < 2,
             "focus escaped the dialog to index {}",
@@ -2322,8 +2580,8 @@ fn views_behind_a_dialog_are_told_they_are_not_focused() {
 fn the_list_behind_never_paints_a_focused_row() {
     let mut runtime = dialog_runtime();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
 
     for _ in 0..4 {
         testing::reset();
@@ -2339,7 +2597,7 @@ fn the_list_behind_never_paints_a_focused_row() {
         }
 
         testing::set_swipe(SwipeDir::Up);
-        runtime.loop_();
+        runtime.run_loop();
     }
 }
 
@@ -2351,13 +2609,13 @@ fn the_list_behind_never_paints_a_focused_row() {
 fn the_arrows_move_the_highlight_inside_the_dialog() {
     let mut runtime = dialog_runtime();
 
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
 
     let highlight = |runtime: &mut Runtime<WithDialog>| {
         testing::reset();
         runtime.render();
-        let popups = testing::drawn_popups();
+        let popups = testing::drawn_option_popups();
         assert_eq!(popups.len(), 1, "the dialog should be drawn");
         popups[0].2
     };
@@ -2365,12 +2623,12 @@ fn the_arrows_move_the_highlight_inside_the_dialog() {
     // Opens on the option the screen said was current.
     assert_eq!(highlight(&mut runtime), 1, "opens on the selected option");
 
-    testing::press(Button::Up);
-    runtime.loop_();
+    testing::press(Key::Up);
+    runtime.run_loop();
     assert_eq!(highlight(&mut runtime), 0, "Up moves the highlight");
 
-    testing::press(Button::Down);
-    runtime.loop_();
+    testing::press(Key::Down);
+    runtime.run_loop();
     assert_eq!(highlight(&mut runtime), 1, "Down moves it back");
 }
 
@@ -2395,10 +2653,10 @@ impl xpui::Screen for Nudged {
         })
     }
 
-    fn on_key(&self, key: Button) -> Option<i32> {
+    fn on_key(&self, key: Key) -> Option<i32> {
         match key {
-            Button::Left if Input::has_left_right_keys() => Some(self.value - 1),
-            Button::Right if Input::has_left_right_keys() => Some(self.value + 1),
+            Key::Left if Input::has_left_right_keys() => Some(self.value - 1),
+            Key::Right if Input::has_left_right_keys() => Some(self.value + 1),
             _ => None,
         }
     }
@@ -2435,8 +2693,8 @@ fn a_screen_asks_what_the_device_can_do() {
             "a device with has_left_right_keys={present} must not be told otherwise"
         );
 
-        testing::press(Button::Right);
-        runtime.loop_();
+        testing::press(Key::Right);
+        runtime.run_loop();
 
         let expected = if present { 6 } else { 5 };
         assert_eq!(
@@ -2451,6 +2709,7 @@ fn a_screen_asks_what_the_device_can_do() {
 /// defensible: by default the gesture drags the content (swipe up walks down
 /// the list, matching the C++ home screen), and the preference reverses it so
 /// the gesture drags the selection instead.
+#[cfg(feature = "touch")]
 #[test]
 fn swipe_direction_is_a_preference() {
     for moves_selection in [false, true] {
@@ -2466,7 +2725,7 @@ fn swipe_direction_is_a_preference() {
         assert_eq!(runtime.focused_index(), 0);
 
         testing::set_swipe(SwipeDir::Up);
-        runtime.loop_();
+        runtime.run_loop();
 
         let expected = if moves_selection { 2 } else { 1 };
         assert_eq!(
@@ -2484,7 +2743,7 @@ fn a_screen_labels_all_four_buttons_by_default() {
     testing::install();
     testing::reset();
 
-    let mut root: NavigationScreen<()> = NavigationScreen::new(Text::new("content"));
+    let mut root = testing::lower(NavigationScreen::<()>::new(Text::new("content")));
     root.measure(screen());
     root.render(Point::ORIGIN);
 
@@ -2539,8 +2798,8 @@ fn returning_to_the_first_row_scrolls_to_the_very_top() {
     let mut runtime = tall_runtime();
 
     for _ in 0..19 {
-        testing::press(Button::Down);
-        runtime.loop_();
+        testing::press(Key::Down);
+        runtime.run_loop();
     }
     assert!(
         runtime.focused_index() > 0,
@@ -2548,8 +2807,8 @@ fn returning_to_the_first_row_scrolls_to_the_very_top() {
     );
 
     for _ in 0..19 {
-        testing::press(Button::Up);
-        runtime.loop_();
+        testing::press(Key::Up);
+        runtime.run_loop();
     }
     assert_eq!(runtime.focused_index(), 0, "back at the first row");
 
@@ -2622,8 +2881,8 @@ fn a_dialog_does_not_scroll_the_list_behind_it() {
 
     // Walk far enough down that the list is genuinely scrolled.
     for _ in 0..19 {
-        testing::press(Button::Down);
-        runtime.loop_();
+        testing::press(Key::Down);
+        runtime.run_loop();
     }
     testing::reset();
     runtime.render();
@@ -2637,14 +2896,14 @@ fn a_dialog_does_not_scroll_the_list_behind_it() {
     );
 
     // Open the dialog over it.
-    testing::press(Button::Confirm);
-    runtime.loop_();
+    testing::press(Key::Confirm);
+    runtime.run_loop();
     runtime.render();
 
     // Now walk the dialog's options. Nothing behind may move.
     for step in 0..4 {
-        testing::press(Button::Down);
-        runtime.loop_();
+        testing::press(Key::Down);
+        runtime.run_loop();
         testing::reset();
         runtime.render();
 
@@ -2673,7 +2932,7 @@ fn a_section_heading_occupies_its_own_line_not_a_row() {
     testing::install();
     testing::reset();
 
-    let mut section: Section<()> = Section::new("Heading", Text::new("content"));
+    let mut section = testing::lower::<()>(Section::new("Heading", Text::new("content")));
     section.measure(screen());
     section.render(Point::ORIGIN);
 
@@ -2693,7 +2952,7 @@ fn a_section_heading_occupies_its_own_line_not_a_row() {
 /// it, across rows as well as along them.
 #[test]
 fn a_cell_grid_is_one_interaction_resolving_the_cell_under_a_tap() {
-    let mut board = CellGrid::new(3, 2, |_, _| {}).on_cell_tap(Msg::Cell);
+    let mut board = CellGrid::new(3, 2, |_, _, _| {}).on_cell_tap(Msg::Cell);
     let interactions = collect(&mut board, 0);
     assert_eq!(
         interactions.items().len(),
@@ -2730,4 +2989,94 @@ fn a_cell_grid_is_one_interaction_resolving_the_cell_under_a_tap() {
 
     // Touch only: the keys never land on it.
     assert!(!interactions.items()[0].mask.contains(InputMask::FOCUS));
+}
+
+/// A device without keys starts with no focus, so no ring, and the first key
+/// that arrives after all brings the focus in without pressing anything.
+///
+/// A ring on a touch-only device marks a control no key can move off, and
+/// says Confirm would press it when there is no Confirm.
+#[cfg(feature = "touch")]
+#[test]
+fn a_device_without_keys_shows_no_focus_until_a_key_arrives() {
+    struct Pair {
+        pressed: Option<Msg>,
+    }
+    impl xpui::Screen for Pair {
+        type Message = Msg;
+        fn body(&self) -> impl View<Msg> {
+            vstack![10;
+                xpui::Button::new("Go", Msg::First),
+                xpui::Button::new("Stop", Msg::Second),
+            ]
+        }
+        fn update(&mut self, message: Msg) {
+            self.pressed = Some(message);
+        }
+    }
+    let shapes = || {
+        testing::ops_log()
+            .iter()
+            .filter(|op| op.to_line().starts_with("shape"))
+            .count()
+    };
+
+    testing::install();
+    testing::reset();
+    let mut keyed = Runtime::new(Pair { pressed: None });
+    keyed.render();
+    let with_ring = shapes();
+    assert_eq!(keyed.focused_index(), 0, "keys: the first control");
+
+    testing::reset();
+    testing::set_has_keys(false);
+    let mut runtime = Runtime::new(Pair { pressed: None });
+    runtime.render();
+    assert_eq!(
+        runtime.focused_index(),
+        usize::MAX,
+        "no keys: nothing focused"
+    );
+    assert!(shapes() < with_ring, "and no ring drawn");
+
+    testing::press(Key::Confirm);
+    runtime.run_loop();
+    runtime.render();
+    assert_eq!(runtime.screen().pressed, None, "the key pressed nothing");
+    assert_eq!(runtime.focused_index(), 0, "but brought the focus in");
+    testing::press(Key::Confirm);
+    runtime.run_loop();
+    assert_eq!(runtime.screen().pressed, Some(Msg::First));
+
+    // A swipe that moves the content (the default) leaves the focus out; one
+    // that moves the selection brings it in: on the first control going
+    // forward (Down), on the last going back (Up).
+    let unfocused = |moves_selection: bool| {
+        testing::reset();
+        testing::set_has_keys(false);
+        testing::set_swipe_moves_selection(moves_selection);
+        let mut runtime = Runtime::new(Pair { pressed: None });
+        runtime.render();
+        runtime
+    };
+    for direction in [SwipeDir::Up, SwipeDir::Down] {
+        let mut runtime = unfocused(false);
+        testing::set_swipe(direction);
+        runtime.run_loop();
+        assert_eq!(
+            runtime.focused_index(),
+            usize::MAX,
+            "{direction:?} moves the content: still no focus"
+        );
+    }
+    for (direction, entered) in [(SwipeDir::Down, 0), (SwipeDir::Up, 1)] {
+        let mut runtime = unfocused(true);
+        testing::set_swipe(direction);
+        runtime.run_loop();
+        assert_eq!(
+            runtime.focused_index(),
+            entered,
+            "{direction:?} moves the selection: in at that end"
+        );
+    }
 }

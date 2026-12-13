@@ -30,10 +30,12 @@
 //! - [`widgets`] — leaves that draw: text, lists, sliders, icons.
 //! - [`screen`] — the [`Screen`] contract, its runtime, and the root views.
 //!
-//! `unsafe` is confined to three places and stays there: the installed-host
-//! globals in [`host`], the single-threaded cells in [`app::AppShell`], and the
-//! `testing` module — its doubles, and the counting allocator one of its own
-//! tests installs.
+//! `unsafe` is confined to four places and stays there: the installed-host
+//! globals in [`host`], the single-threaded cells of [`app`]'s shell, the
+//! back arrow and the network sign a [`NavigationScreen`]'s bar draws through
+//! (`static mut ARROW` and `SIGN`, linked only by an app that can push a
+//! screen or uses the network), and the `testing` module —
+//! its doubles, and the counting allocator one of its own tests installs.
 //!
 //! # Portability
 //!
@@ -52,12 +54,30 @@ pub mod app;
 pub mod geometry;
 pub mod host;
 pub mod layout;
+pub mod modified;
 pub mod screen;
 pub mod view;
 pub mod widgets;
 
-#[cfg(any(test, feature = "testing"))]
+/// What a component or a screen is written with, in one import:
+/// `use xpui::prelude::*;`.
+pub mod prelude {
+    pub use crate::{
+        AnyView, Button, Either, ForEach, Frame, HStack, INFINITY, Ink, Insets, Modifiers, NATURAL,
+        Paint, Screen, Shape, Spacer, Text, VStack, View, ZStack, frame, hstack, vstack, zstack,
+    };
+}
+
+#[cfg(any(test, all(feature = "testing", not(target_os = "none"))))]
 pub mod testing;
+
+// The doubles need `std`, so on a device the feature is a mistake: one error
+// that names the fix, in place of fifty that do not.
+#[cfg(all(feature = "testing", target_os = "none"))]
+compile_error!(
+    "xpui's `testing` feature is for tests on the host: enable it under \
+     [dev-dependencies], never [dependencies]"
+);
 
 /// The guides, compiled: every ```rust block in these files is a doctest, so
 /// a snippet that stops matching the API fails `cargo test`. `cfg(doctest)`
@@ -140,8 +160,14 @@ mod guides {
     pub mod host {}
     #[doc = include_str!("../docs/writing-a-backend.md")]
     pub mod writing_a_backend {}
+    #[doc = include_str!("../docs/writing-a-component.md")]
+    pub mod writing_a_component {}
     #[doc = include_str!("../docs/writing-a-widget.md")]
     pub mod writing_a_widget {}
+    #[doc = include_str!("../skills/xpui-components/SKILL.md")]
+    pub mod skill_xpui_components {}
+    #[doc = include_str!("../skills/xpui-components/waiting-and-lists.md")]
+    pub mod skill_xpui_components_waiting {}
     #[doc = include_str!("../docs/testing.md")]
     pub mod testing_guide {}
     #[doc = include_str!("../README.md")]
@@ -153,29 +179,39 @@ mod guides {
 }
 
 pub use app::App;
-pub use geometry::{Insets, Point, Rect, Size};
+pub use geometry::{Edges, Insets, Point, Rect, Size};
 pub use host::{
-    Button, ControlState, Font, FontId, FontRole, FontStyle, Hint, HintWord, IconRef, Ink, Input,
+    ControlState, Font, FontId, FontRole, FontStyle, Hint, HintWord, IconRef, Ink, Input, Key,
     KeyRow, Navigator, Renderer, RowKey, ScreenChrome, Shape, SwipeDir, Theme, ThemeMetric,
-    finish_screen, millis, present, request_update,
+    dismiss, millis, present, request_update,
 };
+#[doc(hidden)]
+pub use layout::Rest;
 pub use layout::grid;
 pub use layout::{
-    Alignment, Alignment2D, CONTROL_SPACING, ConfirmationDialog, Decorated, Flexible, FocusRing,
-    ForEach, Frame, Grid, GridCell, HStack, Hidden, MaxWidth, Modifiers, Overlay, Padding,
-    ScrollView, Spacer, Tappable, UNBOUNDED, VStack, ZStack,
+    Alignment, Alignment2D, CONTROL_SPACING, Columns, Description, ForEach, Frame, Grid, GridCell,
+    HStack, INFINITY, LazyVStack, Modifiers, NATURAL, Paint, ScrollView, SelectionStyle, Spacer,
+    VStack, ViewThatFits, ZStack,
 };
-pub use screen::{NavigationScreen, OverlayPanel, Screen};
-pub use view::{InputMask, Interaction, Interactions, Scrim, Trigger, View, ViewExt, value_at};
+pub use screen::{HintMode, NavigationScreen, OverlayPanel, Screen};
+#[cfg(feature = "engine")]
+pub use view::{Adjust, Interaction, Interactions, Trigger, value_at};
+pub use view::{AnyView, Either, InputMask, Reading, Scrim, View};
+#[cfg(feature = "engine")]
+pub use view::{Node, Seal, Stacking};
 #[doc(hidden)]
 pub use widgets::__join_start;
 pub use widgets::{
-    BackArrow, CellGrid, Divider, Icon, IconToggle, Image, List, ListRow, Modal, ProgressBar,
-    Section, Slider, Stepper, Text, TextAlignment, Toggle,
+    BackArrow, Canvas, CellGrid, Divider, Icon, IconToggle, Image, List, ListRow, Modal, Pen,
+    Popup, Section, ShownPopup, Slider, Stepper, Text, TextAlignment, Toggle,
 };
-pub use widgets::{BackButton, Badge, BadgeState, ButtonStyle, Label, LabelStyle, PushButton};
+pub use widgets::{
+    BackButton, Badge, BadgeState, BarButton, Button, ButtonStyle, Label, LabelStyle, TagList,
+};
 pub use widgets::{Capsule, Circle, Padded, Path, Piece, Rectangle, RoundedRectangle};
+pub use widgets::{
+    Circular, GroupBox, LabeledContent, Linear, ProgressView, SegmentDigits, StatTile,
+};
 pub use widgets::{
     ClockFormat, ContentUnavailable, LoadingView, PagedView, Paging, StatusText, TabBar,
 };
-pub use widgets::{GroupBox, LabeledContent, ProgressView, SegmentDigits, StatTile};

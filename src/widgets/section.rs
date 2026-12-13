@@ -1,11 +1,11 @@
 //! A titled group of content.
 
-use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::borrow::Cow;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Theme, ThemeMetric};
-use crate::view::{Interactions, View};
+use crate::layout::{Description, Modifiers, VStack};
+use crate::view::{AnyView, Node, View};
 
 /// A heading with content beneath it, for splitting a screen into groups.
 ///
@@ -21,55 +21,47 @@ use crate::view::{Interactions, View};
 /// # let list = List::new().push(ListRow::new("Frontlight").on_tap(Msg::Light));
 /// Section::new(heading, list);
 /// ```
-pub struct Section<M> {
-    title: String,
-    content: Box<dyn View<M>>,
-    header_height: i32,
-    measured: Size,
+pub struct Section<'a, M> {
+    title: Cow<'a, str>,
+    content: AnyView<'a, M>,
 }
 
-impl<M: 'static> Section<M> {
+impl<'a, M: 'static> Section<'a, M> {
     /// `content` under a heading reading `title`.
-    pub fn new(title: impl Into<String>, content: impl View<M> + 'static) -> Self {
+    pub fn new(title: impl Into<Cow<'a, str>>, content: impl View<M> + 'a) -> Self {
         Section {
             title: title.into(),
-            content: Box::new(content),
-            header_height: 0,
-            measured: Size::ZERO,
+            content: content.boxed(),
         }
     }
 }
 
-impl<M> Section<M> {
-    /// Where the content sits, below the heading. Shared so `render` and
-    /// `interactions` cannot drift.
-    fn content_origin(&self, origin: Point) -> Point {
-        origin.offset(0, self.header_height + Section::<M>::gap())
-    }
-
-    /// The step between a heading and what it heads. Deliberately the theme's
-    /// *small* one: the space separating a section from the previous group is
-    /// the stack's own spacing, and a heading that sits nearer the group above
-    /// than the rows below reads as part of the wrong one.
-    fn gap() -> i32 {
-        Theme::metric(ThemeMetric::SpacingSmall)
+impl<'a, M: 'static> View<M> for Section<'a, M> {
+    fn body(self) -> impl View<M> {
+        let report = Description::new("group", &self.title).state("role", "section");
+        VStack::new(Theme::metric(ThemeMetric::SpacingSmall))
+            .push(SubHeader {
+                title: self.title,
+                measured: Size::ZERO,
+            })
+            .push(self.content.flexible())
+            .describe(report)
     }
 }
 
-impl<M> View<M> for Section<M> {
+/// The host's sub-header: drawn by the theme, as wide as it is offered and
+/// as tall as the theme's heading line (see `ThemeMetric::SubHeaderHeight`).
+struct SubHeader<'a> {
+    title: Cow<'a, str>,
+    measured: Size,
+}
+
+#[cfg(not(feature = "engine"))]
+impl<M> crate::view::engine::ANode<M> for SubHeader<'_> {}
+impl<M> Node<M> for SubHeader<'_> {
     fn measure(&mut self, available: Size) {
-        // A heading's own line, not a list row — see
-        // `ThemeMetric::SubHeaderHeight`.
-        self.header_height = Theme::metric(ThemeMetric::SubHeaderHeight);
-        let gap = Section::<M>::gap();
-
-        let remaining = (available.height - self.header_height - gap).max(0);
-        self.content.measure(Size::new(available.width, remaining));
-
-        self.measured = Size::new(
-            available.width,
-            self.header_height + gap + self.content.size().height,
-        );
+        let height = Theme::metric(ThemeMetric::SubHeaderHeight);
+        self.measured = Size::exact(available.width, height);
     }
 
     fn size(&self) -> Size {
@@ -77,18 +69,14 @@ impl<M> View<M> for Section<M> {
     }
 
     fn render(&self, origin: Point) {
-        crate::describe!("group", Rect { origin, size: self.measured }, &self.title, "role" => "section");
-        Theme::draw_sub_header(
-            Rect::new(origin.x, origin.y, self.measured.width, self.header_height),
-            &self.title,
-            None,
-        );
-
-        self.content.render(self.content_origin(origin));
+        let rect = Rect {
+            origin,
+            size: self.measured,
+        };
+        Theme::draw_sub_header(rect, &self.title, None);
     }
+}
 
-    fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
-        let at = self.content_origin(origin);
-        self.content.interactions(at, out);
-    }
+impl<M> View<M> for SubHeader<'_> {
+    crate::view::primitive!(M);
 }

@@ -1,11 +1,11 @@
 //! A dialog offering a list of choices.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Renderer, Theme};
-use crate::view::{InputMask, Interactions, Scrim, Trigger, View};
+use crate::view::{InputMask, Interactions, Node, Scrim, Trigger, View};
 
 /// A centred dialog offering a list of options, drawn by the host's theme so
 /// it matches the host's own dialogs.
@@ -33,9 +33,9 @@ use crate::view::{InputMask, Interactions, Scrim, Trigger, View};
 ///     .on_select(Msg::Chose)
 ///     .on_dismiss(Msg::Dismiss);
 /// ```
-pub struct Modal<M> {
-    title: String,
-    options: Vec<String>,
+pub struct Modal<'a, M> {
+    title: Cow<'a, str>,
+    options: Vec<Cow<'a, str>>,
     selected: usize,
     scrim: Scrim,
     /// Set by [`on_select`](Modal::on_select); without one the dialog still
@@ -51,10 +51,10 @@ pub struct Modal<M> {
     measured: Size,
 }
 
-impl<M: Clone> Modal<M> {
+impl<'a, M: Clone> Modal<'a, M> {
     /// A dialog titled `title` offering `options`, the first selected.
-    pub fn new<S: Into<String>>(
-        title: impl Into<String>,
+    pub fn new<S: Into<Cow<'a, str>>>(
+        title: impl Into<Cow<'a, str>>,
         options: impl IntoIterator<Item = S>,
     ) -> Self {
         Modal {
@@ -71,8 +71,8 @@ impl<M: Clone> Modal<M> {
 
     /// A dialog for choosing one value from several, the same dialog as
     /// [`new`](Modal::new) under a name that reads better at a settings row.
-    pub fn picker<S: Into<String>>(
-        title: impl Into<String>,
+    pub fn picker<S: Into<Cow<'a, str>>>(
+        title: impl Into<Cow<'a, str>>,
         options: impl IntoIterator<Item = S>,
     ) -> Self {
         Self::new(title, options)
@@ -80,8 +80,8 @@ impl<M: Clone> Modal<M> {
 
     /// A yes/no question, opening with focus on the first of `choices`, so the
     /// confirming one goes first.
-    pub fn confirm<S: Into<String>>(
-        title: impl Into<String>,
+    pub fn confirm<S: Into<Cow<'a, str>>>(
+        title: impl Into<Cow<'a, str>>,
         choices: impl IntoIterator<Item = S>,
     ) -> Self {
         Self::new(title, choices)
@@ -128,6 +128,19 @@ impl<M: Clone> Modal<M> {
         self.options.is_empty()
     }
 
+    /// Which dialog this is, for the runtime to tell it from one that takes
+    /// its place: its title and options, hashed (FNV-1a), each ended by a
+    /// byte no text holds. Never 0, which means "not said".
+    fn identity(&self) -> u32 {
+        let texts = core::iter::once(&self.title).chain(&self.options);
+        let hash = texts
+            .flat_map(|text| text.bytes().chain(core::iter::once(0xff)))
+            .fold(0x811c_9dc5_u32, |hash, byte| {
+                (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+            });
+        hash.max(1)
+    }
+
     /// The option the theme should highlight: whichever holds focus, falling
     /// back to the value the screen said was current.
     fn highlighted(&self) -> i32 {
@@ -143,14 +156,16 @@ impl<M: Clone> Modal<M> {
     fn row_rect(&self, index: usize) -> Option<Rect> {
         Theme::option_popup_row_rect(
             &self.title,
-            &|i| self.options.get(i).map(String::as_str),
+            &|index| self.options.get(index).map(|option| &**option),
             self.options.len(),
             index,
         )
     }
 }
 
-impl<M: Clone> View<M> for Modal<M> {
+#[cfg(not(feature = "engine"))]
+impl<M: Clone> crate::view::engine::ANode<M> for Modal<'_, M> {}
+impl<M: Clone> Node<M> for Modal<'_, M> {
     fn measure(&mut self, available: Size) {
         // The theme centres the dialog and sizes it to its content, so the
         // widget occupies the whole area as far as layout is concerned.
@@ -175,7 +190,7 @@ impl<M: Clone> View<M> for Modal<M> {
 
         Theme::draw_option_popup(
             &self.title,
-            &|i| self.options.get(i).map(String::as_str),
+            &|index| self.options.get(index).map(|option| &**option),
             self.options.len(),
             self.highlighted(),
         );
@@ -191,6 +206,7 @@ impl<M: Clone> View<M> for Modal<M> {
         // the value already chosen. This happens even with no `on_select`: a
         // dialog with no outcome must still not let input through to the list.
         out.capture(self.selected);
+        out.identify_capture(self.identity());
         if let Some(message) = &self.dismiss {
             out.dismiss_with(message.clone());
         }
@@ -207,4 +223,8 @@ impl<M: Clone> View<M> for Modal<M> {
             }
         }
     }
+}
+
+impl<M: Clone> View<M> for Modal<'_, M> {
+    crate::view::primitive!(M);
 }

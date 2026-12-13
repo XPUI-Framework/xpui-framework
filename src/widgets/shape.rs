@@ -3,8 +3,8 @@
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Ink, Renderer, Shape};
-use crate::layout::UNBOUNDED;
-use crate::view::View;
+use crate::layout::INFINITY;
+use crate::view::{Node, Stacking, View};
 
 /// How a shape view paints, and the size it took.
 struct Painted {
@@ -28,11 +28,7 @@ impl Painted {
         // Greedy, as a shape is: it takes what it is offered, and nothing of
         // an unbounded axis.
         let take = |extent: i32| {
-            if extent >= UNBOUNDED {
-                0
-            } else {
-                extent.max(0)
-            }
+            if extent >= INFINITY { 0 } else { extent.max(0) }
         };
         self.measured = Size::new(take(available.width), take(available.height));
     }
@@ -45,6 +41,10 @@ impl Painted {
             self.measured.height,
         );
         crate::describe!("image", rect, "", "of" => "shape");
+        // A shape with no area has nothing to paint.
+        if rect.size.is_empty() {
+            return;
+        }
         match self.stroke {
             Some(width) => Renderer::stroke_shape(rect, self.shape, width, self.ink),
             None => Renderer::fill_shape(rect, self.shape, self.ink),
@@ -78,7 +78,9 @@ macro_rules! shape_view {
             }
         }
 
-        impl<M> View<M> for $name {
+        #[cfg(not(feature = "engine"))]
+        impl<M> crate::view::engine::ANode<M> for $name {}
+        impl<M> Node<M> for $name {
             fn measure(&mut self, available: Size) {
                 self.0.measure(available);
             }
@@ -91,9 +93,14 @@ macro_rules! shape_view {
                 self.0.render(origin);
             }
 
-            fn is_flexible(&self) -> bool {
-                true
+            fn stacking(&self) -> Stacking {
+                Stacking::FLEXIBLE
             }
+        }
+
+
+        impl<M> View<M> for $name {
+            crate::view::primitive!(M);
         }
     };
 }
@@ -106,9 +113,10 @@ shape_view!(
     /// [`background`](crate::Modifiers::background).
     ///
     /// ```rust
-    /// # use xpui::{Ink, Modifiers, Rectangle};
+    /// # use xpui::prelude::*;
+    /// # use xpui::Rectangle;
     /// # xpui::testing::install();
-    /// Modifiers::<()>::frame(Rectangle::new().fill(Ink::Grey), 40, 8);
+    /// Modifiers::<()>::frame(Rectangle::new().fill(Ink::Grey), NATURAL.width(40).height(8));
     /// ```
     Rectangle,
     "the rectangle"
@@ -180,7 +188,7 @@ mod tests {
     use super::*;
     use crate::testing;
 
-    fn drawn(view: &mut impl View<()>, available: Size) -> Vec<String> {
+    fn drawn(view: &mut impl Node<()>, available: Size) -> Vec<String> {
         testing::install();
         testing::reset();
         view.measure(available);
@@ -195,7 +203,7 @@ mod tests {
             drawn(&mut capsule, Size::new(40, 12)),
             ["shape       (2,3 40x12) capsule fill"]
         );
-        assert!(View::<()>::is_flexible(&capsule));
+        assert!(Node::<()>::stacking(&capsule).flexible);
     }
 
     #[test]
@@ -212,10 +220,15 @@ mod tests {
         );
     }
 
+    /// An unbounded axis takes nothing, and a shape with no area paints
+    /// nothing either: no fill of a zero-tall rectangle reaches the host.
     #[test]
     fn an_unbounded_axis_takes_nothing() {
         let mut bar = Rectangle::new();
-        drawn(&mut bar, Size::new(30, UNBOUNDED));
-        assert_eq!(View::<()>::size(&bar), Size::new(30, 0));
+        let ops = drawn(&mut bar, Size::new(30, INFINITY));
+        assert_eq!(Node::<()>::size(&bar), Size::new(30, 0));
+        assert!(ops.is_empty(), "{ops:?}");
+        let mut ring = Circle::new().stroke(2);
+        assert!(drawn(&mut ring, Size::new(0, 20)).is_empty());
     }
 }

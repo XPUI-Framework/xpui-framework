@@ -17,14 +17,14 @@ from nothing. This page is what each piece does.
 | [`ListRow`](#listrow) | One row: a title, and optionally a subtitle beneath it and a value on the right. |
 | [`list!`](#list-1) | A themed list. |
 | [`Section`](#section) | A heading with content beneath it, for splitting a screen into groups. |
-| [`Divider`](#divider) | A one-pixel line spanning the width it is given, for separating sections. |
+| [`Divider`](#divider) | A line for separating sections, across in a `VStack`, down in an `HStack`. |
 
 ## `List`
 
 A themed, selectable list filling the space it is given.
 
 ```text
-pub struct List<M>
+pub struct List<'a, M>
 ```
 
 `M` is the screen's message type: what a row sends when it is tapped.
@@ -45,6 +45,12 @@ message is a read-out: drawn, and never focused.
 several lists can share one screen, one per [`Section`](#section). Rows that do
 not fit are neither drawn nor focusable. Put a list longer than the panel in a
 `ScrollView`, which keeps the focused row in sight.
+
+**A list as long as its data** is `List::from` over a
+[`ForEach`](stacks.md#foreach): `List::from(ForEach::new(0..count, |index|
+row(index)))`. In a `ScrollView` it makes only the rows in sight, one at a
+time, so its memory is one row's however many it has; Up, Down and the page
+keys reach every row as in a list built with `push`.
 
 > [!NOTE]
 > When any row has a subtitle, every row in the list uses the theme's taller
@@ -127,7 +133,7 @@ pub fn new() -> Self
 Adds a row at the end.
 
 ```text
-pub fn push(self, row: ListRow<M>) -> Self
+pub fn push(self, row: ListRow<'a, M>) -> Self
 ```
 
 #### `List::extend`
@@ -135,7 +141,7 @@ pub fn push(self, row: ListRow<M>) -> Self
 Adds every row of `rows`, in order.
 
 ```text
-pub fn extend(self, rows: impl IntoIterator<Item = ListRow<M>>) -> Self
+pub fn extend(self, rows: impl IntoIterator<Item = ListRow<'a, M>>) -> Self
 ```
 
 ### Highlighting
@@ -181,7 +187,7 @@ pub fn is_empty(&self) -> bool
 One row: a title, and optionally a subtitle beneath it and a value on the right.
 
 ```text
-pub struct ListRow<M>
+pub struct ListRow<'a, M>
 ```
 
 ![Four rows: Wi-Fi with the subtitle Home network, Sleep after reading 5 min, Hyphenation reading On, and Firmware reading 1.4.2](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/lists_rows.png)
@@ -226,7 +232,7 @@ assert_eq!(list.len(), 4);
 A one-line row reading `title`, with no message.
 
 ```text
-pub fn new(title: impl Into<String>) -> Self
+pub fn new(title: impl Into<Cow<'a, str>>) -> Self
 ```
 
 #### `ListRow::toggle`
@@ -234,7 +240,7 @@ pub fn new(title: impl Into<String>) -> Self
 A boolean setting: a row whose value reads as one of two words.
 
 ```text
-pub fn toggle(title: impl Into<String>, on: bool, on_label: impl Into<String>, off_label: impl Into<String>) -> Self
+pub fn toggle(title: impl Into<Cow<'a, str>>, on: bool, on_label: impl Into<Cow<'a, str>>, off_label: impl Into<Cow<'a, str>>) -> Self
 ```
 
 | Parameter | Meaning |
@@ -261,7 +267,7 @@ that only says "toggle" undoes itself if it is applied twice.
 Secondary text below the title.
 
 ```text
-pub fn subtitle(self, subtitle: impl Into<String>) -> Self
+pub fn subtitle(self, subtitle: impl Into<Cow<'a, str>>) -> Self
 ```
 
 Every row in the list gets taller when any row has one.
@@ -271,7 +277,7 @@ Every row in the list gets taller when any row has one.
 Right-aligned text, for the current setting of an option row.
 
 ```text
-pub fn value(self, value: impl Into<String>) -> Self
+pub fn value(self, value: impl Into<Cow<'a, str>>) -> Self
 ```
 
 ### Interaction
@@ -335,7 +341,7 @@ assert_eq!(list.len(), 2);
 A heading with content beneath it, for splitting a screen into groups.
 
 ```text
-pub struct Section<M>
+pub struct Section<'a, M>
 ```
 
 ![Two sections, Display and Power, each a heading with a rule and a one-row list beneath it](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/lists_section.png)
@@ -373,12 +379,12 @@ let screen: VStack<Msg> = vstack![16;
 `content` under a heading reading `title`.
 
 ```text
-pub fn new(title: impl Into<String>, content: impl View<M> + 'static) -> Self
+pub fn new(title: impl Into<Cow<'a, str>>, content: impl View<M> + 'a) -> Self
 ```
 
 ## `Divider`
 
-A line spanning the width it is given, for separating sections.
+A line for separating sections, as SwiftUI's: across in a [`VStack`](stacks.md#vstack) or outside any stack, down in an [`HStack`](stacks.md#hstack), spanning the length it is offered.
 
 ```text
 pub struct Divider
@@ -386,21 +392,44 @@ pub struct Divider
 
 ![Wi-Fi and Bluetooth separated by a one-pixel rule](https://raw.githubusercontent.com/XPUI-Framework/xpui-gallery/main/gallery/tests/screenshots/reference/lists_divider.png)
 
-A divider is one pixel tall and as wide as its parent offers. It carries no
-message type of its own, so it sits in any stack, and it is `Default`.
+A divider runs the way the stack round it does not: across a `VStack`, or
+outside any stack, as wide as its parent offers; down an `HStack`, as tall as
+the row is offered. It is one pixel thick unless a frame round it fixes the
+size across the rule, as SwiftUI's `Divider().frame(height: 2)` does. It
+takes its message type from the stack it sits in, and it is `Default`. The
+rule under a screen's bar is the screen's.
+
+| Draws | Written |
+|---|---|
+| A one-pixel rule across, between `a` and `b`. | `vstack![8; a, Divider::new(), b]` |
+| A one-pixel rule down, between `a` and `b`. | `hstack![8; a, Divider::new(), b]` |
+| A rule across, 3 pixels thick. | `Divider::new().frame(NATURAL.height(3))` in a `VStack` |
+| A rule down, 2 pixels thick. | `Divider::new().frame(NATURAL.width(2))` in an `HStack` |
+| One pixel: a least or a most fixes nothing. | `Divider::new().frame(NATURAL.min_height(3))` |
+
+The nearest frame decides, up to the stack the divider is in: a modifier
+between them, such as `.describe(…)`, changes nothing, and a stack between them
+ends the frame's reach. A frame fixes an axis with a fixed size, or with a
+least equal to its most.
 
 ```rust
-use xpui::{Divider, Text, VStack, vstack};
+use xpui::{Divider, Ink, Modifiers, NATURAL, Text, VStack, hstack, vstack};
 
 # xpui::testing::install();
-let group: VStack<()> = vstack![8; Text::new("Wi-Fi"), Divider::new(), Text::new("Bluetooth")];
+let group: VStack<()> = vstack![8;
+    Text::new("Wi-Fi"),
+    Divider::new(),
+    Text::new("Bluetooth"),
+    Divider::new().ink(Ink::Grey).frame(NATURAL.height(2)),
+    hstack![8; Text::new("Left"), Divider::new(), Text::new("Right")],
+];
 ```
 
 ### Creating a divider
 
 #### `Divider::new`
 
-A rule across the width it is given.
+A one-pixel rule, across or down as the stack round it runs.
 
 ```text
 pub fn new() -> Self
@@ -410,22 +439,6 @@ pub fn new() -> Self
 
 ### Divider options
 
-#### `Divider::vertical`
-
-A rule down the height it is given, rather than across.
-
-```text
-pub fn vertical(mut self) -> Self
-```
-
-#### `Divider::thickness`
-
-The rule's width in pixels; 1 unless this is called.
-
-```text
-pub fn thickness(mut self, pixels: i32) -> Self
-```
-
 #### `Divider::ink`
 
 The rule's ink; `Ink::Grey` is a dithered rule.
@@ -434,10 +447,3 @@ The rule's ink; `Ink::Grey` is a dithered rule.
 pub fn ink(mut self, ink: Ink) -> Self
 ```
 
-#### `Divider::full_bleed`
-
-Runs the rule across the whole panel, past the margins its parent keeps; a vertical rule is unaffected.
-
-```text
-pub fn full_bleed(mut self) -> Self
-```

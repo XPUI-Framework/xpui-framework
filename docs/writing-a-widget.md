@@ -1,15 +1,25 @@
 # Writing a widget
 
-A widget is any type that implements [`View`](../src/view/mod.rs). There are
-three required methods and a few optional ones with sensible defaults.
+This is for XPUI itself. An application writes components, each a
+[`View`](../src/view/mod.rs) with a `body`:
+[writing a component](writing-a-component.md) is that guide. A widget here
+is a primitive: a node that draws through the renderer or places its
+children by geometry. Outside the crate the node cannot be named, so every
+example below compiles only with the `engine` feature. What a node declares,
+`Interactions` and the `Trigger` each entry fires, is the engine's too: at
+the crate root with `engine`, and in `xpui::testing`, where the examples
+import them from, for tests. There are three required methods and a few
+optional ones with sensible defaults.
 
 ## The three you must write
 
 ```rust
+# #[cfg(feature = "engine")] {
 # use xpui::{Point, Rect, Renderer, Size, View};
+# use xpui::testing::Node;
 # #[derive(Default)]
 # struct Underline { measured: Size }
-impl<M> View<M> for Underline {
+impl<M> Node<M> for Underline {
     fn measure(&mut self, available: Size) {
         // How big do you want to be, given this much room?
         self.measured = Size::new(available.width, 2);
@@ -25,6 +35,7 @@ impl<M> View<M> for Underline {
         Renderer::fill_rect(Rect { origin, size: self.measured }, true);
     }
 }
+# }
 ```
 
 `measure` and `size` are separate because a parent needs to ask twice: once to
@@ -53,9 +64,12 @@ screen.
 Add `interactions` and declare a rectangle:
 
 ```rust
-# use xpui::{InputMask, Interactions, Point, Rect, Size, Trigger, View};
+# #[cfg(feature = "engine")] {
+# use xpui::{InputMask, Point, Rect, Size, View};
+# use xpui::testing::{Interactions, Trigger};
+# use xpui::testing::Node;
 # struct Underline<M> { measured: Size, message: Option<M> }
-# impl<M: Clone> View<M> for Underline<M> {
+# impl<M: Clone> Node<M> for Underline<M> {
 #     fn measure(&mut self, available: Size) { self.measured = Size::new(available.width, 2); }
 #     fn size(&self) -> Size { self.measured }
 #     fn render(&self, _origin: Point) {}
@@ -67,6 +81,7 @@ fn interactions(&mut self, origin: Point, out: &mut Interactions<M>) {
         Trigger::Message(message),
     );
 }
+# }
 # }
 ```
 
@@ -91,8 +106,8 @@ a second, smaller rect for `TAP`/`DRAG` if a finger should only land on part of
 it. `Slider` does both; it did not always, which is how this is known.
 
 If your control is small, you do not need to grow it for fingers — `Tappable`
-already widens an undersized hit area to the theme's minimum. Wrap it rather
-than duplicating that logic.
+already widens an undersized hit area to the theme's minimum, over room no
+other control drew in. Wrap it rather than duplicating that logic.
 
 ## Reporting a value
 
@@ -100,15 +115,16 @@ For anything continuous, do not send one message per pixel. Declare a `Trigger`
 that carries the arithmetic instead:
 
 ```rust
-# use xpui::Trigger;
+# use xpui::Reading;
+# use xpui::testing::Trigger;
 # #[derive(Clone, Copy)]
 # enum Msg { Set(i32), Nudge(i32) }
-# let reading = 40;
+let reading = Reading { value: 40, max: 100 };
 # let _: [Trigger<Msg>; 2] = [
 // absolute, from a position
-Trigger::Value { make: Msg::Set, max: 100, value: reading },
+Trigger::value(Msg::Set, reading),
 // relative, -1 / +1
-Trigger::Step { make: Msg::Nudge, set: Some(Msg::Set), max: 100, value: reading },
+Trigger::step(Msg::Nudge, Some(Msg::Set), reading),
 # ];
 ```
 
@@ -135,33 +151,56 @@ the panel never showed.
 
 ## The optional methods
 
-- `is_flexible()` — return `true` to absorb leftover space along the stacking
-  axis. `Spacer` and `Flexible` do.
-- `contributes_cross_size()` — return `false` if your measured size should not
-  make the parent grow *across* the stacking axis. Only `Spacer` says no, and
-  the reason is written down at the trait: a spacer records the full extent it
-  was offered, so counting it made rows as tall as the screen.
+- `stacking()` — how your view takes part in a stack's layout: a
+  `Stacking`, `Stacking::FIXED` unless you say otherwise. Its `flexible` is
+  `true` to absorb leftover space along the stacking axis, as `Spacer` and
+  `Flexible` do; its `counts_across` is `false` if your measured size should
+  not make the parent grow *across* the axis. Only `Spacer` says no, and the
+  reason is written down at the type: a spacer records the full extent it was
+  offered, so counting it made rows as tall as the screen.
 
-Most widgets need neither.
+Most widgets need neither. The trait has hidden methods as well
+(`into_box`, `into_children`, `take_many`): XPUI's own choosing and
+spreading nodes use them, an `Either` or `Option` boxing only the branch it
+chose. Their defaults are right for any node you write; leave them.
 
 ## Compose before you implement
 
-Many widgets are arrangements of existing ones and need no `View` impl of their
-own. [`Toggle`](../src/widgets/toggle.rs) is a `ListRow`.
-[`IconToggle`](../src/widgets/icon_toggle.rs) is an `Icon` in a `Frame`. Reach
-for a new `View` implementation only when you genuinely need to control
-measurement or painting.
+A primitive only draws through the renderer or places children by geometry;
+everything else is a `View` with a body. Most widgets are arrangements of
+existing ones: [`Toggle`](../src/widgets/toggle.rs) is a `ListRow`, and
+[`Button`](../src/widgets/controls/push_button.rs) is text, a background
+and a tap. Write a node only when nothing composed can draw it.
+
+Composing keeps your widget in step with the modifiers round it, which a
+node of your own does not see:
+
+- **`.line_width(width)`** reaches lines that set no width: a
+  [`Path`](reference/shapes.md#path) with no `.stroke`, a bar button's glyph.
+  A line your node draws through the renderer is as wide as it says.
+- **`.border(width)`** restyles the outline at a view's bounds: a
+  `background` drawn with `Paint::Stroke`, a group box's, a badge's. XPUI's
+  stacks, paddings and frames end its reach; a node of yours does not, so a
+  `.border` round it is taken by the first such outline among its children,
+  wherever the node places that child. Wrap a moved child in a `.padding` or
+  a `.frame` to end the reach there.
+- **A [`Divider`](reference/lists.md#divider)** runs across or down by the
+  nearest stack, and takes its thickness from the nearest frame. A node that
+  measures a divider itself passes on what the stack and frame round the node
+  said: put the divider in a stack of its own to choose.
 
 ## Testing it
 
 Install the fake host and assert on geometry — no hardware, no simulator:
 
 ```rust
+# #[cfg(feature = "engine")] {
 # use xpui::{Point, Size, View};
+# use xpui::testing::Node;
 # #[derive(Default)]
 # struct Underline { measured: Size }
 # impl Underline { fn new() -> Self { Underline::default() } }
-# impl<M> View<M> for Underline {
+# impl<M> Node<M> for Underline {
 #     fn measure(&mut self, available: Size) { self.measured = Size::new(available.width, 2); }
 #     fn size(&self) -> Size { self.measured }
 #     fn render(&self, _origin: Point) {}
@@ -169,16 +208,17 @@ Install the fake host and assert on geometry — no hardware, no simulator:
 xpui::testing::install();
 
 let mut widget = Underline::new();
-View::<()>::measure(&mut widget, Size::new(200, 60));
-assert_eq!(View::<()>::size(&widget).height, 2);
+Node::<()>::measure(&mut widget, Size::new(200, 60));
+assert_eq!(Node::<()>::size(&widget).height, 2);
+# }
 ```
 
-`Underline` is a `View<M>` for *every* `M`, so both calls have to say which one
+`Underline` is a `Node<M>` for *every* `M`, so both calls have to say which one
 they mean. It makes no difference to a widget that sends no messages, and `()`
 is the usual choice.
 
-The fake also records what was drawn, so you can assert a slider painted a
-dithered track before a solid fill. See
+The fake also records what was drawn, so you can assert that a slider handed
+its bounds and value to the theme and painted nothing of its own. See
 [`tests/widgets.rs`](../tests/widgets.rs) for the existing ones.
 
 **Check your test can fail.** Break the widget on purpose and confirm the test

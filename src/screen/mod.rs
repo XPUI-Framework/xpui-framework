@@ -4,12 +4,12 @@
 mod navigation;
 mod overlay;
 
-pub use navigation::NavigationScreen;
-pub(crate) use navigation::link_back_arrow;
+pub use navigation::{HintMode, NavigationScreen};
+pub(crate) use navigation::{bar_reach, content_area, link_back_arrow, link_network_sign};
 pub use overlay::OverlayPanel;
 
 use crate::geometry::Point;
-use crate::host::{Button, SwipeDir};
+use crate::host::{Key, SwipeDir};
 use crate::view::View;
 
 mod driver;
@@ -18,12 +18,13 @@ mod runtime;
 
 pub use driver::Driver;
 pub use runtime::Runtime;
+pub(crate) use runtime::{Holds, Rules, Scrolls};
 
 /// A page of the interface: its state, what it looks like, and how a message
 /// changes it.
 ///
 /// ```rust
-/// # use xpui::{Screen, Slider, Toggle, View, vstack};
+/// # use xpui::{Reading, Screen, Slider, Toggle, View, vstack};
 /// # struct Panel { on: bool, brightness: i32 }
 /// #[derive(Clone, Copy)]
 /// enum Msg { Toggle(bool), Brightness(i32) }
@@ -34,7 +35,7 @@ pub use runtime::Runtime;
 ///     fn body(&self) -> impl View<Msg> {
 ///         vstack![12;
 ///             Toggle::new("Frontlight", self.on, "On", "Off").on_change(Msg::Toggle),
-///             Slider::new(self.brightness, 100).on_change(Msg::Brightness),
+///             Slider::new(Reading { value: self.brightness, max: 100 }).on_change(Msg::Brightness),
 ///         ]
 ///     }
 ///
@@ -55,10 +56,17 @@ pub trait Screen {
 
     /// Describes the screen.
     ///
-    /// A pure function of `self` — no device writes.
+    /// What a screen shows is a function of its state alone. State changes
+    /// only in [`update`](Screen::update) and the lifecycle hooks (`on_enter`,
+    /// `on_cover`, `on_uncover`), so a body reads its fields and nothing else:
+    /// no clock, no file, no device. Time arrives as a message from
+    /// [`tick`](Screen::tick): read [`millis`](crate::millis) there or in
+    /// `update`, never here. A `Cell` or `RefCell` the body writes through
+    /// `&self` breaks the rule by the side door. Under `testing`, a tree that
+    /// changes with no update between two builds panics.
     ///
     /// Called once per paint and once per frame that carries input. Built
-    /// fresh rather than stored because `loop_` and `render` may run on
+    /// fresh rather than stored because `run_loop` and `render` may run on
     /// different tasks with no lock between them: a stored tree is one task
     /// walking what the other is replacing.
     fn body(&self) -> impl View<Self::Message>;
@@ -74,11 +82,11 @@ pub trait Screen {
     /// Return a message to consume it.
     ///
     /// Consulted **first**, so a screen that wants Up/Down for something other
-    /// than moving focus simply says so. Every [`Button`] is offered, the ones
+    /// than moving focus simply says so. Every [`Key`] is offered, the ones
     /// the runtime has no meaning for included, and the system back gesture
-    /// arrives as [`Button::Back`]. Auto-repeat applies to whatever is claimed
+    /// arrives as [`Key::Back`]. Auto-repeat applies to whatever is claimed
     /// here.
-    fn on_key(&self, key: Button) -> Option<Self::Message> {
+    fn on_key(&self, key: Key) -> Option<Self::Message> {
         let _ = key;
         None
     }
@@ -88,8 +96,11 @@ pub trait Screen {
     /// Return a message to consume it.
     ///
     /// Consulted **first**, so a screen that pages on a swipe — a reader, say —
-    /// simply claims it and the runtime does not move focus.
-    fn on_swipe(&self, _direction: SwipeDir) -> Option<Self::Message> {
+    /// simply claims it and the runtime does not move focus. Unclaimed, a
+    /// vertical swipe turns a [`ScrollView`](crate::ScrollView)'s page, or,
+    /// on a screen with nothing that scrolls, moves focus by one control.
+    fn on_swipe(&self, direction: SwipeDir) -> Option<Self::Message> {
+        let _ = direction;
         None
     }
 
@@ -127,23 +138,44 @@ pub trait Screen {
         None
     }
 
-    /// A frame happened.
+    /// A frame happened: return a message if something the screen waits on
+    /// arrived.
     ///
-    /// Called once per frame, before any input is considered, and on frames
-    /// where nothing arrived at all — which is the point: a countdown, an
-    /// auto-refresh, an action held back for a second press have nowhere else
-    /// to notice a deadline passed. No argument on purpose; a screen that
-    /// wants the time asks the clock. Ask for a repaint if something changed.
-    fn tick(&mut self) {}
+    /// Called once per frame, before any input is considered: a countdown,
+    /// an auto-refresh, a reply from the network, an action held back for a
+    /// second press have nowhere else to notice. No argument on purpose; a
+    /// screen that wants the time asks the clock. A message returned here
+    /// goes to [`update`](Screen::update) like a tap's, and the screen is
+    /// repainted, so a change of state never needs a repaint asked for.
+    ///
+    /// Return `Some` once per arrival: `update` clears what arrived, so the
+    /// next frame returns `None`. Frames come at the backend's cadence: a
+    /// firmware's loop runs one each turn; dessen has no timer, so a dessen
+    /// app runs one per event and one straight after each that repainted, so
+    /// a screen can show "Connecting" before `tick` hands over the call.
+    fn tick(&self) -> Option<Self::Message> {
+        None
+    }
 
-    /// The screen was pushed, before its first frame.
-    ///
-    /// A screen uncovered by a pop is not told.
+    /// The screen was pushed, before its first frame. A pop that shows it
+    /// again calls [`on_uncover`](Screen::on_uncover) instead.
     fn on_enter(&mut self) {}
 
-    /// The screen is being popped.
+    /// A screen pushed over this one hides it: let go of what can be built
+    /// again, such as a feed's page, so a stack many screens deep need not
+    /// hold them all. An overlay hides nothing and does not cover; a screen
+    /// replacing the one above changes nothing beneath. On a firmware that
+    /// owns the stack itself (fui), only the firmware can say, and it does not.
+    fn on_cover(&mut self) {}
+
+    /// The screen over this one was popped and this one shows again: build
+    /// what [`on_cover`](Screen::on_cover) let go, before the next frame.
     ///
-    /// A screen covered by a push is not told.
+    /// The popped screen is already dropped, so what it held is free.
+    fn on_uncover(&mut self) {}
+
+    /// The screen is being popped. A push that hides it calls
+    /// [`on_cover`](Screen::on_cover) instead.
     fn on_exit(&mut self) {}
 
     /// The system home gesture, offered to the screen on top.

@@ -22,15 +22,19 @@ it never works out how many rows fit.
 A row of destinations, one cell each: a `Label`, its icon over its title.
 
 ```text
-pub struct TabBar<M>
+pub struct TabBar<'a, M>
 ```
+
+While a cell holds the focus, the hint bar names the two keys that walk the
+cells Left and Right, in the host's words, where a list's say Up and Down; see
+[`NavigationScreen`](navigation.md#navigationscreen).
 
 #### `TabBar::new`
 
 A cell for each of `items`, with cell `selected` marked as showing.
 
 ```text
-pub fn new(items: impl IntoIterator<Item = Label>, selected: Option<usize>) -> Self
+pub fn new(items: impl IntoIterator<Item = Label<'a, M>>, selected: Option<usize>) -> Self where M: 'static,
 ```
 
 
@@ -43,13 +47,24 @@ Sends `on_select(index)` for a tap on, or Confirm in, cell `index`.
 pub fn on_select(mut self, on_select: fn(usize) -> M) -> Self
 ```
 
+#### `TabBar::on_touch`
+
+Sends `on_touch(index)` for cell `index`: [`on_select`](#tabbaron_select), under its old name.
+
+```text
+pub fn on_touch(self, on_touch: fn(usize) -> M) -> Self
+```
+
+**Deprecated: use `on_select`.** A tap selects, then acts, on
+every board, and the keys reach every cell, so the two are one.
+
 
 ## `PagedView`
 
 A column of views cut into pages that fit, one page at a time: books on a shelf, statistics, a log.
 
 ```text
-pub struct PagedView<M>
+pub struct PagedView<'a, M>
 ```
 
 Pages break between views, wherever the next one would not fit, so a screen
@@ -68,7 +83,7 @@ is drawn without its capsule. It says no words of its own: the page number,
 `items`, `spacing` apart, on the page `paging` says.
 
 ```text
-pub fn new<V: View<M> + 'static>(paging: Paging, spacing: i32, items: impl IntoIterator<Item = V>) -> Self
+pub fn new<V: View<M> + 'a>(paging: Paging, spacing: i32, items: impl IntoIterator<Item = V>) -> Self
 ```
 
 #### `PagedView::turns`
@@ -140,7 +155,7 @@ pub fn reset(&self)
 The empty state: an icon, a bold title, a message saying why, and the one thing to do about it. "No Books", "Copy books to the card to read them here.", Open Files.
 
 ```text
-pub struct ContentUnavailable<M>
+pub struct ContentUnavailable<'a, M>
 ```
 
 #### `ContentUnavailable::new`
@@ -148,7 +163,7 @@ pub struct ContentUnavailable<M>
 An empty state titled `title`, saying `message` under it: wrapped, centred, and left out when empty.
 
 ```text
-pub fn new(title: impl Into<String>, message: impl Into<String>) -> Self
+pub fn new(title: impl Into<Cow<'a, str>>, message: impl Into<Cow<'a, str>>) -> Self
 ```
 
 #### `ContentUnavailable::icon`
@@ -165,7 +180,7 @@ pub fn icon(mut self, icon: impl Into<IconRef>) -> Self
 The one thing to do about it, under the rest.
 
 ```text
-pub fn action(mut self, button: PushButton<M>) -> Self
+pub fn action(self, button: Button<'a, M>) -> Self where M: Clone + 'static,
 ```
 
 ## `LoadingView`
@@ -173,7 +188,7 @@ pub fn action(mut self, button: PushButton<M>) -> Self
 A message centred in the space it is offered, while something slow runs: "Making a puzzle…". Shown with `App::splash` before the first screen exists.
 
 ```text
-pub struct LoadingView
+pub struct LoadingView<'a>
 ```
 
 #### `LoadingView::new`
@@ -181,7 +196,7 @@ pub struct LoadingView
 A loading view saying `message`.
 
 ```text
-pub fn new(message: impl Into<String>) -> Self
+pub fn new(message: impl Into<Cow<'a, str>>) -> Self
 ```
 
 ## `StatusText`
@@ -189,7 +204,7 @@ pub fn new(message: impl Into<String>) -> Self
 A status line: "9:41 AM  87%", from whichever of the time and the charge the caller has, with anything else between them.
 
 ```text
-pub struct StatusText
+pub struct StatusText<'a>
 ```
 
 #### `StatusText::new`
@@ -213,7 +228,7 @@ pub fn clock(self, hour: u8, minute: u8, format: ClockFormat) -> Self
 `text` between the time and the charge.
 
 ```text
-pub fn middle(mut self, text: impl Into<String>) -> Self
+pub fn middle(mut self, text: impl Into<Cow<'a, str>>) -> Self
 ```
 
 #### `StatusText::battery`

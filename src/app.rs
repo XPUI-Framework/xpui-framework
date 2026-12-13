@@ -27,8 +27,8 @@
 //! ```
 //!
 //! [`Navigator`] is installed as a `&'static` and `App` needs `&mut self` to
-//! pump frames, so what the navigator writes lives in a leaked [`AppShell`]
-//! that `App` drains between frames. The same split keeps `finish()` — called
+//! pump frames, so what the navigator writes lives in a leaked shell
+//! that `App` drains between frames. The same split keeps `dismiss()` — called
 //! from inside a frame, while `App` holds `&mut` on the running screen — from
 //! popping the screen that is running.
 
@@ -40,13 +40,13 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::host::{self, Input, Navigator};
 use crate::screen::{Driver, Runtime, Screen};
 
+mod cover;
 mod splash;
 
 /// What the navigator writes and [`App`] reads, in its own allocation.
-pub struct AppShell {
+pub(crate) struct AppShell {
     finish: AtomicBool,
-    /// Only ever `store`d and `load`ed, never swapped — see `NEEDS_PAINT` in
-    /// `host::chrome`.
+    /// Only ever `store`d and `load`ed, never swapped: see `host::chrome`'s `NEEDS_PAINT`.
     pending: UnsafeCell<Option<Box<dyn Driver>>>,
     title: UnsafeCell<&'static str>,
     /// How many screens the stack holds.
@@ -100,7 +100,7 @@ impl Navigator for AppShell {
         unsafe { *self.title.get() }
     }
 
-    fn finish(&self) {
+    fn dismiss(&self) {
         self.finish.store(true, Ordering::Relaxed);
     }
 
@@ -134,6 +134,7 @@ enum Home {
 }
 
 /// A stack of screens, and the frame loop that drives the top one.
+#[doc = include_str!("app/app.md")]
 pub struct App {
     stack: Vec<Box<dyn Driver>>,
     shell: &'static AppShell,
@@ -156,6 +157,11 @@ impl App {
     /// call into it, it is one small allocation, and it lives as long as the
     /// program does anyway.
     pub fn new<S: Screen + 'static>(root: S) -> Self {
+        App::start(Box::new(Runtime::new(root)))
+    }
+
+    /// Starts an app driving `root`: a screen's runtime, or a splash.
+    fn start(root: Box<dyn Driver>) -> Self {
         let shell: &'static AppShell = Box::leak(Box::new(AppShell::new()));
         // Safety: nothing has rendered yet, and `App` is single-threaded.
         unsafe { host::install_navigator(shell) };
@@ -171,7 +177,7 @@ impl App {
         };
         // Not `push`: the root has nothing under it, and an app that never
         // pushes another screen then carries no back arrow.
-        app.push_driver(Box::new(Runtime::new(root)));
+        app.push_driver(root, true);
         app
     }
 
@@ -181,7 +187,7 @@ impl App {
     /// last screen finishing ends the app. A device does not: the stack
     /// emptying stops the frame loop, and a board that stops answering is
     /// indistinguishable from one that crashed. Declining the pop, rather than
-    /// withholding `Button::Back`, leaves the key's other two meanings — a
+    /// withholding `Key::Back`, leaves the key's other two meanings — a
     /// screen claiming it, an open edit cancelling with it — alone.
     pub fn keep_root(mut self) -> Self {
         self.keep_root = true;
@@ -195,10 +201,15 @@ impl App {
     /// [`render_if_dirty`](App::render_if_dirty).
     pub fn push<S: Screen + 'static>(&mut self, screen: S) {
         crate::screen::link_back_arrow();
-        self.push_driver(Box::new(Runtime::new(screen)));
+        self.push_driver(Box::new(Runtime::new(screen)), true);
     }
 
-    fn push_driver(&mut self, mut screen: Box<dyn Driver>) {
+    /// Pushes `screen`, covering what it hides first when `tell`: a screen
+    /// replacing the top one hides nothing new.
+    fn push_driver(&mut self, mut screen: Box<dyn Driver>, tell: bool) {
+        if tell {
+            self.cover_for(screen.is_overlay());
+        }
         self.shell.set_title(screen.title().unwrap_or(""));
         // The depth it will have, so `can_go_back` is right in `on_enter`.
         self.shell
@@ -213,7 +224,9 @@ impl App {
     ///
     /// The popped screen is returned to the caller rather than dropped here:
     /// its `Drop` may run screen code that calls back into the navigator, and
-    /// that must not happen while the stack is mid-edit.
+    /// that must not happen while the stack is mid-edit. The caller drops it
+    /// before what shows again is uncovered or a replacement enters, so what
+    /// it held is free for them.
     fn pop(&mut self) -> Option<Box<dyn Driver>> {
         let mut screen = self.stack.pop()?;
         self.shell.depth.store(self.stack.len(), Ordering::Relaxed);
@@ -279,7 +292,7 @@ impl App {
 
         // The borrow on the stack ends here, before anything can edit it.
         if let Some(top) = self.stack.last_mut() {
-            top.loop_();
+            top.run_loop();
         }
 
         // Order is pop-then-push, so a screen that finishes itself and opens a
@@ -298,12 +311,15 @@ impl App {
         // pop-then-push order the rest of this block exists to keep.
         let keep = self.is_root_kept() && next.is_none();
         let finished = (asked && !keep).then(|| self.pop()).flatten();
-        if let Some(next) = next {
-            self.push_driver(next);
-        }
-        // Last, so a screen's `Drop` cannot re-enter a stack still being
-        // edited. Anything it asks for now lands on the next frame.
+        let popped = finished.is_some();
+        let hid = finished.as_ref().is_some_and(|screen| !screen.is_overlay());
+        // After the stack edit, so a screen's `Drop` cannot re-enter it:
+        // anything it asks for lands on the next frame.
         drop(finished);
+        match next {
+            Some(next) => self.push_driver(next, !popped),
+            None => self.uncover_after(!hid),
+        }
     }
 
     /// Paints the top screen, and whatever it is transparent over.
@@ -375,6 +391,10 @@ impl App {
         while self.stack.len() > 1 {
             popped.extend(self.pop());
         }
+        // All gone before the root shows again; none, or only overlays, hid
+        // nothing.
+        let overlays = popped.iter().all(|screen| screen.is_overlay());
         drop(popped);
+        self.uncover_after(overlays);
     }
 }
