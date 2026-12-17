@@ -16,7 +16,7 @@ mod shown;
 
 pub use cancel::Cancelling;
 pub use shown::ShownPopup;
-pub(crate) use shown::painting;
+pub(crate) use shown::{is_up, painting};
 
 /// Across, between the panel's edge and the message.
 const MARGIN_X: i32 = 16;

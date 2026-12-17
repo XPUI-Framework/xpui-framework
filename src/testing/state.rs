@@ -37,6 +37,8 @@ thread_local! {
     pub(super) static METRIC: core::cell::Cell<[Option<i32>; METRICS]> = const { core::cell::Cell::new([None; METRICS]) };
     /// The panel, when a test gives one other than 480×800.
     pub(super) static PANEL: core::cell::Cell<Option<crate::geometry::Size>> = const { core::cell::Cell::new(None) };
+    /// Each rect the host was told the way back is at, in order.
+    pub(super) static BACK_BUTTONS: RefCell<Vec<crate::geometry::Rect>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn push(op: DrawOp) {
@@ -66,9 +68,11 @@ pub fn reset() {
     UNAVAILABLE_TEXT.with(|count| count.set(0));
     METRIC.with(|metric| metric.set([None; METRICS]));
     PANEL.with(|panel| panel.set(None));
+    BACK_BUTTONS.with(|rects| rects.borrow_mut().clear());
     crate::layout::clear_selection_style();
     crate::host::stray::clear();
     crate::host::network::clear();
+    crate::host::back_button::clear();
     crate::widgets::popup::painting();
     #[cfg(feature = "inspect")]
     super::reports::clear();
@@ -214,6 +218,18 @@ pub fn set_has_touchscreen(present: bool) {
 pub fn set_millis(value: u32) {
     after_read();
     NOW.with(|now| now.set(value));
+}
+
+/// Notes that the host was told the way back is at `rect`.
+pub(super) fn tell_back_button(rect: crate::geometry::Rect) {
+    BACK_BUTTONS.with(|rects| rects.borrow_mut().push(rect));
+}
+
+/// Each rect the host was told the way back is at since the last
+/// [`reset`], in order: an empty one for none.
+#[cfg(test)]
+pub(crate) fn back_buttons() -> Vec<crate::geometry::Rect> {
+    BACK_BUTTONS.with(|rects| rects.borrow().clone())
 }
 
 /// How many times a screen asked to be finished since the last [`reset`].

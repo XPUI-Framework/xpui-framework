@@ -1,7 +1,7 @@
 //! The input and the clock a [`Recorder`] passes through untouched.
 
 use super::Recorder;
-use crate::geometry::Point;
+use crate::geometry::{Point, Rect};
 use crate::host::{Clock, Host, InputSource, Key, SwipeDir};
 
 impl<H: Host + 'static> InputSource for Recorder<H> {
@@ -67,6 +67,12 @@ impl<H: Host + 'static> InputSource for Recorder<H> {
 
     fn swipe_moves_selection(&self) -> bool {
         self.inner.swipe_moves_selection()
+    }
+
+    /// Noted on its way through, as the fake notes it.
+    fn back_button(&self, rect: Rect) {
+        super::super::state::tell_back_button(rect);
+        self.inner.back_button(rect);
     }
 }
 

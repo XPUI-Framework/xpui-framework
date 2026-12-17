@@ -30,7 +30,6 @@ component's messages into a screen's, `.map`, is
 | Modifier | Wraps the view in | Effect |
 |---|---|---|
 | [`.on_tap(message)`](#modifierson_tap) | `Tappable` | A touch, and Confirm while focused, send `message`. |
-| [`.on_touch(message)`](#modifierson_touch) | `Tappable` | Deprecated: `.on_tap`, under its old name. |
 | [`.on_touch_back()`](#modifierson_touch_back) | `BackTap` | A touch acts as the Back key; the view stays out of the focus order. |
 | [`.default_focus()`](#modifiersdefault_focus) | — | The screen opens on this control, not its first; the first marked wins. |
 | [`.adjustable(make, reading)`](#modifiersadjustable) | `Adjustable` | One focus stop over the whole view; Left and Right send `make(value)`. |
@@ -126,17 +125,6 @@ fn on_tap(self, message: M) -> Tappable<impl Node<M>, M>
 The view becomes a focus stop, in the order the tree reads, so Up and Down reach
 it and a finger and a button produce the same message. The message is cloned
 each time it is sent, so it is a value, never a closure.
-
-#### `Modifiers::on_touch`
-
-Report a touch as `message`: [`on_tap`](#modifierson_tap), under its old name.
-
-```text
-fn on_touch(self, message: M) -> Tappable<impl Node<M>, M>
-```
-
-**Deprecated: use `on_tap`.** A tap selects, then acts, on every
-board, and the keys reach every control, so the two are one.
 
 #### `Modifiers::adjustable`
 

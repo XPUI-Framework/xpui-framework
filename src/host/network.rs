@@ -2,8 +2,7 @@
 //! request the backend knows of runs, a dot on for each report it gets.
 //!
 //! The backend says when a request starts and ends, round a call that
-//! blocks or across a download it follows, and the bar reads it as it
-//! paints. No frame runs while a call blocks, so the sign is drawn at once
+//! blocks, and the bar reads it as it paints. No frame runs while a call blocks, so the sign is drawn at once
 //! where the last bar painted kept room for it, and handed to the panel.
 //! An app that never says so links none of the sign's drawing: the bar
 //! draws it through what [`set_network_activity`] links.
@@ -17,7 +16,9 @@ use crate::host::{Renderer, Theme, ThemeMetric};
 /// `true` from idle draws the sign at once, where the bar on the panel keeps
 /// room for it, and hands it to the panel: a call that blocks follows, and
 /// no frame runs until it returns. It is drawn and refreshed once, however
-/// many calls follow before the next paint. `true` while in use is a report
+/// many calls follow before the next paint, and not at all under a
+/// [`Popup`](crate::Popup) on the panel, which already says what runs: on
+/// e-paper the sign would cost a refresh of its own. `true` while in use is a report
 /// of progress: the sign moves a step on at the next paint. `false` asks for
 /// a paint without it.
 ///
@@ -85,12 +86,12 @@ pub(crate) fn draw(x: i32, step: u32) {
 }
 
 /// Draws the sign on the panel now, on paper over what the last bar drew
-/// there, unless it is on the panel already or no bar was painted. Out of
-/// line: its frame is gone before the call that blocks.
+/// there, unless it is on the panel already, no bar was painted, or a popup
+/// is up. Out of line: its frame is gone before the call that blocks.
 #[inline(never)]
 fn draw_now() {
     let x = state::slot();
-    if x == i32::MIN || state::shown() {
+    if x == i32::MIN || state::shown() || crate::widgets::popup::is_up() {
         return;
     }
     Renderer::fill_rect(square(x), false);

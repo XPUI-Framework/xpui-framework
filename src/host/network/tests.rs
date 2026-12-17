@@ -124,6 +124,27 @@ fn from_idle_the_sign_is_drawn_and_refreshed_at_once_and_only_once() {
     assert_eq!(testing::refreshes(), 2, "a paint drew over it: again");
 }
 
+/// Under a popup on the panel, which says what runs already, the sign is
+/// neither drawn nor refreshed: on e-paper it would cost a refresh of its
+/// own. A paint takes the popup down, and the sign comes back.
+#[test]
+fn under_a_popup_the_sign_takes_no_refresh() {
+    fresh();
+    paint("Feed");
+    let shown = crate::Popup::new("Loading Cover").show();
+    let refreshed = testing::refreshes();
+    let from = testing::ops_log().len();
+    set_network_activity(true);
+    assert_eq!(testing::refreshes(), refreshed);
+    assert!(lines_from(from).is_empty());
+    set_network_activity(false);
+    drop(shown);
+    paint("Feed");
+    set_network_activity(true);
+    assert_eq!(testing::refreshes(), refreshed + 1, "no popup: at once");
+    set_network_activity(false);
+}
+
 /// With no bar painted since the last paint began, there is nowhere to put
 /// the sign: nothing is drawn, and the panel is not refreshed.
 #[test]

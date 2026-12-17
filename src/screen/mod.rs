@@ -5,7 +5,9 @@ mod navigation;
 mod overlay;
 
 pub use navigation::{HintMode, NavigationScreen};
-pub(crate) use navigation::{bar_reach, content_area, link_back_arrow, link_network_sign};
+pub(crate) use navigation::{
+    back_painted, bar_reach, content_area, link_back_arrow, link_network_sign,
+};
 pub use overlay::OverlayPanel;
 
 use crate::geometry::Point;

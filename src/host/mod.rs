@@ -36,6 +36,7 @@ macro_rules! drawing {
     };
 }
 
+pub(crate) mod back_button;
 mod canvas;
 pub(crate) mod chrome;
 mod clip;

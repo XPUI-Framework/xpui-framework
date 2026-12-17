@@ -13,7 +13,8 @@ use crate::host::{Font, Ink, Input, Renderer, ScreenChrome, Theme, ThemeMetric};
 use crate::layout::{CONTROL_SPACING, RING_REACH};
 use crate::widgets::{BackArrow, Paging};
 
-/// What draws the way back, once something in the app can push a screen.
+/// What draws the way back and tells the host where it is, once something
+/// in the app can push a screen.
 ///
 /// An app that never pushes one never shows the arrow, so it should not carry
 /// its code: the calls that push ([`present`](crate::host::present),
@@ -21,14 +22,29 @@ use crate::widgets::{BackArrow, Paging};
 /// link it here, and the bar draws through the pointer. Written and read from
 /// the one thread that runs frames.
 #[cfg(not(any(test, feature = "testing")))]
-static mut ARROW: Option<fn(Rect)> = None;
+static mut ARROW: Option<&'static Arrow> = None;
+
+/// The way back's code, linked as one.
+struct Arrow {
+    /// Draws the arrow in the square it is given, and notes the area a
+    /// finger reaches it across.
+    draw: fn(Rect, Rect),
+    /// Tells the host where the way back is, once a paint is done.
+    painted: fn(),
+}
+
+/// The way back, as the bar draws it on the installed host.
+static LINKED: Arrow = Arrow {
+    draw: arrow_on_host,
+    painted: crate::host::back_button::painted,
+};
 
 /// Links the back arrow into the app, for the bar of any screen pushed later.
 #[cfg(not(any(test, feature = "testing")))]
 pub(crate) fn link_back_arrow() {
     // Safety: frames run on one thread, and nothing holds a reference to the
     // static: it is written and read by value.
-    unsafe { ARROW = Some(arrow_on_host) }
+    unsafe { ARROW = Some(&LINKED) }
 }
 
 /// Tests run on many threads and draw pushed screens without pushing them:
@@ -37,14 +53,22 @@ pub(crate) fn link_back_arrow() {
 pub(crate) fn link_back_arrow() {}
 
 #[cfg(not(any(test, feature = "testing")))]
-fn back_arrow() -> Option<fn(Rect)> {
+fn back_arrow() -> Option<&'static Arrow> {
     // Safety: see `link_back_arrow`.
     unsafe { ARROW }
 }
 
 #[cfg(any(test, feature = "testing"))]
-fn back_arrow() -> Option<fn(Rect)> {
-    Some(arrow_on_host)
+fn back_arrow() -> Option<&'static Arrow> {
+    Some(&LINKED)
+}
+
+/// A paint is done: the host is told where the way back is now, in an app
+/// that links it.
+pub(crate) fn back_painted() {
+    if let Some(arrow) = back_arrow() {
+        (arrow.painted)();
+    }
 }
 
 /// What draws the network's sign, once the app has said the network is in
@@ -74,9 +98,11 @@ fn network_sign() -> Option<fn(i32, u32)> {
     Some(crate::host::network::draw)
 }
 
-/// The arrow the bar draws, on the installed host.
-fn arrow_on_host(rect: Rect) {
-    BackArrow::draw_on_host(rect, false);
+/// The arrow the bar draws in `square`, on the installed host, a finger
+/// reaching the way back across `area`.
+fn arrow_on_host(square: Rect, area: Rect) {
+    BackArrow::draw_on_host(square, false);
+    crate::host::back_button::drawn(area);
 }
 
 /// Between the arrow and the title, and before the toolbar.
@@ -239,11 +265,10 @@ impl Bar {
         if self.pushed {
             // The arrow and the title are one way back, reported as the
             // button a `BackButton` is.
-            crate::describe!("button",
-                Rect::new(x, band.y(), line + GAP + title_width, band.height()),
-                title, "role" => "back");
-            if let Some(draw) = back_arrow() {
-                draw(Rect::new(x, y, line, line));
+            let way_back = Rect::new(x, band.y(), line + GAP + title_width, band.height());
+            crate::describe!("button", way_back, title, "role" => "back");
+            if let Some(arrow) = back_arrow() {
+                (arrow.draw)(Rect::new(x, y, line, line), bar_reach(way_back));
             }
             x += line + GAP;
         }

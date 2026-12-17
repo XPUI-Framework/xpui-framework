@@ -11,7 +11,7 @@ use super::ops::{DrawOp, RectKind};
 use super::state::{
     CAN_GO_BACK, FINISHES, HAS_KEYS, HAS_LEFT_RIGHT_KEYS, HAS_TOUCHSCREEN, HELD, HOME_GESTURE,
     LONG, NOW, PRESENTS, PRESSED, REFRESHES, SWIPE, SWIPE_MOVES_SELECTION, UNAVAILABLE_TEXT,
-    mark_read, push,
+    mark_read, push, tell_back_button,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{
@@ -326,6 +326,10 @@ impl InputSource for TestHost {
 
     fn swipe_moves_selection(&self) -> bool {
         SWIPE_MOVES_SELECTION.with(|flag| flag.get())
+    }
+
+    fn back_button(&self, rect: Rect) {
+        tell_back_button(rect);
     }
 
     fn was_home_gesture(&self) -> bool {

@@ -375,6 +375,7 @@ impl<M> Core<'_, M> {
     }
 
     pub(super) fn render(&mut self) {
+        crate::host::back_button::painting();
         if !self.screen.is_overlay() {
             Renderer::clear();
         }

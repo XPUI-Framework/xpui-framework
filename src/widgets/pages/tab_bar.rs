@@ -91,16 +91,6 @@ impl<'a, M> TabBar<'a, M> {
         self.on_cell = Some(on_select);
         self
     }
-
-    /// Sends `on_touch(index)` for cell `index`:
-    /// [`on_select`](TabBar::on_select), under its old name.
-    ///
-    /// A tap selects, then acts, on every board, and the keys reach every
-    /// cell, so the two are one.
-    #[deprecated(note = "use `on_select`, now the same: a tap selects, then acts, on every board")]
-    pub fn on_touch(self, on_touch: fn(usize) -> M) -> Self {
-        self.on_select(on_touch)
-    }
 }
 
 impl<M: Clone + 'static> View<M> for TabBar<'_, M> {

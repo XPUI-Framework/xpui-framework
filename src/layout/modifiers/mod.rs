@@ -83,13 +83,6 @@ pub trait Modifiers<M>: View<M> {
         Tappable::new(View::lower(self, Seal), message)
     }
 
-    /// Report a touch as `message`: [`on_tap`](Modifiers::on_tap), under
-    /// its old name.
-    #[deprecated(note = "use `on_tap`, now the same: a tap selects, then acts, on every board")]
-    fn on_touch(self, message: M) -> Tappable<impl Node<M>, M> {
-        self.on_tap(message)
-    }
-
     /// Make this view one focus stop that Left and Right adjust, sending
     /// `make(value)` for the value the keys move `reading` to.
     ///

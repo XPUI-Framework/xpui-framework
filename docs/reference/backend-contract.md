@@ -397,6 +397,19 @@ swipe. In a [`ScrollView`](layout.md#scrollview) the swipe turns a page the
 same way round: by default a swipe up shows what is below. Defaulted so a host
 need not implement it until there is a setting behind it.
 
+#### `host::InputSource::back_button`
+
+Where the bar's way back is, its arrow and title: a tap in `rect` is what a tap on them is, `Key::Back`.
+
+```text
+fn back_button(&self, rect: Rect)
+```
+
+For a host that reads taps while the app cannot, as while a call blocks: it
+takes a tap there as Back. Told after a paint that moved it, and as an empty
+rect once the screen painted last shows none. Only with the `touch` feature.
+Defaulted to nothing, for a host that reads no taps of its own.
+
 **See also:** [`Input`](input.md#input-1), [`Key`](input.md#key), [`SwipeDir`](input.md#swipedir)
 
 ## `host::Clock`

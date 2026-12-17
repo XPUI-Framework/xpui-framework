@@ -332,7 +332,6 @@ impl App {
         if self.stack.is_empty() {
             return;
         }
-
         // An overlay does not clear, so whatever sits under it has to be
         // painted first or it overlays a stale panel. Capped one short of the
         // stack, since the bottom screen has nothing beneath it to reveal.
@@ -352,6 +351,7 @@ impl App {
                 .set_title(self.stack[index].title().unwrap_or(""));
             self.stack[index].render();
         }
+        crate::screen::back_painted(); // once a frame: where the top screen left the way back
     }
 
     /// Paints only when something changed, returning whether it painted.

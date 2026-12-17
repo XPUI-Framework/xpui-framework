@@ -169,6 +169,7 @@ macro_rules! __xpui_host_calls {
                 was_back_gesture() -> bool;
                 was_home_gesture() -> bool;
                 swipe_moves_selection() -> bool;
+                back_button(rect: $crate::Rect);
             }
             Clock {
                 millis() -> u32;

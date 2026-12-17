@@ -85,6 +85,12 @@ pub(super) fn keep(panel: Rect) {
     last::set(Some(panel));
 }
 
+/// Whether a popup is on the panel: one was shown, and no paint has come
+/// since.
+pub(crate) fn is_up() -> bool {
+    last::get().is_some()
+}
+
 /// A paint begins: it draws over every popup shown before it.
 pub(crate) fn painting() {
     last::set(None);

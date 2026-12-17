@@ -6,7 +6,7 @@ mod hint;
 
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
-pub(crate) use bar::{bar_reach, link_back_arrow, link_network_sign};
+pub(crate) use bar::{back_painted, bar_reach, link_back_arrow, link_network_sign};
 pub use hint::HintMode;
 use hint::{HintLine, Lines};
 

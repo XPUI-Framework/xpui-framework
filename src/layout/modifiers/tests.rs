@@ -367,17 +367,15 @@ fn focus_and_taps_pass_an_invisible_view_by() {
     assert_eq!(declared(false), (vec![1, 3], 2), "the hidden stop is gone");
 }
 
-/// `on_touch` is `on_tap` on every board: a tap target and a focus stop, so
-/// the keys reach it where there are keys and a tap selects it everywhere.
+/// `on_tap` is a tap target and a focus stop on every board, so the keys
+/// reach it where there are keys and a tap selects it everywhere.
 #[test]
-// The deprecated name, called on purpose: it must still be `on_tap`.
-#[allow(deprecated)]
-fn on_touch_is_a_focus_stop_on_every_board() {
+fn on_tap_is_a_focus_stop_on_every_board() {
     for keys in [false, true] {
         testing::install();
         testing::reset();
         testing::set_has_keys(keys);
-        let mut touched = Text::new("Sun").on_touch(7u8);
+        let mut touched = Text::new("Sun").on_tap(7u8);
         lines(&mut touched, Size::new(300, 300), Point::ORIGIN);
         let mut out = Interactions::new(0);
         touched.interactions(Point::ORIGIN, &mut out);

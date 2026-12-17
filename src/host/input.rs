@@ -1,6 +1,6 @@
 //! Buttons, touch and gestures.
 
-use crate::geometry::Point;
+use crate::geometry::{Point, Rect};
 
 /// A button by meaning, never by physical position.
 ///
@@ -172,6 +172,18 @@ pub trait InputSource {
     fn swipe_moves_selection(&self) -> bool {
         false
     }
+
+    /// Where the bar's way back is, its arrow and title: a tap in `rect` is
+    /// what a tap on them is, [`Key::Back`].
+    ///
+    /// For a host that reads taps while the app cannot, as while a call
+    /// blocks: it takes a tap there as Back. Told after a paint that moved
+    /// it, and as an empty rect once the screen painted last shows none.
+    /// Only with the `touch` feature. Defaulted to nothing, for a host that
+    /// reads no taps of its own.
+    fn back_button(&self, rect: Rect) {
+        let _ = rect;
+    }
 }
 
 /// One frame of input, as screens reach for it.
@@ -285,6 +297,12 @@ impl Input {
         return super::current().swipe_moves_selection();
         #[cfg(not(feature = "touch"))]
         false
+    }
+
+    /// See [`InputSource::back_button`]: the framework's own, as it paints.
+    #[cfg(feature = "touch")]
+    pub(crate) fn back_button(rect: Rect) {
+        super::current().back_button(rect);
     }
 }
 

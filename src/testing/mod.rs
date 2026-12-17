@@ -80,6 +80,8 @@ pub fn lower<M>(view: impl crate::View<M>) -> impl Node<M> {
 pub use reports::{Described, descriptions};
 pub use snapshot::assert_snapshot;
 #[cfg(test)]
+pub(crate) use state::back_buttons;
+#[cfg(test)]
 pub(crate) use state::set_panel;
 #[cfg(test)]
 pub(crate) use state::unavailable_text_draws;

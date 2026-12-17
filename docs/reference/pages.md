@@ -47,18 +47,6 @@ Sends `on_select(index)` for a tap on, or Confirm in, cell `index`.
 pub fn on_select(mut self, on_select: fn(usize) -> M) -> Self
 ```
 
-#### `TabBar::on_touch`
-
-Sends `on_touch(index)` for cell `index`: [`on_select`](#tabbaron_select), under its old name.
-
-```text
-pub fn on_touch(self, on_touch: fn(usize) -> M) -> Self
-```
-
-**Deprecated: use `on_select`.** A tap selects, then acts, on
-every board, and the keys reach every cell, so the two are one.
-
-
 ## `PagedView`
 
 A column of views cut into pages that fit, one page at a time: books on a shelf, statistics, a log.
