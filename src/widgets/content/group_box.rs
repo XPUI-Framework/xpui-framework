@@ -2,8 +2,8 @@
 
 use alloc::borrow::Cow;
 
-use super::{box_padding, caption_font};
-use crate::host::{Ink, Shape};
+use super::{BoxStyle, box_padding, caption_font};
+use crate::host::Shape;
 use crate::layout::{Alignment2D, Description, HStack, Modifiers, Paint, Spacer, VStack, ZStack};
 use crate::view::{AnyView, View};
 use crate::widgets::Text;
@@ -16,7 +16,8 @@ use crate::widgets::Text;
 /// [`flexible`](crate::Modifiers::flexible). An
 /// empty caption leaves the box without one: the card. An
 /// [`accessory`](GroupBox::accessory) sits at the right of the caption: a
-/// count, a badge, a button.
+/// count, a badge, a button. Its outline is the theme's unless a
+/// [`box_style`](GroupBox::box_style) says otherwise.
 ///
 /// ```rust
 /// # use xpui::{GroupBox, ProgressView, Text, vstack};
@@ -30,6 +31,7 @@ pub struct GroupBox<'a, M> {
     content: AnyView<'a, M>,
     caption: Cow<'a, str>,
     accessory: Option<AnyView<'a, M>>,
+    style: BoxStyle,
 }
 
 impl<'a, M> GroupBox<'a, M> {
@@ -42,6 +44,7 @@ impl<'a, M> GroupBox<'a, M> {
             content: content.boxed(),
             caption: caption.into(),
             accessory: None,
+            style: BoxStyle::themed(),
         }
     }
 
@@ -53,6 +56,20 @@ impl<'a, M> GroupBox<'a, M> {
         self.accessory = Some(view.boxed());
         self
     }
+
+    /// Outlines the box in `style` rather than as the theme does.
+    ///
+    /// ```rust
+    /// # use xpui::{BoxStyle, GroupBox, Text};
+    /// # xpui::testing::install();
+    /// # let _: GroupBox<()> =
+    /// GroupBox::new("Most read", Text::new("Middlemarch")).box_style(BoxStyle::themed().radius(8))
+    /// # ;
+    /// ```
+    pub fn box_style(mut self, style: BoxStyle) -> Self {
+        self.style = style;
+        self
+    }
 }
 
 impl<'a, M: 'static> View<M> for GroupBox<'a, M> {
@@ -61,6 +78,8 @@ impl<'a, M: 'static> View<M> for GroupBox<'a, M> {
     /// under them; a rounded outline round it all, as wide as offered.
     fn body(self) -> impl View<M> {
         let pad = box_padding();
+        let (width, ink) = self.style.outline();
+        let corner = Shape::Rounded(self.style.corner(pad));
         let report = Description::new("group", &self.caption);
         let shown = !self.caption.is_empty() || self.accessory.is_some();
         let caption = shown.then(|| {
@@ -84,7 +103,7 @@ impl<'a, M: 'static> View<M> for GroupBox<'a, M> {
             .align(Alignment2D::TOP_LEADING)
             .push(row())
             .push(column)
-            .background(Shape::Rounded(pad / 2), Paint::Stroke(1, Ink::Black))
+            .background(corner, Paint::Stroke(width, ink))
             .describe(report)
     }
 }

@@ -241,6 +241,7 @@ with an example that compiles:
 | one 80-line screen body | named components, each with one job |
 | `Box<dyn Fn>` callbacks | a message value or an enum variant |
 | text drawn on a `Canvas` | `Text` beside the `Canvas`, in the body |
+| a box outlined by hand: a `RoundedRectangle` or `.background(Shape::Rounded(..), Paint::Stroke(..))` round a group or a figure | `GroupBox` or `StatTile`, with `.box_style(BoxStyle::themed().radius(8))` when the theme's corners or stroke will not do |
 
 ## Testing
 

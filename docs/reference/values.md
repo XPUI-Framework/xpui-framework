@@ -11,6 +11,7 @@ it is offered, so a column or a grid of them lines up.
 |---|---|
 | [`ProgressView`](#progressview) | Progress: a bar with its figure, or a ring while the share is unknown. |
 | [`ProgressBarStyle`](#progressbarstyle) | How the bar of a [`Linear`](crate::Linear) progress view is drawn: the theme's, or a track with the part done filled over it. |
+| [`BoxStyle`](#boxstyle) | How a [`GroupBox`](crate::GroupBox) or a [`StatTile`](crate::StatTile) is outlined: the radius of its corners, and its stroke's width and ink. |
 | [`LabeledContent`](#labeledcontent) | A title on the left and its value on the right, on one line: a setting's state, a statistic, a file's size. |
 | [`GroupBox`](#groupbox) | A box with a small caption, holding a group of views: a chart and what it counts, a book and its progress. |
 | [`StatTile`](#stattile) | A statistic in a box: a small caption saying what it counts, and the figure under it in the display font. |
@@ -345,6 +346,65 @@ No outline.
 pub const fn no_stroke(mut self) -> Self
 ```
 
+## `BoxStyle`
+
+How a [`GroupBox`](crate::GroupBox) or a [`StatTile`](crate::StatTile) is outlined: the radius of its corners, and its stroke's width and ink.
+
+```text
+pub struct BoxStyle
+```
+
+Start from [`themed`](#boxstylethemed), the default, and change what
+differs: a part left unset keeps the theme's, so `themed().radius(8)` changes
+the corners alone. A box's outline is what draws it, so it is always at least
+1 pixel wide. Like [`ProgressBarStyle`](#progressbarstyle), it is a `Copy`
+value built by `const fn`s, so a screen keeps its style in a `const` and every
+box on it agrees. Without one, a box is the theme's, as before.
+
+**Example — sections with rounder corners**
+
+```rust
+use xpui::{BoxStyle, GroupBox, Ink, StatTile, Text, VStack, vstack};
+
+// The theme's outline, its corners rounded to 8 pixels.
+const SECTION: BoxStyle = BoxStyle::themed().radius(8);
+
+# xpui::testing::install();
+let page: VStack<()> = vstack![8;
+    StatTile::new("Pages", "1,204").box_style(SECTION),
+    GroupBox::new("Most read", Text::new("Middlemarch")).box_style(SECTION),
+    StatTile::new("Streak", "12 days").box_style(SECTION.stroke(2, Ink::Black)),
+];
+```
+
+### Presets
+
+#### `BoxStyle::themed`
+
+The theme's box, the default: its corners rounded to half the room it leaves inside, outlined 1 pixel wide in [`Ink::Black`].
+
+```text
+pub const fn themed() -> Self
+```
+
+### Changing a style
+
+#### `BoxStyle::radius`
+
+The corners rounded to `radius` pixels; 0 or less, square.
+
+```text
+pub const fn radius(mut self, radius: i32) -> Self
+```
+
+#### `BoxStyle::stroke`
+
+An outline `width` pixels wide, 1 at least, in `ink`, inside the box's edge.
+
+```text
+pub const fn stroke(mut self, width: i32, ink: Ink) -> Self
+```
+
 ## `LabeledContent`
 
 A title on the left and its value on the right, on one line: a setting's state, a statistic, a file's size.
@@ -394,6 +454,17 @@ pub fn new(caption: impl Into<Cow<'a, str>>, content: impl View<M> + 'a) -> Self
 pub fn accessory(self, view: impl View<M> + 'a) -> Self where M: 'static,
 ```
 
+#### `GroupBox::box_style`
+
+Outlines the box in `style` rather than as the theme does.
+
+```text
+pub fn box_style(mut self, style: BoxStyle) -> Self
+```
+
+A [`BoxStyle`](#boxstyle) changes the corners and the outline alone: the
+caption, the content and the room round them stay where they were.
+
 ## `StatTile`
 
 A statistic in a box: a small caption saying what it counts, and the figure under it in the display font.
@@ -409,6 +480,17 @@ A tile reading `value`, captioned `caption`.
 ```text
 pub fn new(caption: impl Into<Cow<'a, str>>, value: impl Into<Cow<'a, str>>) -> Self
 ```
+
+#### `StatTile::box_style`
+
+Outlines the tile in `style` rather than as the theme does.
+
+```text
+pub fn box_style(mut self, style: BoxStyle) -> Self
+```
+
+A [`BoxStyle`](#boxstyle) changes the corners and the outline alone: the
+caption and the figure stay where they were.
 
 ## `SegmentDigits`
 

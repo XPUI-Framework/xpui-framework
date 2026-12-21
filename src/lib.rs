@@ -208,11 +208,11 @@ pub use widgets::{
 pub use widgets::{
     BackButton, Badge, BadgeState, BarButton, Button, ButtonStyle, Label, LabelStyle, TagList,
 };
-pub use widgets::{Capsule, Circle, Padded, Path, Piece, Rectangle, RoundedRectangle};
 pub use widgets::{
-    Circular, GroupBox, LabeledContent, Linear, ProgressBarStyle, ProgressView, SegmentDigits,
-    StatTile,
+    BoxStyle, Circular, GroupBox, LabeledContent, Linear, ProgressBarStyle, ProgressView,
+    SegmentDigits, StatTile,
 };
+pub use widgets::{Capsule, Circle, Padded, Path, Piece, Rectangle, RoundedRectangle};
 pub use widgets::{
     ClockFormat, ContentUnavailable, LoadingView, PagedView, Paging, StatusText, TabBar,
 };

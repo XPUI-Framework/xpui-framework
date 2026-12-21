@@ -35,7 +35,7 @@ pub use back_arrow::BackArrow;
 pub use canvas::{Canvas, Pen};
 pub use cell_grid::CellGrid;
 pub(crate) use content::Ring;
-pub use content::{Circular, GroupBox, LabeledContent, Linear, ProgressView, StatTile};
+pub use content::{BoxStyle, Circular, GroupBox, LabeledContent, Linear, ProgressView, StatTile};
 pub use controls::{
     BackButton, Badge, BadgeState, BarButton, Button, ButtonStyle, Label, LabelStyle, TagList,
 };

@@ -1,11 +1,13 @@
 //! Views that show a value: a progress bar with its figure, a labelled row, a
 //! captioned box, and a statistic tile.
 
+mod box_style;
 mod group_box;
 mod labeled_content;
 mod progress_view;
 mod stat_tile;
 
+pub use box_style::BoxStyle;
 pub use group_box::GroupBox;
 pub use labeled_content::LabeledContent;
 pub(crate) use progress_view::Ring;

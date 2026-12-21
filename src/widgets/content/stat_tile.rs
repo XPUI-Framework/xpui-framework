@@ -2,7 +2,7 @@
 
 use alloc::borrow::Cow;
 
-use super::{box_padding, caption_font};
+use super::{BoxStyle, box_padding, caption_font};
 use crate::host::Font;
 use crate::layout::{Alignment2D, Description, Modifiers, NATURAL, VStack, ViewThatFits};
 use crate::view::View;
@@ -16,7 +16,8 @@ use crate::widgets::{RoundedRectangle, Text};
 /// tiles side by side stay the same height whatever their figures. It takes
 /// the width it is offered, so tiles in an [`HStack`](crate::HStack) share
 /// the row only when each is [`flexible`](crate::Modifiers::flexible); a
-/// [`Grid`](crate::Grid) shares it by itself.
+/// [`Grid`](crate::Grid) shares it by itself. Its outline is the theme's
+/// unless a [`box_style`](StatTile::box_style) says otherwise.
 ///
 /// ```rust
 /// # use xpui::{Grid, StatTile};
@@ -27,6 +28,7 @@ use crate::widgets::{RoundedRectangle, Text};
 pub struct StatTile<'a> {
     caption: Cow<'a, str>,
     value: Cow<'a, str>,
+    style: BoxStyle,
 }
 
 impl<'a> StatTile<'a> {
@@ -35,13 +37,27 @@ impl<'a> StatTile<'a> {
         StatTile {
             caption: caption.into(),
             value: value.into(),
+            style: BoxStyle::themed(),
         }
+    }
+
+    /// Outlines the tile in `style` rather than as the theme does.
+    ///
+    /// ```rust
+    /// # use xpui::{BoxStyle, StatTile};
+    /// # xpui::testing::install();
+    /// StatTile::new("Pages", "1,204").box_style(BoxStyle::themed().radius(8));
+    /// ```
+    pub fn box_style(mut self, style: BoxStyle) -> Self {
+        self.style = style;
+        self
     }
 }
 
 impl<M: 'static> View<M> for StatTile<'_> {
     fn body(self) -> impl View<M> {
         let pad = box_padding();
+        let (width, ink) = self.style.outline();
         let caption = caption_font();
         let large = Font::title().bold();
         // As tall as the large figure either way, so a row of tiles lines up.
@@ -65,7 +81,9 @@ impl<M: 'static> View<M> for StatTile<'_> {
             ));
         // The box decides the size: the width offered, the figure's height.
         Modifiers::<M>::frame(
-            RoundedRectangle::new(pad / 2).stroke(1),
+            RoundedRectangle::new(self.style.corner(pad))
+                .stroke(width)
+                .stroke_ink(ink),
             NATURAL.height(height),
         )
         .overlay(lines.padding(pad))
