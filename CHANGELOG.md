@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+### Added
+
+- **`ProgressBarStyle`, and `ProgressView::bar_style(style)` on a bar**, so an app sets how its bars look instead of drawing one in a `Canvas`. `ProgressBarStyle::themed()`, the default, is the theme's bar as before, drawn by the host; `ProgressBarStyle::filled()` is drawn by XPUI with the host's shapes: a light grey (`Ink::LightGrey`) track, the part done black over it, `Shape::Rect`, with no outline. `track(ink)`, `fill(ink)`, `shape(shape)`, `stroke(width, ink)` and `no_stroke()` change one part each, and a change to `themed()` is that change to `filled()`. A style is a `Copy` value built by `const fn`s, as `SelectionStyle` is: `const READ: ProgressBarStyle = ProgressBarStyle::filled().shape(Shape::Capsule);`. A capsule's fill is never narrower than the bar is tall while the value is above zero, so a small value shows a round dot; a rect's is its share, 1 px at least. An app that never names a style other than the theme's links none of the drawing. Nothing to change in an app or a host: every bar without a style draws exactly as it did.
+
 ## 0.2.0 (unreleased)
 
 Breaking: the foundation rework. Each entry says what changes against 0.1.0, and what an application or a host does about it.

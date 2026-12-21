@@ -50,6 +50,7 @@ pub use pages::{
 pub use path::Path;
 pub use popup::{Popup, ShownPopup};
 pub(crate) use progress::ProgressBar;
+pub use progress::ProgressBarStyle;
 pub use section::Section;
 pub use segment_digits::SegmentDigits;
 pub use shape::{Capsule, Circle, Rectangle, RoundedRectangle};

@@ -176,16 +176,19 @@ the body.
 
 `ProgressView` is SwiftUI's: `ProgressView::new()` is a ring for work of no
 known length, and `percent` or `value(current, total)` a bar, labelled with
-its percentage unless `label` says otherwise. There is no other bar type.
+its percentage unless `label` says otherwise. There is no other bar type:
+a bar that should not look like the theme's takes a `ProgressBarStyle` with
+`bar_style`, never a bar drawn in a `Canvas`.
 
 ```rust
 # use xpui::prelude::*;
-# use xpui::ProgressView;
+# use xpui::{ProgressBarStyle, ProgressView};
 # xpui::testing::install();
 let _: VStack<()> = vstack![8;
     ProgressView::new(),
     ProgressView::percent(40).label("2 of 5"),
     ProgressView::value(3, 12).label("").height(2),
+    ProgressView::percent(37).bar_style(ProgressBarStyle::filled().shape(Shape::Capsule)),
 ];
 ```
 

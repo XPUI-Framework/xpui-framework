@@ -1,11 +1,16 @@
-//! The themed bar a [`Linear`](crate::Linear) progress view draws.
+//! The bar a [`Linear`](crate::Linear) progress view draws, the theme's
+//! unless its style says otherwise.
+
+mod style;
+
+pub use style::ProgressBarStyle;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::host::{Theme, ThemeMetric};
 use crate::view::{Node, View};
 
 /// Shows `current` out of `total`, drawn by the theme so it matches the
-/// host's own.
+/// host's own, or in a [`ProgressBarStyle`] of the app's.
 ///
 /// Spans the width it is given; its height comes from the theme unless
 /// [`ProgressView::height`](crate::ProgressView::height) says otherwise.
@@ -13,6 +18,7 @@ pub(crate) struct ProgressBar {
     current: u32,
     total: u32,
     height: Option<i32>,
+    style: ProgressBarStyle,
     measured: Size,
 }
 
@@ -27,8 +33,15 @@ impl ProgressBar {
             current,
             total,
             height: (height >= 0).then_some(height),
+            style: ProgressBarStyle::themed(),
             measured: Size::ZERO,
         }
+    }
+
+    /// The bar drawn in `style`.
+    pub(crate) fn style(mut self, style: ProgressBarStyle) -> Self {
+        self.style = style;
+        self
     }
 }
 
@@ -53,7 +66,7 @@ impl<M> Node<M> for ProgressBar {
         if self.total == 0 || self.measured.width <= 0 {
             return;
         }
-        Theme::draw_progress_bar(
+        self.style.draw(
             Rect {
                 origin,
                 size: self.measured,
@@ -67,3 +80,6 @@ impl<M> Node<M> for ProgressBar {
 impl<M> View<M> for ProgressBar {
     crate::view::primitive!(M);
 }
+
+#[cfg(test)]
+mod tests;

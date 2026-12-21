@@ -4,16 +4,18 @@
 use alloc::borrow::Cow;
 use core::marker::PhantomData;
 
-use crate::geometry::{Point, Rect, Size};
-use crate::host::{Font, Ink, Renderer, Shape, Theme, ThemeMetric};
+use crate::geometry::{Point, Size};
+use crate::host::Font;
 use crate::layout::{Alignment, Alignment2D, Description, Modifiers};
 use crate::view::engine::Seal;
 use crate::view::{Interactions, Node, View};
-use crate::widgets::{ProgressBar, Text};
+use crate::widgets::{ProgressBar, ProgressBarStyle, Text};
 
 mod figures;
+mod ring;
 
 pub(super) use figures::percent_figure;
+pub(crate) use ring::Ring;
 
 /// Between the bar and its label.
 const GAP: i32 = 8;
@@ -43,6 +45,8 @@ pub struct ProgressView<'a, Style = Linear> {
     label: Option<Cow<'a, str>>,
     /// A bar's height; negative is the theme's.
     height: i32,
+    /// How a bar is drawn; a ring has none.
+    bar: ProgressBarStyle,
     style: PhantomData<Style>,
 }
 
@@ -74,6 +78,7 @@ impl ProgressView<'_, Circular> {
             total: 0,
             label: None,
             height: THEMED,
+            bar: ProgressBarStyle::themed(),
             style: PhantomData,
         }
     }
@@ -107,6 +112,7 @@ impl ProgressView<'_, Linear> {
             total,
             label: None,
             height: THEMED,
+            bar: ProgressBarStyle::themed(),
             style: PhantomData,
         }
     }
@@ -125,6 +131,18 @@ impl ProgressView<'_, Linear> {
     /// ```
     pub fn height(mut self, height: i32) -> Self {
         self.height = height;
+        self
+    }
+
+    /// Draws the bar in `style` rather than as the theme does.
+    ///
+    /// ```rust
+    /// # use xpui::{ProgressBarStyle, ProgressView, Shape};
+    /// # xpui::testing::install();
+    /// ProgressView::percent(37).bar_style(ProgressBarStyle::filled().shape(Shape::Capsule));
+    /// ```
+    pub fn bar_style(mut self, style: ProgressBarStyle) -> Self {
+        self.bar = style;
         self
     }
 
@@ -161,6 +179,7 @@ impl<'a, Style> ProgressView<'a, Style> {
             total: self.total,
             label: self.label,
             height: self.height,
+            bar: self.bar,
             style: PhantomData,
         }
     }
@@ -212,7 +231,7 @@ impl<M: 'static> View<M> for ProgressView<'_, Linear> {
         let figure = figure.map(crate::layout::half_width);
         Gauge {
             bar: View::lower(
-                ProgressBar::new(self.current, self.total, self.height),
+                ProgressBar::new(self.current, self.total, self.height).style(self.bar),
                 Seal,
             ),
             figure: figure.map(|figure| View::lower(figure, Seal)),
@@ -224,24 +243,6 @@ impl<M: 'static> View<M> for ProgressView<'_, Linear> {
         .describe(report)
     }
 }
-
-/// Where each of the ring's eight dots sits, in thousandths of its radius,
-/// clockwise from the top.
-const DOTS: [(i32, i32); 8] = [
-    (0, -1000),
-    (707, -707),
-    (1000, 0),
-    (707, 707),
-    (0, 1000),
-    (-707, 707),
-    (-1000, 0),
-    (-707, -707),
-];
-
-/// How many of the ring's dots, the last before the top one, are filled;
-/// the rest are outlined. Grey would be a dither on e-paper, too faint at
-/// this size.
-const INKED: usize = 3;
 
 impl<M: 'static> View<M> for ProgressView<'_, Circular> {
     /// The ring, and the label after it when there is one.
@@ -264,67 +265,6 @@ impl<M: 'static> View<M> for ProgressView<'_, Circular> {
         .describe(report)
     }
 }
-
-/// The ring of a [`Circular`] progress view, as tall and as wide as a line
-/// of body text.
-#[derive(Default)]
-pub(crate) struct Ring {
-    /// How many dots the inked ones have moved on, clockwise.
-    pub(crate) step: u32,
-    measured: Size,
-}
-
-#[cfg(not(feature = "engine"))]
-impl<M> crate::view::engine::ANode<M> for Ring {}
-impl<M> Node<M> for Ring {
-    fn measure(&mut self, _available: Size) {
-        let side = Ring::side();
-        self.measured = Size::new(side, side);
-    }
-
-    fn size(&self) -> Size {
-        self.measured
-    }
-
-    fn render(&self, origin: Point) {
-        Ring::draw(
-            Rect {
-                origin,
-                size: self.measured,
-            },
-            self.step,
-        );
-    }
-}
-
-impl Ring {
-    /// A ring's side: a line of body text.
-    pub(crate) fn side() -> i32 {
-        Theme::metric(ThemeMetric::HeaderHeight) - 16
-    }
-
-    /// Draws a ring in the square `bounds`, its inked dots `step` on.
-    pub(crate) fn draw(bounds: Rect, step: u32) {
-        let side = bounds.width();
-        let dot = (side / 4).max(3);
-        let reach = (side - dot) / 2;
-        for (index, (across, down)) in DOTS.iter().enumerate() {
-            let x = bounds.x() + reach + across * reach / 1000;
-            let y = bounds.y() + reach + down * reach / 1000;
-            let rect = Rect::new(x, y, dot, dot);
-            let turned = (index + DOTS.len() - step as usize % DOTS.len()) % DOTS.len();
-            match turned >= DOTS.len() - INKED {
-                true => Renderer::fill_shape(rect, Shape::Circle, Ink::Black),
-                false => Renderer::stroke_shape(rect, Shape::Circle, 1, Ink::Black),
-            }
-        }
-    }
-}
-
-impl<M> View<M> for Ring {
-    crate::view::primitive!(M);
-}
-
 /// The bar and the figure after it, `GAP` apart and centred across, the bar
 /// given what the figure leaves: a two-child `HStack` held in place, so a
 /// bar puts nothing on the heap.

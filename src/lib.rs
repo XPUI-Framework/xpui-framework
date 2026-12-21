@@ -210,7 +210,8 @@ pub use widgets::{
 };
 pub use widgets::{Capsule, Circle, Padded, Path, Piece, Rectangle, RoundedRectangle};
 pub use widgets::{
-    Circular, GroupBox, LabeledContent, Linear, ProgressView, SegmentDigits, StatTile,
+    Circular, GroupBox, LabeledContent, Linear, ProgressBarStyle, ProgressView, SegmentDigits,
+    StatTile,
 };
 pub use widgets::{
     ClockFormat, ContentUnavailable, LoadingView, PagedView, Paging, StatusText, TabBar,

@@ -10,6 +10,7 @@ it is offered, so a column or a grid of them lines up.
 | | |
 |---|---|
 | [`ProgressView`](#progressview) | Progress: a bar with its figure, or a ring while the share is unknown. |
+| [`ProgressBarStyle`](#progressbarstyle) | How the bar of a [`Linear`](crate::Linear) progress view is drawn: the theme's, or a track with the part done filled over it. |
 | [`LabeledContent`](#labeledcontent) | A title on the left and its value on the right, on one line: a setting's state, a statistic, a file's size. |
 | [`GroupBox`](#groupbox) | A box with a small caption, holding a group of views: a chart and what it counts, a book and its progress. |
 | [`StatTile`](#stattile) | A statistic in a box: a small caption saying what it counts, and the figure under it in the display font. |
@@ -179,6 +180,24 @@ Node::<()>::measure(&mut bar, Size::new(480, 800));
 assert_eq!(Node::<()>::size(&bar), Size::new(480, 16));
 ```
 
+#### `ProgressView::bar_style`
+
+Draws the bar in `style` rather than as the theme does.
+
+```text
+pub fn bar_style(mut self, style: ProgressBarStyle) -> Self
+```
+
+A [`ProgressBarStyle`](#progressbarstyle) is a value, so a screen keeps its
+own as a `const` and every bar on it agrees. Without one, the bar is the
+theme's.
+
+```rust
+# use xpui::{ProgressBarStyle, ProgressView, Shape};
+# xpui::testing::install();
+ProgressView::percent(37).bar_style(ProgressBarStyle::filled().shape(Shape::Capsule));
+```
+
 #### `ProgressView::label`
 
 Labels it `label` rather than with the percentage.
@@ -217,6 +236,113 @@ The ring style of a [`ProgressView`](#progressview), SwiftUI's `.circular`.
 
 ```text
 pub struct Circular
+```
+
+## `ProgressBarStyle`
+
+How the bar of a [`Linear`](crate::Linear) progress view is drawn: the theme's, or a track with the part done filled over it.
+
+```text
+pub struct ProgressBarStyle
+```
+
+Start from [`themed`](#progressbarstylethemed), the default, or
+[`filled`](#progressbarstylefilled) and change what differs; a change to
+`themed` is that change to `filled`. A [`Shape::Rect`](renderer.md#shape) fill
+is as wide as the share done, 1 pixel at least above zero; a
+[`Shape::Capsule`](renderer.md#shape) fill is never narrower than the bar is
+tall above zero, so a small value is a round dot rather than a sliver, and
+past that it is the share. A zero value fills nothing but the track, and a
+zero total draws nothing. Like [`SelectionStyle`](modifiers.md#selectionstyle),
+it is a `Copy` value built by `const fn`s, so a screen keeps its style in a
+`const`.
+
+The theme's bar is drawn by the host, as its own bars are. Every other style
+is drawn by XPUI with the host's shapes: the track across the bar, the part
+done over it from the leading edge, as tall as the bar and in the same shape,
+then the outline over both. An app that never names a style other than the
+theme's links none of that drawing.
+
+**Example — a reading bar**
+
+```rust
+use xpui::{Ink, ProgressBarStyle, ProgressView, Shape, VStack, vstack};
+
+// A light grey capsule, the part read black, with no outline.
+const READ: ProgressBarStyle = ProgressBarStyle::filled()
+    .track(Ink::LightGrey)
+    .fill(Ink::Black)
+    .shape(Shape::Capsule)
+    .no_stroke();
+
+# xpui::testing::install();
+let books: VStack<()> = vstack![8;
+    ProgressView::percent(37).bar_style(READ),
+    ProgressView::percent(4).label("").bar_style(READ),
+];
+```
+
+### Presets
+
+#### `ProgressBarStyle::themed`
+
+The theme's bar, the default: drawn by the host as its own bars are.
+
+```text
+pub const fn themed() -> Self
+```
+
+#### `ProgressBarStyle::filled`
+
+Drawn by XPUI: an [`Ink::LightGrey`] track, the part done [`Ink::Black`] over it, square, with no outline.
+
+```text
+pub const fn filled() -> Self
+```
+
+### Changing a style
+
+#### `ProgressBarStyle::track`
+
+`ink` across the whole bar, under the part done.
+
+```text
+pub const fn track(mut self, ink: Ink) -> Self
+```
+
+#### `ProgressBarStyle::fill`
+
+The part done in `ink`.
+
+```text
+pub const fn fill(mut self, ink: Ink) -> Self
+```
+
+#### `ProgressBarStyle::shape`
+
+The track, the part done and the outline in `shape`: [`Shape::Rect`], the default, or [`Shape::Capsule`].
+
+```text
+pub const fn shape(mut self, shape: Shape) -> Self
+```
+
+A [`Shape::Rounded`](renderer.md#shape) fill is at least twice its radius wide
+above zero, up to the bar's height.
+
+#### `ProgressBarStyle::stroke`
+
+An outline `width` pixels wide in `ink`, inside the bar's edge, over the track and the part done; 0 wide, none.
+
+```text
+pub const fn stroke(mut self, width: i32, ink: Ink) -> Self
+```
+
+#### `ProgressBarStyle::no_stroke`
+
+No outline.
+
+```text
+pub const fn no_stroke(mut self) -> Self
 ```
 
 ## `LabeledContent`
