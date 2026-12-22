@@ -42,6 +42,7 @@ pub struct Text<'a>
 | [`bold`](#textbold) · [`italic`](#textitalic) | the style, replacing any set before | regular |
 | [`foreground`](#textforeground) | the ink | `Ink::Black` |
 | [`line_limit`](#textline_limit) · [`wrap`](#textwrap) | how many lines | 1 |
+| [`shrink_to_fit`](#textshrink_to_fit) | a smaller face before a cut | cut in its own face |
 | [`multiline_alignment`](#textmultiline_alignment) | where wrapped lines sit | leading |
 
 The italic lines in the picture are upright. The family its host draws was
@@ -54,7 +55,10 @@ its natural width.
 
 **One line is cut, never overflowed.** A string wider than the space it is
 offered measures that width and is drawn cut at a whole character, ending in
-"…". A newline also ends a one-line text, with "…" to say more follows.
+"…": as many characters as stay narrower than the width with the "…",
+whatever they end in, so a space before the "…" stays; when not one does, the
+"…" alone. A newline also ends a one-line text, with "…" to say more follows.
+The last line of a wrapped text is all the rest of it, cut the same way.
 
 **Several lines wrap on words.** With [`line_limit`](#textline_limit) or
 [`wrap`](#textwrap) it breaks at the last space that fits, at a newline, or
@@ -167,6 +171,35 @@ Wraps on words over as many lines as the text needs.
 
 ```text
 pub fn wrap(self) -> Self
+```
+
+#### `Text::shrink_to_fit`
+
+Steps down to the next smaller interface font when the text does not
+fit, and is cut only when it does not fit in the smallest.
+
+```text
+pub fn shrink_to_fit(self) -> Self
+```
+
+The steps are the host's own faces, never a scaled one, because the faces a
+host ships are all it can draw: from [`Font::title`](#fonttitle) to
+[`Font::ui`](#fontui), then to [`Font::ui_small`](#fontui_small). Bold and
+italic are kept. A text in the smallest, in the reader's face or in any other
+font has nowhere to step and is cut as any text is.
+
+Fitting means nothing is cut: on one line, or within its
+[`line_limit`](#textline_limit), so a limited text steps down until its words
+fit in its lines. A text that [`wrap`](#textwrap)s always fits, so it never
+shrinks. It measures as tall as the font it is drawn in, and the same width
+chooses the same font when it is drawn.
+
+```rust
+use xpui::{Font, Text};
+# xpui::testing::install();
+# let title = "The Collected Poems of Wallace Stevens";
+let heading = Text::new(title).font(Font::title()).bold().shrink_to_fit();
+let blurb = Text::new(title).line_limit(2).shrink_to_fit();
 ```
 
 #### `Text::multiline_alignment`
@@ -331,7 +364,9 @@ and ending with an ellipsis when it does not fit.
 pub fn draw_truncated<C: Surface + ?Sized>(canvas: &C, origin: Point, text: &str, font: Font, width: i32, ink: Ink)
 ```
 
-When not even the ellipsis fits, it draws nothing.
+As many characters as stay narrower than `width` with the ellipsis, any
+space before it kept; when none does, the ellipsis alone. The cut a one-line
+[`Text`](#text) makes.
 
 ## `Font`
 
@@ -385,6 +420,9 @@ let room = Theme::content_area().width();
 let font = if Font::ui().text_width(title) <= room { Font::ui() } else { Font::ui_small() };
 let label = Text::new(title).font(font);
 ```
+
+A `Text` makes this choice itself, at the width it is given, with
+[`shrink_to_fit`](#textshrink_to_fit).
 
 ### Choosing a face
 

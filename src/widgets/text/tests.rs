@@ -54,15 +54,16 @@ fn texts(text: &mut Text, available: Size) -> Vec<(Point, String)> {
 
 #[test]
 fn one_line_is_cut_with_an_ellipsis_to_the_width_offered() {
-    // 6 px a character: 60 px holds 10, so 9 and the ellipsis.
+    // 6 px a character: 60 px holds 10, and the characters and the
+    // ellipsis stay narrower than it, so 8 and the ellipsis.
     let mut text = Text::new("Middlemarch, a study");
     let drawn = texts(&mut text, Size::new(60, 100));
     assert_eq!(Node::<()>::size(&text), Size::new(60, 17));
     assert_eq!(
         drawn,
         [
-            (Point::new(10, 20), "Middlemar".into()),
-            (Point::new(64, 20), "…".into())
+            (Point::new(10, 20), "Middlema".into()),
+            (Point::new(58, 20), "…".into())
         ]
     );
 }
@@ -84,8 +85,8 @@ fn a_line_limit_wraps_on_words_and_cuts_the_last_line() {
         drawn,
         [
             (Point::new(10, 20), "the quick".into()),
-            (Point::new(10, 37), "brown fox".into()),
-            (Point::new(64, 37), "…".into()),
+            (Point::new(10, 37), "brown fo".into()),
+            (Point::new(58, 37), "…".into()),
         ]
     );
 }
@@ -199,4 +200,80 @@ fn a_look_packs_its_small_fields() {
     let words = size_of::<Size>() + size_of::<Option<&'static super::lines::Lines>>();
     // The id, then the style, the ink, the line count and the alignment.
     assert_eq!(size_of::<Look>(), words + size_of::<FontId>() + 4);
+}
+
+// The reader's cut: as many characters as stay narrower than the width with
+// the "…", whatever they end in.
+
+/// The words drawn, without where.
+fn words(text: &mut Text, available: Size) -> Vec<String> {
+    texts(text, available)
+        .into_iter()
+        .map(|(_, words)| words)
+        .collect()
+}
+
+const BOOK: &str = "Book 1: The Longest Title The Longest Title Ever Written";
+
+#[test]
+fn a_book_title_is_cut_between_characters_at_any_width() {
+    // 180 px: 28 characters and the ellipsis are 174, narrower; 29 are not.
+    let drawn = texts(&mut Text::new(BOOK), Size::new(180, 100));
+    assert_eq!(
+        drawn,
+        [
+            (Point::new(10, 20), "Book 1: The Longest Title Th".into()),
+            (Point::new(10 + 28 * 6, 20), "…".into())
+        ]
+    );
+    let wider = words(&mut Text::new(BOOK), Size::new(43 * 6, 100));
+    assert_eq!(wider, ["Book 1: The Longest Title The Longest Tit", "…"]);
+}
+
+#[test]
+fn a_space_before_the_ellipsis_is_kept() {
+    // 45 px: "hello " and the ellipsis are 42.
+    let drawn = texts(&mut Text::new("hello world"), Size::new(45, 100));
+    assert_eq!(
+        drawn,
+        [
+            (Point::new(10, 20), "hello ".into()),
+            (Point::new(10 + 6 * 6, 20), "…".into())
+        ]
+    );
+}
+
+#[test]
+fn a_text_as_wide_as_its_line_is_drawn_whole_and_one_px_narrower_cut() {
+    assert_eq!(
+        words(&mut Text::new("Hello"), Size::new(30, 100)),
+        ["Hello"]
+    );
+    // 29 px: three characters and the ellipsis are 24; four are 30.
+    assert_eq!(
+        words(&mut Text::new("Hello"), Size::new(29, 100)),
+        ["Hel", "…"]
+    );
+}
+
+#[test]
+fn a_single_long_word_is_cut_between_characters() {
+    let mut text = Text::new("Supercalifragilistic");
+    assert_eq!(words(&mut text, Size::new(60, 100)), ["Supercal", "…"]);
+}
+
+#[test]
+fn with_no_room_for_a_character_the_ellipsis_is_drawn_alone() {
+    assert_eq!(words(&mut Text::new("Hello"), Size::new(5, 100)), ["…"]);
+}
+
+#[test]
+fn the_last_line_of_a_wrapped_text_is_all_the_rest_cut_between_characters() {
+    // 12 characters a line: "the quick", then the rest, 10 characters of it
+    // and the ellipsis, the space after "fox" kept.
+    let mut text = Text::new("the quick brown fox jumps over").line_limit(2);
+    assert_eq!(
+        words(&mut text, Size::new(72, 100)),
+        ["the quick", "brown fox ", "…"]
+    );
 }

@@ -566,14 +566,14 @@ fn accented_text_reaches_the_host_unchanged() {
     let draws = layout_and_capture(&mut whole);
     assert_eq!(draws[0].2, TITLE, "whole");
 
-    // Room for 14 characters, the ellipsis one of them.
+    // Room for 14 characters: 12 and the ellipsis stay narrower than it.
     let width = testing::text_width("Le Mystère de ", 1003);
     let mut cut = testing::lower(Text::new(TITLE).frame(NATURAL.width(width)));
     let runs: Vec<String> = layout_and_capture(&mut cut)
         .into_iter()
         .map(|draw| draw.2)
         .collect();
-    assert_eq!(runs, ["Le Mystère de", "…"], "cut short");
+    assert_eq!(runs, ["Le Mystère d", "…"], "cut short");
 
     let mut wrapped = testing::lower(Text::new(TITLE).wrap().frame(NATURAL.width(width)));
     let lines: Vec<String> = layout_and_capture(&mut wrapped)

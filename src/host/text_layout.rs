@@ -46,8 +46,8 @@ pub fn fit(text: &str, font: Font, width: i32) -> (usize, i32) {
 /// Draws `text` on `canvas`, on one line within `width`, cutting whole
 /// characters and ending with an ellipsis when it does not fit.
 ///
-/// When not even the ellipsis fits, it draws nothing: a partial glyph reads
-/// as a rendering fault. For a backend's chrome, which paints on its own
+/// As many characters as stay narrower than `width` with the ellipsis, any
+/// space before it kept; when none does, the ellipsis alone. For a backend's chrome, which paints on its own
 /// canvas; a component's text is a [`Text`](crate::Text).
 pub fn draw_truncated<C: Surface + ?Sized>(
     canvas: &C,
@@ -98,18 +98,11 @@ fn cut_with(
     if !more && font.text_width(text) <= width {
         return put(origin, text);
     }
-    let room = width - font.text_width(ELLIPSIS);
-    if room < 0 {
-        return;
-    }
-    // Two runs, not one joined string: joining would allocate on every paint.
-    let (end, fitted) = fit(text, font, room);
-    let prefix = trim_spaces(head(text, end));
-    let fitted = if prefix.len() == end {
-        fitted
-    } else {
-        font.text_width(prefix)
-    };
+    // The characters and the ellipsis stay narrower than `width`, not as
+    // wide. Two runs, not one joined string: joining would allocate on
+    // every paint.
+    let (end, fitted) = fit(text, font, width - font.text_width(ELLIPSIS) - 1);
+    let prefix = head(text, end);
     if !prefix.is_empty() {
         put(origin, prefix);
     }

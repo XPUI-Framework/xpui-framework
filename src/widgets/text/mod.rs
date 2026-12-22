@@ -9,6 +9,7 @@ use crate::view::{Node, View};
 
 pub(crate) mod join;
 mod lines;
+mod shrink;
 
 /// Where the lines of a wrapped text sit across its width.
 ///
@@ -41,9 +42,11 @@ pub enum TextAlignment {
 
 /// Draws text: one line by default, cut with "…" to the width it is offered.
 ///
-/// [`line_limit`](Text::line_limit) wraps it on words over several lines, and
-/// [`wrap`](Text::wrap) over as many as it needs. Lines are found while it is
-/// measured and drawn, by walking the string; none is stored.
+/// [`line_limit`](Text::line_limit) wraps it on words over several lines,
+/// [`wrap`](Text::wrap) over as many as it needs, and
+/// [`shrink_to_fit`](Text::shrink_to_fit) tries smaller fonts before a cut.
+/// Lines are found while it is measured and drawn, by walking the string;
+/// none is stored.
 ///
 /// Borrows the words it is given, or keeps a `String` as it is: a host that
 /// needs another representation, such as a NUL-terminated buffer for a C
@@ -73,6 +76,7 @@ pub struct Text<'a> {
 ///
 /// The font is kept as its id and its style apart: the style then packs
 /// beside the other one-byte fields, and a `Look` is four bytes smaller.
+#[derive(Clone, Copy)]
 struct Look {
     face: FontId,
     style: FontStyle,
@@ -80,8 +84,8 @@ struct Look {
     /// The most lines drawn; 0 for as many as it takes.
     lines: u8,
     alignment: TextAlignment,
-    /// The wrapping code, set only by `line_limit`: an app that never wraps
-    /// text links none of it.
+    /// The wrapping code, set only by `line_limit` and `shrink_to_fit`: an
+    /// app that calls neither links none of it.
     wrapped: Option<&'static lines::Lines>,
     measured: Size,
 }
@@ -168,7 +172,39 @@ impl<'a> Text<'a> {
     /// [`wrap`](Text::wrap).
     pub fn line_limit(mut self, lines: u8) -> Self {
         self.look.lines = lines;
-        self.look.wrapped = (lines != 1).then_some(&lines::LINES);
+        if !self.look.wrapped.is_some_and(|table| table.shrinks) {
+            self.look.wrapped = (lines != 1).then_some(&lines::LINES);
+        }
+        self
+    }
+
+    /// Steps down to the next smaller interface font when the text does not
+    /// fit, and is cut only when it does not fit in the smallest.
+    ///
+    /// The steps are the host's own faces, never a scaled one: from
+    /// [`Font::title`] to [`Font::ui`], then to [`Font::ui_small`]. Bold and
+    /// italic are kept. A text in the smallest, in the reader's face or in
+    /// any other font has nowhere to step and is cut as any text is.
+    ///
+    /// Fitting means nothing is cut: on one line, or within its
+    /// [`line_limit`](Text::line_limit). A text that [`wrap`](Text::wrap)s
+    /// always fits, so it never shrinks. It measures as tall as the font it
+    /// is drawn in.
+    ///
+    /// ```rust
+    /// # use xpui::testing::{self, Node};
+    /// # use xpui::{Font, Point, Size, Text};
+    /// testing::install();
+    /// let title = Text::new("Middlemarch").font(Font::title()).bold().shrink_to_fit();
+    /// let mut title = testing::lower::<()>(title);
+    /// title.measure(Size::new(480, 800));
+    /// let room = title.size();
+    /// // Too narrow for the title's face: drawn in a smaller one, and as tall.
+    /// title.measure(Size::new(room.width - 1, 800));
+    /// assert!(title.size().height < room.height);
+    /// ```
+    pub fn shrink_to_fit(mut self) -> Self {
+        self.look.wrapped = Some(&shrink::SHRINK);
         self
     }
 
@@ -223,11 +259,10 @@ impl Look {
         if !self.font().is_available() || self.measured.width <= 0 {
             return;
         }
-        crate::describe!("text", crate::Rect { origin, size: self.measured }, content,
-            "font" => crate::host::inspect::font_name(self.font()), "bold" => crate::host::inspect::bold(self.font()));
         if let Some(lines) = self.wrapped {
             return (lines.render)(self, content, origin);
         }
+        self.describe(content, origin);
         let line = first_line(content);
         let more = line.len() < content.len();
         cut(
@@ -238,6 +273,14 @@ impl Look {
             self.ink,
             more,
         );
+    }
+
+    /// Reports the text to the screen tests, in the font it is drawn in.
+    #[inline(always)]
+    #[cfg_attr(not(feature = "inspect"), allow(unused_variables))]
+    fn describe(&self, content: &str, origin: Point) {
+        crate::describe!("text", crate::Rect { origin, size: self.measured }, content,
+            "font" => crate::host::inspect::font_name(self.font()), "bold" => crate::host::inspect::bold(self.font()));
     }
 }
 
