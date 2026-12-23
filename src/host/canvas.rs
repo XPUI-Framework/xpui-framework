@@ -123,8 +123,10 @@ pub trait Surface {
     ///
     /// A `width` of 0 or less is drawn one pixel wide: a
     /// [`Path`](crate::Path) with no width of its own, under no
-    /// [`line_width`](crate::Modifiers::line_width), asks for 0. The default lays
-    /// `width` one-pixel lines side by side.
+    /// [`line_width`](crate::Modifiers::line_width), asks for 0. The default
+    /// draws a square pen along the line, so it reaches half of `width` past
+    /// each end, and a slanted line is up to 1.4 times as thick as a
+    /// straight one.
     fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink) {
         shapes::thick_line(self, from, to, width, ink)
     }

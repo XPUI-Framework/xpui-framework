@@ -261,7 +261,8 @@ A line in `ink`, `width` pixels wide, centred on the line from `from` to `to`.
 fn draw_thick_line(&self, from: Point, to: Point, width: i32, ink: Ink)
 ```
 
-The default lays `width` one-pixel lines side by side.
+The default draws a square pen along the line, so it reaches half of `width` past
+each end, and a slanted line is up to 1.4 times as thick as a straight one.
 
 #### `host::Surface::fill_triangle`
 

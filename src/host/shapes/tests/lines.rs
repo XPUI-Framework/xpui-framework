@@ -20,6 +20,55 @@ fn a_thick_line_is_as_many_pixels_across_as_its_width() {
 }
 
 #[test]
+fn a_slanted_line_is_no_thinner_than_a_straight_one() {
+    // Both ways up and both ways along: across the middle, a 45 degree line
+    // `width` thick crosses at least 1.4 widths of a row.
+    let ends = [
+        (10, 10, 34, 34),
+        (34, 34, 10, 10),
+        (34, 10, 10, 34),
+        (10, 34, 34, 10),
+    ];
+    for width in 2..=6 {
+        for (x1, y1, x2, y2) in ends {
+            let canvas = Pixels::new();
+            canvas.draw_thick_line(Point::new(x1, y1), Point::new(x2, y2), width, Ink::Black);
+            let row = canvas.row(22) as i32;
+            assert!(
+                row * 10 >= width * 14 && row < width * 2,
+                "{width} px, ({x1}, {y1}) to ({x2}, {y2}): {row} across"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_thick_line_is_the_same_whichever_end_it_starts_at() {
+    let picture = |from: Point, to: Point| {
+        let canvas = Pixels::new();
+        canvas.draw_thick_line(from, to, 3, Ink::Black);
+        (0..SIDE)
+            .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
+            .filter(|&(x, y)| canvas.at(x, y) == INK)
+            .collect::<Vec<_>>()
+    };
+    for (x, y) in [(40, 20), (20, 40), (36, 36), (20, 20)] {
+        let (from, to) = (Point::new(20, 20), Point::new(x, y));
+        assert_eq!(picture(from, to), picture(to, from), "to ({x}, {y})");
+    }
+}
+
+#[test]
+fn two_thick_lines_that_share_an_end_close_their_corner() {
+    let canvas = Pixels::new();
+    let corner = Point::new(30, 30);
+    canvas.draw_thick_line(Point::new(10, 30), corner, 5, Ink::Black);
+    canvas.draw_thick_line(corner, Point::new(30, 10), 5, Ink::Black);
+    assert_eq!(canvas.at(32, 32), INK, "the outside of the corner");
+    assert_eq!(canvas.at(33, 32), PAPER, "and not past it");
+}
+
+#[test]
 fn a_triangle_covers_its_corners_and_nothing_outside_them() {
     let canvas = Pixels::new();
     let (first, second, third) = (Point::new(4, 4), Point::new(40, 4), Point::new(4, 40));

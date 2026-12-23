@@ -223,8 +223,9 @@ pub(crate) fn stroke<C: Surface + ?Sized>(
     );
 }
 
-/// The default [`Surface::draw_thick_line`]: `width` one-pixel lines side by
-/// side, offset across the line's major axis.
+/// The default [`Surface::draw_thick_line`]: a square pen, `width` on a side,
+/// drawn from one end to the other, so a slanted line is no thinner than a
+/// straight one and two lines that share an end close their corner.
 pub(crate) fn thick_line<C: Surface + ?Sized>(
     canvas: &C,
     from: Point,
@@ -232,16 +233,33 @@ pub(crate) fn thick_line<C: Surface + ?Sized>(
     width: i32,
     ink: Ink,
 ) {
-    // One line a pixel of width, so a width from nowhere is not a long loop.
+    // Two lines a pixel of width, so a width from nowhere is not a long loop.
     let width = width.clamp(1, 255);
-    let steep = (to.y - from.y).abs() > (to.x - from.x).abs();
+    let line = |start: Point, end: Point| match ink {
+        Ink::Black => canvas.draw_line(start, end),
+        _ => plot_line(canvas, start, end, ink),
+    };
+    if width == 1 {
+        return line(from, to);
+    }
+    // The pen's top-left corner at each end.
+    let low = -(width / 2);
+    let (start, end) = (from.offset(low, low), to.offset(low, low));
+    let (across, down) = ((to.x - from.x).abs(), (to.y - from.y).abs());
+    if across == 0 || down == 0 {
+        let (x, y) = (start.x.min(end.x), start.y.min(end.y));
+        return span(canvas, Rect::new(x, y, across + width, down + width), ink);
+    }
+    // Slanted: the pen where it starts, then the lines its two leading sides
+    // sweep. They share the leading corner, which is drawn once.
+    span(canvas, Rect::new(start.x, start.y, width, width), ink);
+    let far = width - 1;
+    let column = if to.x > from.x { far } else { 0 };
+    let row = if to.y > from.y { far } else { 0 };
     for step in 0..width {
-        let off = step - width / 2;
-        let (dx, dy) = if steep { (off, 0) } else { (0, off) };
-        let (start, end) = (from.offset(dx, dy), to.offset(dx, dy));
-        match ink {
-            Ink::Black => canvas.draw_line(start, end),
-            _ => plot_line(canvas, start, end, ink),
+        line(start.offset(column, step), end.offset(column, step));
+        if step != column {
+            line(start.offset(step, row), end.offset(step, row));
         }
     }
 }
