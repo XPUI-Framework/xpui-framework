@@ -134,6 +134,31 @@ assert_eq!(testing::clips(), vec![Some(viewport), None]);
 
 ### Reading the panel
 
+#### `Renderer::refresh`
+
+Hands what has been drawn to the panel now, in the middle of a frame.
+
+See [`Surface::refresh`](canvas-and-chrome.md#hostsurfacerefresh) for the host contract. Most screens never call
+it: the host refreshes after the screen settles. A screen that paints a
+frame before blocking work calls it after that frame is painted, before
+the next step runs.
+
+```text
+pub fn refresh()
+```
+
+**Example — handing a painted frame to the panel**
+
+```rust
+use xpui::{Renderer, testing};
+
+testing::install();
+testing::reset();
+
+Renderer::refresh();
+assert_eq!(testing::refreshes(), 1);
+```
+
 #### `Renderer::screen_size`
 
 See [`Surface::screen_size`](canvas-and-chrome.md#hostsurfacescreen_size).

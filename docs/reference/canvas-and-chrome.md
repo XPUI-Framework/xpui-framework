@@ -300,10 +300,10 @@ fn refresh(&self)
 
 A host that refreshes the panel only after a frame (e-ink) does it here too.
 The default does nothing, for a host whose panel shows each draw as it lands.
-`xpui-dessen` refreshes the panel there. XPUI calls it only from
-[`Popup::show`](indicators.md#popupshow) and
-[`ShownPopup::progress`](indicators.md#shownpopupprogress), so an app that
-shows no popup links none of it.
+`xpui-dessen` refreshes the panel there. XPUI calls it for a shown
+[`Popup`](indicators.md#popupshow) and the network sign; an app can call
+[`Renderer::refresh`](renderer.md#rendererrefresh) to hand a painted frame to
+the panel before work blocks. An app that calls neither links none of it.
 
 #### `host::Surface::describe`
 

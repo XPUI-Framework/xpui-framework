@@ -195,8 +195,13 @@ impl Renderer {
         super::current().screen_size()
     }
 
-    /// See [`Surface::refresh`].
-    pub(crate) fn refresh() {
+    /// Hands what has been drawn to the panel now, in the middle of a frame.
+    ///
+    /// See [`Surface::refresh`] for the host contract. Most screens never call
+    /// it: the host refreshes after the screen settles. A screen that paints a
+    /// frame before blocking work calls it after that frame is painted, before
+    /// the next step runs.
+    pub fn refresh() {
         super::current().refresh()
     }
 
